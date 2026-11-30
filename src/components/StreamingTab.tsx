@@ -10,7 +10,7 @@ import type {
   VideoOutput,
   VideoOutputKind,
 } from "../types";
-import { icecastStats, type IcecastStats } from "../types";
+import { icecastStats, STREAM_CODECS, streamProtocol, type AudioStreamProtocol, type IcecastStats } from "../types";
 import { IconEdit, IconPlus, IconTrash } from "../icons";
 import { listVideoCaptureDevices } from "../api";
 import { MonitorThumb } from "./MonitorThumb";
@@ -29,19 +29,53 @@ function uid(): string {
   return `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function newStream(codec: IcecastCodec, settings: Settings): IcecastStream {
+const CODEC_NAME: Record<IcecastCodec, string> = {
+  flac: "FLAC (sin pérdida)",
+  aac: "AAC",
+  mp3: "MP3",
+  mp2: "MP2 (MPEG-1 Layer II)",
+};
+
+/** Bitrate por defecto de cada códec (0 = FLAC, sin bitrate). */
+function defaultBitrate(codec: IcecastCodec): number {
+  return codec === "flac" ? 0 : codec === "mp2" ? 256 : 128;
+}
+
+/** «FLAC», «MP3 192 kbps»… para la lista. */
+function codecSummary(s: IcecastStream): string {
+  if (s.codec === "flac") return "FLAC";
+  return `${s.codec.toUpperCase()} ${s.bitrateKbps || defaultBitrate(s.codec)} kbps`;
+}
+
+/** Destino legible de una emisión, sin claves. */
+function streamTarget(s: IcecastStream): string {
+  if (streamProtocol(s) === "srt") {
+    return s.srtMode === "listener"
+      ? `srt://(escucha):${s.port}`
+      : `srt://${s.host}:${s.port}`;
+  }
+  return `${s.tls ? "https" : "http"}://${s.host}:${s.port}${s.mount}`;
+}
+
+function newStream(codec: IcecastCodec, settings: Settings, protocol: AudioStreamProtocol = "icecast"): IcecastStream {
+  const srt = protocol === "srt";
   return {
     id: uid(),
-    name: codec === "flac" ? "Icecast FLAC" : "Icecast AAC",
+    protocol,
+    srtMode: "caller",
+    srtLatencyMs: 500,
+    srtPassphrase: "",
+    srtStreamId: "",
+    name: srt ? `SRT ${codec.toUpperCase()}` : `Icecast ${codec.toUpperCase()}`,
     enabled: false,
-    host: "localhost",
-    port: 8000,
-    mount: codec === "flac" ? "/miradio.flac" : "/miradio.aac",
+    host: srt ? "" : "localhost",
+    port: srt ? 9000 : 8000,
+    mount: `/miradio.${codec}`,
     username: "source",
     password: "",
     tls: false,
     codec,
-    bitrateKbps: codec === "flac" ? 0 : 128,
+    bitrateKbps: defaultBitrate(codec),
     sampleRate: 48000,
     channels: 2,
     public: false,
@@ -54,6 +88,15 @@ function newStream(codec: IcecastCodec, settings: Settings): IcecastStream {
 type EmissionTone = "live" | "error" | "pending" | "idle";
 
 function icecastConfigError(s: IcecastStream): string | null {
+  if (streamProtocol(s) === "srt") {
+    if (s.srtMode !== "listener" && !s.host.trim()) return "Falta la dirección del receptor SRT.";
+    if (!s.port) return "El puerto no es válido.";
+    if (!STREAM_CODECS.srt.includes(s.codec)) return "SRT admite AAC, MP3 o MP2.";
+    const key = (s.srtPassphrase ?? "").trim().length;
+    if (key > 0 && (key < 10 || key > 79)) return "La clave SRT debe tener entre 10 y 79 caracteres.";
+    return null;
+  }
+  if (!STREAM_CODECS.icecast.includes(s.codec)) return "Icecast admite FLAC, AAC o MP3.";
   if (!s.host.trim()) return "Falta el servidor.";
   if (!s.port) return "El puerto no es válido.";
   const mount = s.mount.trim();
@@ -362,8 +405,8 @@ export function StreamingTab({
       icecast: st.icecast.map((x) => (x.id === id ? { ...x, ...patch } : x)),
     });
 
-  const addStream = (codec: IcecastCodec) => {
-    const created = newStream(codec, settings);
+  const addStream = (codec: IcecastCodec, protocol: AudioStreamProtocol = "icecast") => {
+    const created = newStream(codec, settings, protocol);
     set({ icecast: [...st.icecast, created] });
     setEditing(created.id);
   };
@@ -372,10 +415,10 @@ export function StreamingTab({
   const emissions = [
     ...st.icecast.map((s) => ({
       key: `icecast:${s.id}`,
-      name: s.name.trim() || "Icecast",
-      detail: `${s.codec === "flac" ? "FLAC" : `AAC ${s.bitrateKbps} kbps`} · ${
-        s.host
-      }:${s.port}${s.mount}${s.tls ? " · TLS" : ""}`,
+      name: s.name.trim() || (streamProtocol(s) === "srt" ? "SRT" : "Icecast"),
+      detail: `${codecSummary(s)} · ${streamTarget(s)}${
+        streamProtocol(s) === "icecast" && s.tls ? " · TLS" : ""
+      }`,
       enabled: s.enabled,
       configError: s.enabled ? icecastConfigError(s) : null,
     })),
@@ -540,13 +583,15 @@ export function StreamingTab({
       </label>
 
       <fieldset className="fieldset">
-        <legend>Audio por Icecast</legend>
-        {st.icecast.length === 0 && (
+        <legend>Audio por Icecast y SRT</legend>
           <Help>
-            Añade una emisión FLAC sin pérdida o una emisión AAC con bitrate
-            ajustable.
+            Icecast (HTTP) sirve la señal a los oyentes a través de un servidor
+            Icecast: FLAC sin pérdida, AAC o MP3. SRT (Secure Reliable
+            Transport) es el enlace de contribución para llevar el programa a un
+            centro emisor o a un codificador/receptor de FM por internet: va en
+            MPEG-TS con AAC, MP3 o MP2, recupera los paquetes perdidos dentro de
+            la latencia que pongas y puede ir cifrado.
           </Help>
-        )}
         <div className="stream-list">
           {st.icecast.map((s) => {
             const isOpen = editing === s.id;
@@ -566,19 +611,42 @@ export function StreamingTab({
                       }
                     />
                     <select
-                      value={s.codec}
-                      onChange={(e) =>
+                      value={streamProtocol(s)}
+                      title="Protocolo"
+                      onChange={(e) => {
+                        const protocol = e.target.value as AudioStreamProtocol;
+                        const codec = STREAM_CODECS[protocol].includes(s.codec)
+                          ? s.codec
+                          : protocol === "srt" ? "aac" : "flac";
                         updateStream(s.id, {
-                          codec: e.target.value as IcecastCodec,
-                          bitrateKbps:
-                            e.target.value === "flac"
-                              ? 0
-                              : s.bitrateKbps || 128,
-                        })
-                      }
+                          protocol,
+                          codec,
+                          bitrateKbps: codec === s.codec ? s.bitrateKbps : defaultBitrate(codec),
+                          port: protocol === "srt" && s.port === 8000 ? 9000 : protocol === "icecast" && s.port === 9000 ? 8000 : s.port,
+                        });
+                      }}
                     >
-                      <option value="flac">FLAC (sin pérdida)</option>
-                      <option value="aac">AAC</option>
+                      <option value="icecast">Icecast</option>
+                      <option value="srt">SRT</option>
+                    </select>
+                    <select
+                      value={s.codec}
+                      onChange={(e) => {
+                        const codec = e.target.value as IcecastCodec;
+                        updateStream(s.id, {
+                          codec,
+                          bitrateKbps:
+                            codec === "flac"
+                              ? 0
+                              : s.codec === "flac" || !s.bitrateKbps
+                                ? defaultBitrate(codec)
+                                : s.bitrateKbps,
+                        });
+                      }}
+                    >
+                      {STREAM_CODECS[streamProtocol(s)].map((c) => (
+                        <option key={c} value={c}>{CODEC_NAME[c]}</option>
+                      ))}
                     </select>
                     <label className="check-field io-on">
                       <input
@@ -627,14 +695,10 @@ export function StreamingTab({
                       {s.name || "Sin nombre"}
                     </strong>
                     <span className="stream-line-codec">
-                      {s.codec === "flac"
-                        ? "FLAC"
-                        : `AAC ${s.bitrateKbps} kbps`}
+                      {streamProtocol(s) === "srt" ? "SRT · " : ""}
+                      {codecSummary(s)}
                     </span>
-                    <span className="stream-line-url">
-                      {s.tls ? "https" : "http"}://{s.host}:{s.port}
-                      {s.mount}
-                    </span>
+                    <span className="stream-line-url">{streamTarget(s)}</span>
                     <button
                       type="button"
                       className="ghost-btn"
@@ -661,6 +725,163 @@ export function StreamingTab({
 
                 {isOpen && (
                   <>
+                    {streamProtocol(s) === "srt" && (
+                      <div className="stream-grid">
+                        <label className="field">
+                          <span className="field-label">
+                            Modo de conexión
+                            <Help>
+                              Caller: OmniCaster llama al receptor (el codificador
+                              del centro emisor está en modo listener). Listener:
+                              OmniCaster abre el puerto y espera a que el receptor
+                              llame (el equipo de la antena está en modo caller);
+                              abre ese puerto UDP en el cortafuegos. En listener
+                              solo se atiende a un receptor a la vez.
+                            </Help>
+                          </span>
+                          <select
+                            value={s.srtMode ?? "caller"}
+                            onChange={(e) =>
+                              updateStream(s.id, { srtMode: e.target.value === "listener" ? "listener" : "caller" })
+                            }
+                          >
+                            <option value="caller">Caller (llama al receptor)</option>
+                            <option value="listener">Listener (espera la llamada)</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Receptor</span>
+                          <input
+                            value={s.host}
+                            disabled={s.srtMode === "listener"}
+                            placeholder={s.srtMode === "listener" ? "Todas las interfaces" : "IP o dominio del receptor"}
+                            onChange={(e) => updateStream(s.id, { host: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Puerto UDP</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={65535}
+                            value={s.port}
+                            onChange={(e) =>
+                              updateStream(s.id, { port: Math.max(1, Number(e.target.value) || 9000) })
+                            }
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">
+                            Latencia
+                            <Help>
+                              Buffer de recuperación de SRT: el tiempo que el
+                              receptor espera para pedir y recibir de nuevo los
+                              paquetes perdidos. Debe ser igual en los dos
+                              extremos (se usa la mayor). Por internet, entre 3 y
+                              4 veces el ping al receptor; 500 ms suele bastar, y
+                              en enlaces malos (4G, wifi) 1000–2000 ms.
+                            </Help>
+                          </span>
+                          <span className="field-unit">
+                            <input
+                              type="number"
+                              min={20}
+                              max={8000}
+                              step={10}
+                              value={s.srtLatencyMs ?? 500}
+                              onChange={(e) =>
+                                updateStream(s.id, {
+                                  srtLatencyMs: Math.min(8000, Math.max(20, Number(e.target.value) || 500)),
+                                })
+                              }
+                            />
+                            ms
+                          </span>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">
+                            Clave de cifrado
+                            <Help>
+                              Passphrase AES-128 de SRT, de 10 a 79 caracteres. Tiene
+                              que ser la misma en el receptor. Vacía = sin cifrar.
+                            </Help>
+                          </span>
+                          <input
+                            type="password"
+                            value={s.srtPassphrase ?? ""}
+                            placeholder="Sin cifrar"
+                            onChange={(e) => updateStream(s.id, { srtPassphrase: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">
+                            Stream ID
+                            <Help>
+                              Identificador que algunos receptores y servidores SRT
+                              piden para saber qué señal es. Solo se manda en modo
+                              caller. Déjalo vacío si el receptor no lo pide.
+                            </Help>
+                          </span>
+                          <input
+                            value={s.srtStreamId ?? ""}
+                            disabled={s.srtMode === "listener"}
+                            placeholder="Opcional"
+                            onChange={(e) => updateStream(s.id, { srtStreamId: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Bitrate</span>
+                          <span className="field-unit">
+                            <input
+                              type="number"
+                              min={32}
+                              max={512}
+                              value={s.bitrateKbps}
+                              onChange={(e) =>
+                                updateStream(s.id, { bitrateKbps: Math.max(0, Number(e.target.value) || 0) })
+                              }
+                            />
+                            kbps
+                          </span>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Frecuencia</span>
+                          <select
+                            value={s.sampleRate}
+                            onChange={(e) => updateStream(s.id, { sampleRate: Number(e.target.value) })}
+                          >
+                            <option value={44100}>44.1 kHz</option>
+                            <option value={48000}>48 kHz</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Canales</span>
+                          <select
+                            value={s.channels}
+                            onChange={(e) =>
+                              updateStream(s.id, { channels: Number(e.target.value) === 1 ? 1 : 2 })
+                            }
+                          >
+                            <option value={1}>Mono</option>
+                            <option value={2}>Estéreo</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">
+                            Nombre del servicio
+                            <Help>
+                              Nombre que va en el MPEG-TS (service_name); algunos
+                              receptores lo enseñan en pantalla.
+                            </Help>
+                          </span>
+                          <input
+                            value={s.stationName}
+                            onChange={(e) => updateStream(s.id, { stationName: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    )}
+                    {streamProtocol(s) === "icecast" && (<>
                     <div className="stream-grid">
                       <label className="field">
                         <span className="field-label">Servidor</span>
@@ -817,6 +1038,7 @@ export function StreamingTab({
                         Anunciar en el directorio público
                       </label>
                     </div>
+                    </>)}
                   </>
                 )}
               </div>
@@ -837,6 +1059,20 @@ export function StreamingTab({
             onClick={() => addStream("aac")}
           >
             <IconPlus size={14} /> Añadir AAC
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => addStream("mp3")}
+          >
+            <IconPlus size={14} /> Añadir MP3
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => addStream("aac", "srt")}
+          >
+            <IconPlus size={14} /> Añadir SRT
           </button>
         </div>
       </fieldset>

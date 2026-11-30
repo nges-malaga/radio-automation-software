@@ -745,10 +745,33 @@ export interface VideoScreenSettings {
   cursorWall?: boolean;
 }
 
-export type IcecastCodec = "flac" | "aac";
+export type IcecastCodec = "flac" | "aac" | "mp3" | "mp2";
+
+/** Protocolo de una emisión de audio: Icecast (HTTP) o SRT (MPEG-TS). */
+export type AudioStreamProtocol = "icecast" | "srt";
+
+/** Códecs que admite cada protocolo. */
+export const STREAM_CODECS: Record<AudioStreamProtocol, IcecastCodec[]> = {
+  icecast: ["flac", "aac", "mp3"],
+  srt: ["aac", "mp3", "mp2"],
+};
+
+export function streamProtocol(s: Pick<IcecastStream, "protocol">): AudioStreamProtocol {
+  return s.protocol === "srt" ? "srt" : "icecast";
+}
 
 export interface IcecastStream {
   id: string;
+  /** Por defecto Icecast. Con SRT no se usan montaje, usuario, contraseña, TLS ni directorio. */
+  protocol?: AudioStreamProtocol;
+  /** SRT: "caller" llama al receptor; "listener" espera a que el receptor llame */
+  srtMode?: "caller" | "listener";
+  /** SRT: latencia en ms */
+  srtLatencyMs?: number;
+  /** SRT: clave de cifrado (10 a 79 caracteres; vacía = sin cifrar) */
+  srtPassphrase?: string;
+  /** SRT: Stream ID, si el receptor lo pide */
+  srtStreamId?: string;
   name: string;
   enabled: boolean;
   host: string;
@@ -804,6 +827,8 @@ export function icecastStats(s: IcecastStream): IcecastStats {
 
 /** Servidor del que se leen los oyentes de una emisión (null = no se cuentan). */
 export function icecastStatsSource(s: IcecastStream): { base: string; user: string; password: string; mount: string } | null {
+  // SRT no tiene servidor de oyentes
+  if (streamProtocol(s) === "srt") return null;
   const st = icecastStats(s);
   if (st.mode === "off") return null;
   const streamHost = s.host.trim().replace(/^[a-z]+:\/\//i, "").replace(/[/:].*$/, "");

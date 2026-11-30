@@ -388,7 +388,8 @@ pub fn stream_start(
         };
         let output_id = id.clone();
         let output_name = name.clone();
-        match icecast_args(stream) {
+        // SRT también va como "icecast" (el grupo de audio), solo cambia la salida.
+        match audio_stream_args(stream) {
             Ok(args) => {
                 let restart = Restart::new(Spec { ffmpeg: ffmpeg.clone(), args: args.clone(), wants_audio: true, ndi_out: None, monitor: None }, None);
                 if let Err(error) = spawn_process(
@@ -1256,7 +1257,13 @@ fn spawn_process_ex(
     let error_slot = Arc::new(Mutex::new(None));
     let log_slot = Arc::new(Mutex::new(Vec::new()));
     {
-        let shown = sanitize_error(&args.join(" "));
+        // La clave SRT va como opción suelta: no se enseña en el registro.
+        let masked: Vec<&str> = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| if i > 0 && args[i - 1] == "-passphrase" { "***" } else { a.as_str() })
+            .collect();
+        let shown = sanitize_error(&masked.join(" "));
         if let Ok(mut lines) = log_slot.lock() {
             lines.push(format!("$ ffmpeg {shown}"));
         }
@@ -1870,9 +1877,106 @@ fn parse_ndi_sources(output: &str) -> Vec<String> {
     out
 }
 
+fn is_srt(stream: &IcecastStream) -> bool {
+    stream.protocol.trim().eq_ignore_ascii_case("srt")
+}
+
+/// Argumentos de FFmpeg de una emisión de audio (Icecast o SRT).
+fn audio_stream_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
+    if is_srt(stream) {
+        srt_args(stream)
+    } else {
+        icecast_args(stream)
+    }
+}
+
+/// Bitrate de los códecs con pérdida (0 = el de por defecto de cada uno).
+fn lossy_bitrate(stream: &IcecastStream, default: u32) -> u32 {
+    if stream.bitrate_kbps == 0 {
+        default
+    } else {
+        stream.bitrate_kbps.clamp(32, 512)
+    }
+}
+
+/// Códec con pérdida: aac, mp3 (libmp3lame) o mp2.
+fn push_lossy_codec(args: &mut Vec<String>, codec: &str, bitrate: u32) {
+    let encoder = match codec {
+        "mp3" => "libmp3lame",
+        "mp2" => "mp2",
+        _ => "aac",
+    };
+    args.extend([arg("-c:a"), arg(encoder)]);
+    args.extend([arg("-b:a"), format!("{bitrate}k")]);
+}
+
+/// SRT en MPEG-TS: lo que piden los codificadores y receptores de los
+/// centros emisores. En modo listener FFmpeg espera a que el receptor llame;
+/// si este se desconecta, FFmpeg termina y se reinicia solo.
+fn srt_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
+    let codec = stream.codec.to_ascii_lowercase();
+    if !matches!(codec.as_str(), "aac" | "mp3" | "mp2") {
+        return Err(format!("SRT admite AAC, MP3 o MP2, no {}", stream.codec));
+    }
+    let listener = stream.srt_mode.trim().eq_ignore_ascii_case("listener");
+    let host = clean_host(&stream.host);
+    if !listener && host.is_empty() {
+        return Err("falta el servidor (la dirección del receptor SRT)".to_string());
+    }
+    if stream.port == 0 {
+        return Err("el puerto no es válido".to_string());
+    }
+    let passphrase = stream.srt_passphrase.trim();
+    if !passphrase.is_empty() && !(10..=79).contains(&passphrase.chars().count()) {
+        return Err("la clave SRT debe tener entre 10 y 79 caracteres".to_string());
+    }
+
+    let mut args = base_input_args();
+    args.push(arg("-vn"));
+    let default_bitrate = if codec == "mp2" { 256 } else { 128 };
+    push_lossy_codec(&mut args, &codec, lossy_bitrate(stream, default_bitrate));
+    let sample_rate = stream.sample_rate.clamp(8000, 48_000);
+    let channels = if stream.channels == 1 { 1 } else { 2 };
+    args.extend([arg("-ar"), sample_rate.to_string()]);
+    args.extend([arg("-ac"), channels.to_string()]);
+    if !stream.station_name.trim().is_empty() {
+        args.extend([
+            arg("-metadata"),
+            format!("service_name={}", stream.station_name.trim()),
+        ]);
+    }
+    args.extend([arg("-flush_packets"), arg("1")]);
+    // Clave y Stream ID como opciones de FFmpeg, no en la URL: en la URL
+    // FFmpeg no descodifica los %XX y la clave no coincidiría con la del
+    // receptor (comprobado con FFmpeg 7 y libsrt).
+    if !passphrase.is_empty() {
+        args.extend([arg("-passphrase"), passphrase.to_string()]);
+    }
+    // El Stream ID solo lo manda quien llama; en listener FFmpeg rechaza
+    // las conexiones si se pone.
+    let stream_id = stream.srt_stream_id.trim();
+    if !listener && !stream_id.is_empty() {
+        args.extend([arg("-streamid"), stream_id.to_string()]);
+    }
+    args.extend([arg("-f"), arg("mpegts")]);
+    args.push(srt_url(stream, &host, listener));
+    Ok(args)
+}
+
+fn srt_url(stream: &IcecastStream, host: &str, listener: bool) -> String {
+    let host = if listener { "0.0.0.0" } else { host };
+    // FFmpeg da la latencia de SRT en microsegundos.
+    let latency_us = u64::from(stream.srt_latency_ms.clamp(20, 8000)) * 1000;
+    format!(
+        "srt://{host}:{}?mode={}&latency={latency_us}&pkt_size=1316",
+        stream.port,
+        if listener { "listener" } else { "caller" }
+    )
+}
+
 fn icecast_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
     let codec = stream.codec.to_ascii_lowercase();
-    if codec != "flac" && codec != "aac" {
+    if codec != "flac" && codec != "aac" && codec != "mp3" {
         return Err(format!("códec desconocido: {}", stream.codec));
     }
     let host = clean_host(&stream.host);
@@ -1893,23 +1997,17 @@ fn icecast_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
         args.extend([arg("-c:a"), arg("flac")]);
         args.extend([arg("-compression_level"), arg("8")]);
     } else {
-        let bitrate = if stream.bitrate_kbps == 0 {
-            128
-        } else {
-            stream.bitrate_kbps.clamp(32, 512)
-        };
-        args.extend([arg("-c:a"), arg("aac")]);
-        args.extend([arg("-b:a"), format!("{bitrate}k")]);
+        push_lossy_codec(&mut args, &codec, lossy_bitrate(stream, 128));
     }
     let sample_rate = stream.sample_rate.clamp(8000, 192_000);
     let channels = if stream.channels == 1 { 1 } else { 2 };
     args.extend([arg("-ar"), sample_rate.to_string()]);
     args.extend([arg("-ac"), channels.to_string()]);
 
-    let (format, content_type) = if codec == "flac" {
-        ("ogg", "audio/ogg")
-    } else {
-        ("adts", "audio/aac")
+    let (format, content_type) = match codec.as_str() {
+        "flac" => ("ogg", "audio/ogg"),
+        "mp3" => ("mp3", "audio/mpeg"),
+        _ => ("adts", "audio/aac"),
     };
     args.extend([arg("-content_type"), arg(content_type)]);
     if !stream.station_name.trim().is_empty() {
@@ -2713,7 +2811,7 @@ fn sanitize_error(line: &str) -> String {
             out.push_str(&url[at..]);
         } else if let Some(query) = url.find('?').filter(|_| {
             let lower_url = url.to_ascii_lowercase();
-            ["token=", "auth=", "pass=", "key=", "secret=", "clave="]
+            ["token=", "auth=", "pass=", "key=", "secret=", "clave=", "passphrase=", "streamid="]
                 .iter()
                 .any(|needle| lower_url.contains(needle))
         }) {
@@ -2781,6 +2879,11 @@ mod tests {
     fn stream() -> IcecastStream {
         IcecastStream {
             id: "s1".to_string(),
+            protocol: "icecast".to_string(),
+            srt_mode: "caller".to_string(),
+            srt_latency_ms: 500,
+            srt_passphrase: String::new(),
+            srt_stream_id: String::new(),
             name: "Prueba".to_string(),
             enabled: true,
             host: "https://icecast.example.com/".to_string(),
@@ -2812,6 +2915,62 @@ mod tests {
             url,
             "icecast://source%20user:p%40ss%3Aword@icecast.example.com:8443/mi%20radio?tls=1"
         );
+    }
+
+    #[test]
+    fn srt_args_caller_with_passphrase() {
+        let mut s = stream();
+        s.protocol = "srt".to_string();
+        s.codec = "mp2".to_string();
+        s.bitrate_kbps = 0;
+        s.host = "receptor.example.com".to_string();
+        s.port = 9000;
+        s.srt_latency_ms = 800;
+        s.srt_passphrase = "clave secreta 1".to_string();
+        let args = audio_stream_args(&s).expect("argumentos");
+        assert!(args.windows(2).any(|p| p == ["-c:a", "mp2"]));
+        assert!(args.windows(2).any(|p| p == ["-b:a", "256k"]));
+        assert!(args.windows(2).any(|p| p == ["-f", "mpegts"]));
+        let url = args.last().unwrap();
+        assert_eq!(url, "srt://receptor.example.com:9000?mode=caller&latency=800000&pkt_size=1316");
+        assert!(args.windows(2).any(|p| p == ["-passphrase", "clave secreta 1"]));
+        s.srt_stream_id = "ciudad/fm".to_string();
+        let args = audio_stream_args(&s).expect("argumentos");
+        assert!(args.windows(2).any(|p| p == ["-streamid", "ciudad/fm"]));
+        s.srt_mode = "listener".to_string();
+        let args = audio_stream_args(&s).expect("argumentos");
+        assert!(!args.iter().any(|a| a == "-streamid"));
+    }
+
+    #[test]
+    fn srt_args_listener_and_checks() {
+        let mut s = stream();
+        s.protocol = "SRT".to_string();
+        s.codec = "aac".to_string();
+        s.srt_mode = "listener".to_string();
+        s.host = String::new();
+        s.port = 9000;
+        let url = audio_stream_args(&s).expect("argumentos").last().unwrap().clone();
+        assert!(url.starts_with("srt://0.0.0.0:9000?mode=listener"), "{url}");
+        s.codec = "flac".to_string();
+        assert!(audio_stream_args(&s).is_err());
+        s.codec = "aac".to_string();
+        s.srt_passphrase = "corta".to_string();
+        assert!(audio_stream_args(&s).is_err());
+        s.srt_mode = "caller".to_string();
+        s.srt_passphrase = String::new();
+        assert!(audio_stream_args(&s).is_err());
+    }
+
+    #[test]
+    fn icecast_args_mp3() {
+        let mut s = stream();
+        s.codec = "mp3".to_string();
+        s.bitrate_kbps = 192;
+        let args = icecast_args(&s).expect("argumentos");
+        assert!(args.windows(2).any(|p| p == ["-c:a", "libmp3lame"]));
+        assert!(args.windows(2).any(|p| p == ["-content_type", "audio/mpeg"]));
+        assert!(args.windows(2).any(|p| p == ["-f", "mp3"]));
     }
 
     #[test]

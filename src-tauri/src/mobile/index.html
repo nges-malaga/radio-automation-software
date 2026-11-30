@@ -515,6 +515,7 @@ const HELP = {
   evWhen: "Como siguiente canción: entra al terminar el tema en antena, dure lo que dure. Forzar: si el tema dura más que la espera máxima, se corta con fundido. Cancelar: si no ha podido sonar dentro de la espera, se descarta.",
   evRepeat: "Reglas para la pista aleatoria: no repetir la misma pista en esta misma hora durante N días, en este evento durante N días, ni si ha sonado en antena hace menos de N minutos. 0 = sin regla.",
   evStream: "Dirección del audio: Icecast/Shoutcast, HLS (.m3u8), MP3/AAC por HTTP o la ruta de un archivo del estudio. Si la hora de fin es menor que la de inicio, termina al día siguiente.",
+  srt: "Emisión SRT (MPEG-TS) hacia el codificador o receptor del centro emisor. El modo (caller/listener), la dirección, la latencia y la clave de cifrado se cambian en el PC, en Ajustes › Streaming; aquí solo se enciende o se apaga.",
   evMeta: "Lo que ven los oyentes (web, apps, RDS) mientras suena el audio de internet. Vacío: el nombre del evento.",
 };
 function ih(key) {
@@ -1724,6 +1725,15 @@ function openSrv(id) {
   dragging = true;
   const el = document.createElement("div");
   el.id = "ed"; el.className = "ed";
+  if (d.protocol === "srt") {
+    // SRT (enlace al centro emisor) se configura en el PC; aquí solo se enciende o apaga.
+    el.innerHTML = `<h4>${esc(d.name || "SRT")} ${ih("srt")}</h4>
+      <p style="opacity:.75">SRT ${d.srtMode === "listener" ? "listener, puerto " + esc(String(d.port)) : "caller → " + esc(d.host) + ":" + esc(String(d.port))} · ${esc(String(d.codec || "").toUpperCase())} ${esc(String(d.bitrateKbps || ""))} kbps</p>
+      <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" data-f="enabled" ${d.enabled ? "checked" : ""}> Encendido</label>
+      <div style="height:12px"></div>
+      <button class="btn" data-svsave="1" style="background:var(--accent);border-color:var(--accent);color:#fff">Guardar</button>
+      <button class="btn" data-close="1">Cancelar</button>`;
+  } else
   el.innerHTML = `<h4>Servidor ${id ? "" : "nuevo"}</h4>
     <label>Nombre</label><input type="text" data-f="name" value="${esc(d.name)}">
     <label>Servidor</label><input type="text" data-f="host" value="${esc(d.host)}">
@@ -1734,8 +1744,9 @@ function openSrv(id) {
       <div style="flex:1"><label>Contraseña</label><input type="password" data-f="password" value="${esc(d.password)}" placeholder="${d.hasPassword ? "(sin cambios)" : ""}"></div></div>
     <label>Formato</label><select data-f="codec">
       <option value="flac" ${d.codec === "flac" ? "selected" : ""}>FLAC</option>
-      <option value="aac" ${d.codec === "aac" ? "selected" : ""}>AAC</option></select>
-    ${d.codec === "aac" ? `<label>Bitrate (kbps)</label><input type="number" min="32" max="512" data-f="bitrateKbps" value="${d.bitrateKbps || 128}">` : ""}
+      <option value="aac" ${d.codec === "aac" ? "selected" : ""}>AAC</option>
+      <option value="mp3" ${d.codec === "mp3" ? "selected" : ""}>MP3</option></select>
+    ${d.codec === "aac" || d.codec === "mp3" ? `<label>Bitrate (kbps)</label><input type="number" min="32" max="512" data-f="bitrateKbps" value="${d.bitrateKbps || 128}">` : ""}
     <label>Nombre de la emisora</label><input type="text" data-f="stationName" value="${esc(d.stationName || "")}">
     <label>Descripción</label><input type="text" data-f="description" value="${esc(d.description || "")}">
     <div class="row2"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" data-f="public" ${d.public ? "checked" : ""}> En la lista pública del servidor</label>

@@ -4268,6 +4268,8 @@ export default function App() {
         password: "",
         hasPassword: !!x.password,
         tls: x.tls,
+        protocol: x.protocol ?? "icecast",
+        srtMode: x.srtMode ?? "caller",
         codec: x.codec,
         bitrateKbps: x.bitrateKbps,
         stationName: x.stationName,
@@ -4906,7 +4908,13 @@ export default function App() {
           const existing = s.streaming.icecast.find((x) => x.id === String(raw.id ?? ""));
           const base = existing ?? ({} as (typeof s.streaming.icecast)[number]);
           const at = (k2: string) => String(raw[k2] ?? "");
-          const codec: "flac" | "aac" = at("codec") === "aac" ? "aac" : "flac";
+          // SRT se configura en el PC: el móvil solo lo enciende o apaga.
+          const srt = existing?.protocol === "srt";
+          const wanted = at("codec") as IcecastStream["codec"];
+          const codec: IcecastStream["codec"] = srt
+            ? existing!.codec
+            : wanted === "aac" || wanted === "mp3" ? wanted : "flac";
+          if (srt) return { ...existing!, enabled: raw.enabled === true, name: at("name").slice(0, 80) || existing!.name };
           return {
             ...base,
             id: existing?.id ?? `st${Date.now().toString(36)}${i}`,
@@ -4914,7 +4922,7 @@ export default function App() {
             enabled: raw.enabled === true,
             host: at("host").slice(0, 120) || "localhost",
             port: Math.max(1, Math.min(65535, Math.round(Number(raw.port) || 8000))),
-            mount: at("mount").slice(0, 120) || (codec === "flac" ? "/miradio.flac" : "/miradio.aac"),
+            mount: at("mount").slice(0, 120) || `/miradio.${codec}`,
             username: at("username").slice(0, 120) || "source",
             // Vacía = sin cambios (el móvil nunca recibe la contraseña)
             password: at("password") ? at("password").slice(0, 200) : base.password ?? "",

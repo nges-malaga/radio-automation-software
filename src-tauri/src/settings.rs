@@ -933,6 +933,18 @@ impl Default for VideoSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct IcecastStream {
     pub id: String,
+    /// "icecast" (por defecto) o "srt". Con SRT no se usan montaje, usuario,
+    /// contraseña, TLS ni los datos del directorio.
+    pub protocol: String,
+    /// SRT: "caller" (OmniCaster llama al receptor) o "listener" (espera a
+    /// que el receptor llame; el servidor se ignora)
+    pub srt_mode: String,
+    /// SRT: latencia (buffer de recuperación de paquetes), en ms
+    pub srt_latency_ms: u32,
+    /// SRT: clave de cifrado AES (10 a 79 caracteres; vacía = sin cifrar)
+    pub srt_passphrase: String,
+    /// SRT: Stream ID (algunos receptores lo piden para elegir el canal)
+    pub srt_stream_id: String,
     pub name: String,
     pub enabled: bool,
     pub host: String,
@@ -941,7 +953,7 @@ pub struct IcecastStream {
     pub username: String,
     pub password: String,
     pub tls: bool,
-    /// "flac" o "aac"
+    /// "flac", "aac", "mp3" o "mp2" (FLAC solo en Icecast, MP2 solo en SRT)
     pub codec: String,
     pub bitrate_kbps: u32,
     pub sample_rate: u32,
@@ -962,6 +974,11 @@ impl Default for IcecastStream {
         Self {
             stats: None,
             id: String::new(),
+            protocol: "icecast".to_string(),
+            srt_mode: "caller".to_string(),
+            srt_latency_ms: 500,
+            srt_passphrase: String::new(),
+            srt_stream_id: String::new(),
             name: String::new(),
             enabled: true,
             host: "localhost".to_string(),
