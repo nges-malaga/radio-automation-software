@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# OmniCaster Receptor SRT: recibe por SRT el programa que emite OmniCaster y
+# lo saca por la tarjeta de sonido (hacia la entrada de audio del emisor FM) o
+# lo vuelve a servir por HTTP en la red local (para equipos que piden un
+# stream). Si se pierde la señal, suena el audio de respaldo y se reintenta.
+#
+# Lo arranca systemd (omnicaster-receptor.service). Ajustes en
+# /etc/omnicaster-receptor.conf. Órdenes:
+#   omnicaster-receptor          bucle de recepción (lo usa el servicio)
+#   omnicaster-receptor estado   qué está haciendo ahora
+#   omnicaster-receptor tarjetas tarjetas de sonido disponibles
+
+set -uo pipefail
+
+CONF="${OMNICASTER_RECEPTOR_CONF:-/etc/omnicaster-receptor.conf}"
+STATE_DIR="${STATE_DIRECTORY:-/run/omnicaster-receptor}"
+STATE="$STATE_DIR/estado"
+
+case "${1:-}" in
+  estado)
+    if [ -r "$STATE" ]; then cat "$STATE"; else echo "Sin datos: ¿está en marcha el servicio? (systemctl status omnicaster-receptor)"; fi
+    exit 0 ;;
+  tarjetas)
+    aplay -L 2>/dev/null | grep -E '^(default|sysdefault|plughw|hw):' || echo "No hay tarjetas (¿alsa-utils instalado?)"
+    exit 0 ;;
+esac
+
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && . "$CONF"
+
+MODO="${MODO:-caller}"
+SERVIDOR="${SERVIDOR:-}"
+PUERTO="${PUERTO:-9000}"
+LATENCIA_MS="${LATENCIA_MS:-500}"
+CLAVE="${CLAVE:-}"
+STREAM_ID="${STREAM_ID:-}"
+SALIDA="${SALIDA:-tarjeta}"
+TARJETA="${TARJETA:-default}"
+HTTP_PUERTO="${HTTP_PUERTO:-8000}"
+HTTP_RUTA="${HTTP_RUTA:-/directo}"
+HTTP_BITRATE="${HTTP_BITRATE:-192}"
+RESPALDO="${RESPALDO:-}"
+RESPALDO_SEG="${RESPALDO_SEG:-60}"
+ESPERA_SEG="${ESPERA_SEG:-5}"
+
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+estado() { printf '%s\n%s\n' "$1" "$(date '+%F %T')" > "$STATE" 2>/dev/null || true; log "$1"; }
+
+if [ "$MODO" != "listener" ] && [ -z "$SERVIDOR" ]; then
+  estado "ERROR: falta SERVIDOR en $CONF (la dirección de OmniCaster)"
+  exit 1
+fi
+
+# Conexión SRT. En listener se espera la llamada de OmniCaster; con un tope
+# para poder pasar al respaldo. La clave y el Stream ID van como opciones
+# (en la URL FFmpeg no descodifica los %XX).
+latency_us=$(( LATENCIA_MS * 1000 ))
+if [ "$MODO" = "listener" ]; then
+  URL="srt://0.0.0.0:${PUERTO}?mode=listener&latency=${latency_us}&listen_timeout=10000000&timeout=5000000"
+  DESTINO="escuchando en el puerto UDP $PUERTO"
+else
+  URL="srt://${SERVIDOR}:${PUERTO}?mode=caller&latency=${latency_us}&timeout=5000000"
+  DESTINO="$SERVIDOR:$PUERTO"
+fi
+SRT_OPTS=()
+[ -n "$CLAVE" ] && SRT_OPTS+=(-passphrase "$CLAVE")
+# Solo en caller y solo para servidores SRT de terceros: OmniCaster en
+# listener (FFmpeg) rechaza a quien manda Stream ID.
+[ -n "$STREAM_ID" ] && [ "$MODO" != "listener" ] && SRT_OPTS+=(-streamid "$STREAM_ID")
+
+# Salida: tarjeta (ALSA), http (servidor HTTP de un oyente, en MP3) o nula
+# (solo para probar).
+salida() {
+  case "$SALIDA" in
+    http) printf '%s\n' -vn -c:a libmp3lame -b:a "${HTTP_BITRATE}k" -ar 48000 -ac 2 \
+            -content_type audio/mpeg -f mp3 -listen 1 "http://0.0.0.0:${HTTP_PUERTO}${HTTP_RUTA}" ;;
+    nula) printf '%s\n' -vn -f null - ;;
+    *) printf '%s\n' -vn -ar 48000 -ac 2 -f alsa "$TARJETA" ;;
+  esac
+}
+mapfile -t OUT < <(salida)
+
+FF=(ffmpeg -hide_banner -nostdin -nostats -loglevel warning)
+
+# Respaldo: un archivo o una carpeta (se mezclan sus audios), en bucle.
+respaldo() {
+  local secs="$1"
+  if [ -f "$RESPALDO" ]; then
+    "${FF[@]}" -re -stream_loop -1 -i "$RESPALDO" -t "$secs" "${OUT[@]}"
+  elif [ -d "$RESPALDO" ]; then
+    local list="$STATE_DIR/respaldo.txt"
+    # El concat de FFmpeg no admite -stream_loop: la lista se repite.
+    : > "$list"
+    local files
+    files=$(find "$RESPALDO" -maxdepth 2 -type f \( -iname '*.mp3' -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.aac' \))
+    if [ -n "$files" ]; then
+      for _ in $(seq 1 30); do
+        printf '%s\n' "$files" | shuf | sed "s/'/'\\\\''/g; s/^/file '/; s/\$/'/" >> "$list"
+      done
+    fi
+    if [ -s "$list" ]; then
+      "${FF[@]}" -re -f concat -safe 0 -i "$list" -t "$secs" "${OUT[@]}"
+    else
+      sleep "$ESPERA_SEG"
+    fi
+  else
+    sleep "$ESPERA_SEG"
+  fi
+}
+
+trap 'estado "Parado"; exit 0' TERM INT
+
+PROG="$STATE_DIR/progreso"
+# ¿Ha empezado a salir audio? (FFmpeg escribe su avance al recibir señal)
+con_senal() { grep -qE '^out_time_us=[1-9]' "$PROG" 2>/dev/null; }
+
+while true; do
+  estado "Conectando ($DESTINO)"
+  rm -f "$PROG"
+  # Sondeo corto: sin él FFmpeg analiza ~5 s de señal antes de empezar a sonar.
+  "${FF[@]}" "${SRT_OPTS[@]}" -probesize 32768 -analyzeduration 1000000 -i "$URL" -progress "$PROG" "${OUT[@]}" &
+  pid=$!
+  ( while kill -0 "$pid" 2>/dev/null; do
+      if con_senal; then estado "En antena: señal SRT de $DESTINO"; break; fi
+      sleep 1
+    done ) &
+  watcher=$!
+  wait "$pid"
+  rc=$?
+  kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  if con_senal; then
+    # Había señal: se reintenta enseguida (un corte breve no pasa al respaldo).
+    log "Señal perdida (FFmpeg terminó con $rc); reintento inmediato"
+    continue
+  fi
+  if [ -n "$RESPALDO" ]; then
+    estado "RESPALDO: sin señal SRT de $DESTINO; suena el respaldo ${RESPALDO_SEG} s y se reintenta"
+    respaldo "$RESPALDO_SEG"
+  else
+    estado "Sin señal SRT de $DESTINO; reintento en ${ESPERA_SEG} s"
+    sleep "$ESPERA_SEG"
+  fi
+done

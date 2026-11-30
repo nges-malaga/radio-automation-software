@@ -768,7 +768,7 @@ export interface IcecastStream {
   srtMode?: "caller" | "listener";
   /** SRT: latencia en ms */
   srtLatencyMs?: number;
-  /** SRT: clave de cifrado (10 a 79 caracteres; vacía = sin cifrar) */
+  /** SRT: clave de cifrado (10 a 64 caracteres; vacía = sin cifrar) */
   srtPassphrase?: string;
   /** SRT: Stream ID, si el receptor lo pide */
   srtStreamId?: string;

@@ -65,3 +65,8 @@ OmniCaster › Ajustes › **Acceso remoto**, sin terminal:
 
 Las acciones de sistema las hace `/usr/local/bin/omnicaster-remote`, el único
 programa que el usuario del quiosco puede ejecutar como administrador.
+
+## Receptor SRT (centro emisor)
+
+Para recibir en el centro emisor FM la señal SRT de OmniCaster y sacarla por
+la tarjeta de sonido (o por HTTP), mira [receptor-srt/LEEME.md](receptor-srt/LEEME.md).

@@ -941,7 +941,7 @@ pub struct IcecastStream {
     pub srt_mode: String,
     /// SRT: latencia (buffer de recuperación de paquetes), en ms
     pub srt_latency_ms: u32,
-    /// SRT: clave de cifrado AES (10 a 79 caracteres; vacía = sin cifrar)
+    /// SRT: clave de cifrado AES (10 a 64 caracteres; vacía = sin cifrar)
     pub srt_passphrase: String,
     /// SRT: Stream ID (algunos receptores lo piden para elegir el canal)
     pub srt_stream_id: String,

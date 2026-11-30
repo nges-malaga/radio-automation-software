@@ -93,7 +93,7 @@ function icecastConfigError(s: IcecastStream): string | null {
     if (!s.port) return "El puerto no es válido.";
     if (!STREAM_CODECS.srt.includes(s.codec)) return "SRT admite AAC, MP3 o MP2.";
     const key = (s.srtPassphrase ?? "").trim().length;
-    if (key > 0 && (key < 10 || key > 79)) return "La clave SRT debe tener entre 10 y 79 caracteres.";
+    if (key > 0 && (key < 10 || key > 64)) return "La clave SRT debe tener entre 10 y 64 caracteres.";
     return null;
   }
   if (!STREAM_CODECS.icecast.includes(s.codec)) return "Icecast admite FLAC, AAC o MP3.";
@@ -590,7 +590,10 @@ export function StreamingTab({
             Transport) es el enlace de contribución para llevar el programa a un
             centro emisor o a un codificador/receptor de FM por internet: va en
             MPEG-TS con AAC, MP3 o MP2, recupera los paquetes perdidos dentro de
-            la latencia que pongas y puede ir cifrado.
+            la latencia que pongas y puede ir cifrado. Para el equipo del centro
+            emisor está el Receptor SRT de OmniCaster (scripts/linux/receptor-srt
+            en el repositorio): recibe la señal y la saca por la tarjeta de sonido
+            hacia el emisor, con audio de respaldo si se corta.
           </Help>
         <div className="stream-list">
           {st.icecast.map((s) => {
@@ -802,7 +805,7 @@ export function StreamingTab({
                           <span className="field-label">
                             Clave de cifrado
                             <Help>
-                              Passphrase AES-128 de SRT, de 10 a 79 caracteres. Tiene
+                              Passphrase AES-128 de SRT, de 10 a 64 caracteres. Tiene
                               que ser la misma en el receptor. Vacía = sin cifrar.
                             </Help>
                           </span>
@@ -819,7 +822,8 @@ export function StreamingTab({
                             <Help>
                               Identificador que algunos receptores y servidores SRT
                               piden para saber qué señal es. Solo se manda en modo
-                              caller. Déjalo vacío si el receptor no lo pide.
+                              caller. Déjalo vacío si el receptor no lo pide; con el
+                              Receptor SRT de OmniCaster, siempre vacío (lo rechaza).
                             </Help>
                           </span>
                           <input

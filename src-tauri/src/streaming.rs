@@ -1927,8 +1927,8 @@ fn srt_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
         return Err("el puerto no es válido".to_string());
     }
     let passphrase = stream.srt_passphrase.trim();
-    if !passphrase.is_empty() && !(10..=79).contains(&passphrase.chars().count()) {
-        return Err("la clave SRT debe tener entre 10 y 79 caracteres".to_string());
+    if !passphrase.is_empty() && !(10..=64).contains(&passphrase.chars().count()) {
+        return Err("la clave SRT debe tener entre 10 y 64 caracteres".to_string());
     }
 
     let mut args = base_input_args();
