@@ -2016,6 +2016,10 @@ function MusicBrowserBase({
           initialQuery={`${edit.artist} ${edit.title}`.trim()}
           onClose={() => setDeezerOpen(false)}
           onPick={(d) => {
+            if (d.coverBig || d.cover) {
+              const from = d.coverSource === "apple" ? "Apple Music" : d.coverSource === "spotify" ? "Spotify" : "Deezer";
+              showToast(`Carátula de ${from}`);
+            }
             setEdit((s) => {
               if (!s) return s;
               const next: Record<DzField, string> = {

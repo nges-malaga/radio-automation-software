@@ -95,6 +95,9 @@ export function DeezerSearch({ initialQuery = "", onClose, onPick, showToast }: 
           <Help>
             Elige el resultado correcto para rellenar título, artista, álbum, año y género.
             Revisa los datos antes de guardar. Deezer solo aporta información y una preview de 30 s.
+            La carátula se busca en Apple Music (búsqueda pública de iTunes, a 1200 × 1200) y, si no
+            está, en Spotify (con las claves de la pestaña IA); la de Deezer solo se usa si ninguna
+            de las dos tiene la canción.
           </Help>
           <form
             className="deezer-form"

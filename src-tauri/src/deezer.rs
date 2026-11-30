@@ -20,8 +20,11 @@ pub struct DeezerTrack {
     pub duration_secs: u64,
     pub preview: String,
     pub cover: String,
-    /// Portada grande (para guardar como caratula)
+    /// Portada grande (para guardar como caratula). En el detalle, la de
+    /// Apple Music o Spotify si la tienen; si no, la de Deezer.
     pub cover_big: String,
+    /// De dónde sale cover_big: "apple", "spotify" o "deezer"
+    pub cover_source: String,
     pub year: String,
     pub genre: String,
     /// ISRC (solo en el detalle de la canción; normalizado, o vacío)
@@ -71,6 +74,7 @@ fn parse_track(v: &Value) -> DeezerTrack {
             let xl = s(v, &["album", "cover_xl"]);
             if xl.is_empty() { s(v, &["album", "cover_big"]) } else { xl }
         },
+        cover_source: "deezer".to_string(),
         year: date.get(..4).unwrap_or_default().to_string(),
         genre: String::new(),
         isrc: crate::library::clean_isrc(&s(v, &["isrc"])).unwrap_or_default(),
@@ -95,9 +99,12 @@ pub async fn deezer_search(query: String) -> Result<Vec<DeezerTrack>, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Detalle de una cancion: fecha de salida y genero del album.
+/// Detalle de una cancion: fecha de salida, genero del album y la caratula
+/// de Apple Music o Spotify (mejores que las de Deezer); la de Deezer queda
+/// solo si ninguna de las dos tiene la cancion.
 #[tauri::command]
-pub async fn deezer_track(id: u64) -> Result<DeezerTrack, String> {
+pub async fn deezer_track(state: tauri::State<'_, crate::AppState>, id: u64) -> Result<DeezerTrack, String> {
+    let dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let v = get_json(&format!("{API}/track/{id}"), &[])?;
         let mut t = parse_track(&v);
@@ -112,6 +119,11 @@ pub async fn deezer_track(id: u64) -> Result<DeezerTrack, String> {
                     .unwrap_or_default()
                     .to_string();
             }
+        }
+        let api = crate::settings::read_settings(&dir).platform_api;
+        if let Some(c) = crate::platforms::cover_lookup(&api, &t.isrc, &t.title, &t.artist, &t.album, t.duration_secs) {
+            t.cover_big = c.url;
+            t.cover_source = c.source.to_string();
         }
         Ok(t)
     })

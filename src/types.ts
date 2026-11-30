@@ -1221,6 +1221,8 @@ export interface DeezerTrack {
   preview: string;
   cover: string;
   coverBig?: string;
+  /** De dónde sale coverBig en el detalle: Apple Music, Spotify o, si no la tienen, Deezer */
+  coverSource?: "apple" | "spotify" | "deezer";
   year: string;
   genre: string;
   /** ISRC (viene en el detalle de la canción) */

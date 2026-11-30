@@ -262,8 +262,8 @@ fn itunes(ag: &ureq::Agent, title: &str, artist: &str) -> Result<Option<String>,
     }))
 }
 
-/// Spotify por su API (credenciales de cliente en Ajustes).
-fn spotify(ag: &ureq::Agent, api: &PlatformApi, isrc: &str, title: &str, artist: &str) -> Result<Option<String>, String> {
+/// Token de la API de Spotify (credenciales de cliente de la pestaña IA).
+fn spotify_bearer(ag: &ureq::Agent, api: &PlatformApi) -> Result<String, String> {
     if api.spotify_client_id.trim().is_empty() || api.spotify_client_secret.trim().is_empty() {
         return Err("sin claves (pestaña IA)".into());
     }
@@ -280,7 +280,12 @@ fn spotify(ag: &ureq::Agent, api: &PlatformApi, isrc: &str, title: &str, artist:
         .into_string()
         .map_err(|e| e.to_string())?;
     let tok: Value = serde_json::from_str(&tok).map_err(|e| e.to_string())?;
-    let bearer = format!("Bearer {}", tok.get("access_token").and_then(Value::as_str).ok_or("sin token")?);
+    Ok(format!("Bearer {}", tok.get("access_token").and_then(Value::as_str).ok_or("sin token")?))
+}
+
+/// Spotify por su API (credenciales de cliente en Ajustes).
+fn spotify(ag: &ureq::Agent, api: &PlatformApi, isrc: &str, title: &str, artist: &str) -> Result<Option<String>, String> {
+    let bearer = spotify_bearer(ag, api)?;
     let a1 = artist.split([',', '&', ';']).next().unwrap_or(artist).trim();
     let mut queries = Vec::new();
     if !isrc.is_empty() {
@@ -419,6 +424,110 @@ pub fn lookup(api: &PlatformApi, isrc: &str, title: &str, artist: &str, have: &L
     Lookup { links: out, notes }
 }
 
+// ------------------------------------------------------------ carátulas
+
+/// Carátula encontrada: dirección de la imagen grande y de dónde sale
+/// ("apple" o "spotify").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cover {
+    pub url: String,
+    pub source: &'static str,
+}
+
+/// Portada de Apple Music (búsqueda pública de iTunes, sin claves), a
+/// 1200 × 1200. Entre las que son la misma canción, la del mismo álbum; si
+/// no, la de un disco del propio artista antes que la de un recopilatorio, y
+/// la de duración parecida.
+fn itunes_cover(ag: &ureq::Agent, title: &str, artist: &str, album: &str, duration_secs: u64) -> Result<Option<String>, String> {
+    let term = format!("{} {}", artist.split([',', '&', ';']).next().unwrap_or(artist).trim(), title_core(title).trim());
+    let v = get_json(ag, "https://itunes.apple.com/search", &[("term", &term), ("entity", "song"), ("limit", "25"), ("country", "ES")], None)?;
+    let Some(res) = v.get("results").and_then(Value::as_array) else { return Ok(None) };
+    let album_n = norm(album);
+    let best = res
+        .iter()
+        .filter(|it| {
+            let t = it.get("trackName").and_then(Value::as_str).unwrap_or("");
+            let a = it.get("artistName").and_then(Value::as_str).unwrap_or("");
+            same_song(title, artist, t, a)
+        })
+        .filter_map(|it| {
+            let art = it.get("artworkUrl100").and_then(Value::as_str)?;
+            let mut score = 0;
+            let coll = norm(it.get("collectionName").and_then(Value::as_str).unwrap_or(""));
+            if !album_n.is_empty() && coll == album_n {
+                score += 4;
+            }
+            if it.get("collectionArtistName").is_none() {
+                score += 2; // no es un recopilatorio de varios artistas
+            }
+            let ms = it.get("trackTimeMillis").and_then(Value::as_u64).unwrap_or(0);
+            if duration_secs > 0 && ms > 0 && (ms / 1000).abs_diff(duration_secs) <= 3 {
+                score += 1;
+            }
+            Some((score, art.to_string()))
+        })
+        .fold(None::<(i32, String)>, |acc, x| match acc {
+            Some(a) if a.0 >= x.0 => Some(a),
+            _ => Some(x),
+        });
+    Ok(best.map(|(_, art)| itunes_big(&art)))
+}
+
+/// artworkUrl100 (…/100x100bb.jpg) a 1200 × 1200.
+fn itunes_big(url: &str) -> String {
+    match url.rfind("/100x100") {
+        Some(i) => format!("{}/1200x1200bb.jpg", &url[..i]),
+        None => url.to_string(),
+    }
+}
+
+/// Portada de Spotify (API con claves): por ISRC o por título y artista; la
+/// imagen más grande (640 × 640).
+fn spotify_cover(ag: &ureq::Agent, api: &PlatformApi, isrc: &str, title: &str, artist: &str) -> Result<Option<String>, String> {
+    let bearer = spotify_bearer(ag, api)?;
+    let a1 = artist.split([',', '&', ';']).next().unwrap_or(artist).trim();
+    let mut queries = Vec::new();
+    if !isrc.is_empty() {
+        queries.push((format!("isrc:{isrc}"), true));
+    }
+    queries.push((format!("track:{} artist:{a1}", title_core(title).trim()), false));
+    for (q, by_isrc) in &queries {
+        let v = get_json(ag, "https://api.spotify.com/v1/search", &[("q", q), ("type", "track"), ("limit", "10"), ("market", "ES")], Some(&bearer))?;
+        let hit = v.pointer("/tracks/items").and_then(Value::as_array).and_then(|items| {
+            items.iter().find_map(|it| {
+                let t = it.get("name").and_then(Value::as_str).unwrap_or("");
+                let a = it.pointer("/artists/0/name").and_then(Value::as_str).unwrap_or("");
+                if !by_isrc && !same_song(title, artist, t, a) {
+                    return None;
+                }
+                it.pointer("/album/images")
+                    .and_then(Value::as_array)?
+                    .iter()
+                    .max_by_key(|im| im.get("width").and_then(Value::as_u64).unwrap_or(0))
+                    .and_then(|im| im.get("url").and_then(Value::as_str))
+                    .map(str::to_string)
+            })
+        });
+        if hit.is_some() {
+            return Ok(hit);
+        }
+    }
+    Ok(None)
+}
+
+/// Carátula de una canción: primero Apple Music (iTunes, sin claves y más
+/// grande) y, si no está, Spotify (si hay claves). None si ninguna la tiene.
+pub fn cover_lookup(api: &PlatformApi, isrc: &str, title: &str, artist: &str, album: &str, duration_secs: u64) -> Option<Cover> {
+    let ag = agent();
+    if let Ok(Some(url)) = itunes_cover(&ag, title, artist, album, duration_secs) {
+        return Some(Cover { url, source: "apple" });
+    }
+    if let Ok(Some(url)) = spotify_cover(&ag, api, isrc, title, artist) {
+        return Some(Cover { url, source: "spotify" });
+    }
+    None
+}
+
 /// Busca los enlaces de una canción de la biblioteca (rellena solo lo vacío).
 #[tauri::command]
 pub async fn track_links_lookup(state: tauri::State<'_, crate::AppState>, id: String) -> Result<Lookup, String> {
@@ -457,6 +566,15 @@ mod tests {
         assert!(v.get("tidal").is_none());
         let back: Links = serde_json::from_value(v).unwrap();
         assert_eq!(back, l);
+    }
+
+    #[test]
+    fn itunes_artwork_is_enlarged() {
+        assert_eq!(
+            itunes_big("https://is1-ssl.mzstatic.com/image/thumb/Music/v4/ab/cd/x.jpg/100x100bb.jpg"),
+            "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/ab/cd/x.jpg/1200x1200bb.jpg"
+        );
+        assert_eq!(itunes_big("https://x/otra.jpg"), "https://x/otra.jpg");
     }
 
     #[test]
