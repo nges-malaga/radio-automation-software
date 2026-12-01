@@ -32,6 +32,7 @@ button { font: inherit; color: inherit; }
   background: var(--panel-2); color: var(--text-dim); cursor: pointer; }
 .tbtn:hover { color: var(--text); border-color: var(--line-strong); }
 .tbtn.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+.tbtn.upd { color: #fff; background: #16a34a; border-color: #16a34a; }
 .win { display: flex; align-self: stretch; margin-left: 4px; }
 .wbtn { width: 46px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-dim); cursor: default; }
 .wbtn:hover { background: rgba(255,255,255,.08); color: var(--text); }
@@ -133,6 +134,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     </div>
   </div>
   <div class="drag" data-tauri-drag-region></div>
+  <button class="tbtn upd" id="updPill" hidden title="Instalar la versión nueva del receptor"></button>
   <button class="tbtn" id="openSettings" title="Ajustes">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.4"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.650 8.86a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.08A1.7 1.7 0 0 0 10.11 3.04V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.88V9c.12.4.35.75.67 1.02.3.26.68.42 1.08.46H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></svg>
     Ajustes
@@ -221,7 +223,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <section class="card">
       <h3>Equipo</h3>
       <div class="row" style="margin-top:0"><span class="muted nowrap">Arrancar con Windows <button class="ih" data-h="auto">i</button></span><button class="sw" id="autostart"></button></div>
-      <div class="muted" id="ver" style="margin-top:10px"></div>
+      <div class="row"><span class="muted nowrap" id="ver"></span><span class="nowrap"><button class="btn" id="checkUpd">Buscar actualización</button><button class="ih" data-h="upd">i</button></span></div>
+      <div class="muted" id="updMsg"></div>
     </section>
 
     <section class="card wide">
@@ -258,6 +261,7 @@ const HELP = {
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
   backup: "Lo que suena si se corta la señal del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
   manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
+  upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
 document.addEventListener("click", (e) => {
@@ -393,6 +397,43 @@ $("saveManual").onclick = () => save({ manual: {
   host: $("mHost").value.trim(), port: Number($("mPort").value) || 9710,
   passphrase: $("mKey").value, latencyMs: Number($("mLat").value) || 500 } }, "manualErr");
 
+// Actualizaciones
+let upd = null;
+function showUpd() {
+  $("updPill").hidden = !upd;
+  if (upd) $("updPill").textContent = `Actualizar a ${upd.version}`;
+}
+async function checkUpd(manual) {
+  if (manual) { $("updMsg").textContent = "Buscando…"; }
+  try {
+    const r = await invoke("check_update");
+    upd = r.available ? r : null;
+    showUpd();
+    if (manual) $("updMsg").textContent = r.available ? `Hay una versión nueva: ${r.version} (tienes la ${r.current}).` : `Está al día (${r.current}).`;
+    if (r.available) { $("checkUpd").textContent = `Instalar ${r.version}`; }
+  } catch (e) { if (manual) $("updMsg").textContent = String(e); }
+}
+async function installUpd() {
+  if (!upd) return checkUpd(true);
+  if (!confirmUpd()) return;
+  $("updMsg").textContent = `Descargando ${upd.version}… el receptor se volverá a abrir solo.`;
+  $("updPill").textContent = "Instalando…";
+  try { await invoke("install_update"); } catch (e) { $("updMsg").textContent = String(e); showUpd(); }
+}
+// Doble pulsación para confirmar (sin diálogos que bloqueen la ventana)
+let armed = 0;
+function confirmUpd() {
+  if (Date.now() - armed < 4000) return true;
+  armed = Date.now();
+  $("updMsg").textContent = "El audio se cortará unos segundos. Pulsa otra vez para instalar.";
+  $("updPill").textContent = "Pulsa otra vez para instalar";
+  openS(true);
+  setTimeout(() => { if (Date.now() - armed >= 4000) showUpd(); }, 4100);
+  return false;
+}
+$("checkUpd").onclick = () => (upd ? installUpd() : checkUpd(true));
+$("updPill").onclick = installUpd;
+
 (async () => {
   S = await invoke("get_settings");
   render();
@@ -402,6 +443,8 @@ $("saveManual").onclick = () => save({ manual: {
   tick();
   setInterval(tick, 100);
   setInterval(loadDevices, 15000);
+  setTimeout(() => checkUpd(false), 5000);
+  setInterval(() => checkUpd(false), 6 * 3600 * 1000);
 })();
 </script>
 </body>

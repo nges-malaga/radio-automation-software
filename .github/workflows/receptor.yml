@@ -6,7 +6,13 @@ name: Compilar Receptor SRT (Windows)
 # Actions > "Compilar Receptor SRT (Windows)" > Run workflow:
 #   - sin "publicar": compila y deja el instalador como artefacto de la ejecución.
 #   - con "publicar": crea la Release «receptor-vX.Y.Z» (la versión de
-#     receptor/src-tauri/tauri.conf.json) con el instalador.
+#     receptor/src-tauri/tauri.conf.json) con el instalador, y pone su
+#     latest.json en la Release fija «receptor-actualizaciones», que es la que
+#     consulta el botón «Buscar actualización» del receptor.
+#
+# Las Releases del receptor van como «pre-release»: así nunca pasan a ser la
+# «latest» del repositorio, que es la que usa OmniCaster Studio para
+# actualizarse. Se firman con la misma clave que el Studio.
 
 on:
   workflow_dispatch:
@@ -43,6 +49,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: receptor
           args: --bundles nsis
@@ -50,7 +58,22 @@ jobs:
           releaseName: ${{ inputs.publish && 'OmniCaster Receptor __VERSION__' || '' }}
           releaseBody: "Receptor SRT de OmniCaster para Windows. Instala el .exe en el equipo del centro emisor y carga la credencial del receptor que da el panel del maestro."
           releaseDraft: false
-          prerelease: false
+          prerelease: true
+          updaterJsonPreferNsis: true
+
+      - name: Publicar latest.json para el botón «Buscar actualización»
+        if: inputs.publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          gh release download "receptor-v$ver" --pattern latest.json --dir upd --clobber
+          gh release view receptor-actualizaciones *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create receptor-actualizaciones --prerelease --title "Receptor: actualizaciones" --notes "Release fija: su latest.json indica a OmniCaster Receptor cuál es la última versión. No borrar."
+          }
+          gh release upload receptor-actualizaciones upd/latest.json --clobber
 
       - name: Guardar el instalador
         uses: actions/upload-artifact@v4

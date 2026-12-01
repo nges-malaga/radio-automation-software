@@ -165,6 +165,39 @@ async fn pick_backup(handle: AppHandle, folder: bool) -> Option<String> {
     picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    available: bool,
+    version: String,
+    current: String,
+    notes: String,
+}
+
+/// ¿Hay versión nueva del receptor?
+#[tauri::command]
+async fn check_update(handle: AppHandle) -> Result<UpdateInfo, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let up = handle.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("No se pudo comprobar: {e}"))?;
+    Ok(match up {
+        Some(u) => UpdateInfo { available: true, version: u.version.clone(), current, notes: u.body.clone().unwrap_or_default() },
+        None => UpdateInfo { available: false, version: String::new(), current, notes: String::new() },
+    })
+}
+
+/// Descarga e instala la versión nueva y vuelve a abrir el receptor (corta el
+/// audio unos segundos).
+#[tauri::command]
+async fn install_update(handle: AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let Some(u) = handle.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("No se pudo comprobar: {e}"))? else {
+        return Err("Ya está al día".into());
+    };
+    u.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("No se pudo instalar: {e}"))?;
+    handle.restart();
+}
+
 #[tauri::command]
 fn devices() -> Vec<String> {
     player::devices()
@@ -217,6 +250,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--oculto"])))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let rx = Receiver::new(dir.clone());
@@ -270,7 +304,9 @@ fn main() {
             clear_credential,
             pick_backup,
             devices,
-            live
+            live,
+            check_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo arrancar el receptor");
