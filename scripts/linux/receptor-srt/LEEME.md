@@ -27,7 +27,7 @@ Lo normal: el VPS tiene IP pública y el centro emisor está detrás de un route
 
 | | OmniCaster (VPS) | Receptor (centro emisor) |
 |---|---|---|
-| Modo | **Listener**, puerto UDP 9000 (abre ese puerto en el VPS) | **caller**, `SERVIDOR=` la dirección del VPS |
+| Modo | **Listener**, puerto UDP 9710 (abre ese puerto en el VPS) | **caller**, `SERVIDOR=` la dirección del VPS |
 | Latencia | 500 ms (o más en enlaces malos) | la misma: `LATENCIA_MS=500` |
 | Clave | la que pongas (10 a 64 caracteres) | la misma: `CLAVE=` |
 | Stream ID | vacío | vacío |

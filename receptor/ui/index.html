@@ -374,7 +374,7 @@ $("clearBackup").onclick = () => save({ backup: "" });
 $("useManual").onclick = () => save({ useManual: !S.useManual }, "manualErr");
 $("autostart").onclick = () => save({ autostart: !S.autostart });
 $("saveManual").onclick = () => save({ manual: {
-  host: $("mHost").value.trim(), port: Number($("mPort").value) || 9000,
+  host: $("mHost").value.trim(), port: Number($("mPort").value) || 9710,
   passphrase: $("mKey").value, latencyMs: Number($("mLat").value) || 500 } }, "manualErr");
 
 (async () => {

@@ -9,7 +9,7 @@
 #
 # Ajustes de la primera instalación (variables de entorno; luego, en
 # /etc/omnicaster-receptor.conf):
-#   SERVIDOR=vps.midominio.com MODO=caller PUERTO=9000 CLAVE="..." SALIDA=tarjeta TARJETA=default
+#   SERVIDOR=vps.midominio.com MODO=caller PUERTO=9710 CLAVE="..." SALIDA=tarjeta TARJETA=default
 # Si se vuelve a ejecutar, actualiza el programa y no toca la configuración.
 
 set -euo pipefail
@@ -61,7 +61,7 @@ if [ ! -f "$CONF" ]; then
 MODO=$(q "${MODO:-caller}")
 # Dirección de OmniCaster (solo en caller)
 SERVIDOR=$(q "${SERVIDOR:-}")
-PUERTO=$(q "${PUERTO:-9000}")
+PUERTO=$(q "${PUERTO:-9710}")
 # Latencia SRT en ms: la misma que en OmniCaster (por internet, 3-4 veces el ping)
 LATENCIA_MS=$(q "${LATENCIA_MS:-500}")
 # Clave de cifrado (10 a 64 caracteres), la misma que en OmniCaster. Vacía = sin cifrar
@@ -115,7 +115,7 @@ systemctl restart omnicaster-receptor
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
   # shellcheck disable=SC1090
   . "$CONF"
-  [ "${MODO:-caller}" = listener ] && ufw allow "${PUERTO:-9000}/udp" >/dev/null && echo "Abierto ${PUERTO:-9000}/udp (SRT)"
+  [ "${MODO:-caller}" = listener ] && ufw allow "${PUERTO:-9710}/udp" >/dev/null && echo "Abierto ${PUERTO:-9710}/udp (SRT)"
   [ "${SALIDA:-tarjeta}" = http ] && ufw allow "${HTTP_PUERTO:-8000}/tcp" >/dev/null && echo "Abierto ${HTTP_PUERTO:-8000}/tcp (HTTP)"
 fi
 

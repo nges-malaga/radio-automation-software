@@ -8,7 +8,7 @@ Vive en la bandeja del sistema y arranca con Windows.
 ## Cómo se conecta
 
 1. En OmniCaster (estudio): Ajustes › Streaming › **Añadir SRT**, modo
-   **Listener**, con su puerto UDP (p. ej. 9000) y una clave. Ese puerto se
+   **Listener**, con su puerto UDP (p. ej. 9710; el 9000 lo usa la API tipo RadioBOSS) y una clave. Ese puerto se
    abre en el router del estudio hacia el PC de OmniCaster. El estudio tiene que
    estar unido al maestro: publica allí la señal (puerto, latencia, clave y su IP
    pública, o la «Dirección pública» si se pone una).

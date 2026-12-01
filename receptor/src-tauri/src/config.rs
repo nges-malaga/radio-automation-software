@@ -37,7 +37,7 @@ pub struct Manual {
 
 impl Default for Manual {
     fn default() -> Self {
-        Self { host: String::new(), port: 9000, latency_ms: 500, passphrase: String::new() }
+        Self { host: String::new(), port: 9710, latency_ms: 500, passphrase: String::new() }
     }
 }
 

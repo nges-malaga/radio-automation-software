@@ -70,7 +70,7 @@ function newStream(codec: IcecastCodec, settings: Settings, protocol: AudioStrea
     name: srt ? `SRT ${codec.toUpperCase()}` : `Icecast ${codec.toUpperCase()}`,
     enabled: false,
     host: srt ? "" : "localhost",
-    port: srt ? 9000 : 8000,
+    port: srt ? 9710 : 8000,
     mount: `/miradio.${codec}`,
     username: "source",
     password: "",
@@ -626,7 +626,7 @@ export function StreamingTab({
                           protocol,
                           codec,
                           bitrateKbps: codec === s.codec ? s.bitrateKbps : defaultBitrate(codec),
-                          port: protocol === "srt" && s.port === 8000 ? 9000 : protocol === "icecast" && s.port === 9000 ? 8000 : s.port,
+                          port: protocol === "srt" && s.port === 8000 ? 9710 : protocol === "icecast" && s.port === 9710 ? 8000 : s.port,
                         });
                       }}
                     >
@@ -739,7 +739,8 @@ export function StreamingTab({
                               del centro emisor está en modo listener). Listener:
                               OmniCaster abre el puerto y espera a que el receptor
                               llame (el equipo de la antena está en modo caller);
-                              abre ese puerto UDP en el cortafuegos. En listener
+                              abre ese puerto UDP en el cortafuegos. Por defecto el
+                              9710: el 9000 lo usa la API tipo RadioBOSS. En listener
                               solo se atiende a un receptor a la vez.
                             </Help>
                           </span>
@@ -793,7 +794,7 @@ export function StreamingTab({
                             max={65535}
                             value={s.port}
                             onChange={(e) =>
-                              updateStream(s.id, { port: Math.max(1, Number(e.target.value) || 9000) })
+                              updateStream(s.id, { port: Math.max(1, Number(e.target.value) || 9710) })
                             }
                           />
                         </label>
