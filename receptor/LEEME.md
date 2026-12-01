@@ -1,0 +1,34 @@
+# OmniCaster Receptor (Windows)
+
+App pequeña para el equipo del centro emisor: llama por SRT al estudio, saca
+la señal por la tarjeta de sonido hacia el emisor FM y, si se corta, pone el
+audio de respaldo hasta que vuelve (sin huecos: sigue llamando mientras suena).
+Vive en la bandeja del sistema y arranca con Windows.
+
+## Cómo se conecta
+
+1. En OmniCaster (estudio): Ajustes › Streaming › **Añadir SRT**, modo
+   **Listener**, con su puerto UDP (p. ej. 9000) y una clave. Ese puerto se
+   abre en el router del estudio hacia el PC de OmniCaster. El estudio tiene que
+   estar unido al maestro: publica allí la señal (puerto, latencia, clave y su IP
+   pública, o la «Dirección pública» si se pone una).
+2. En el panel del maestro: alta de un equipo de tipo **Receptor SRT**. Da un
+   archivo `.omnicaster`: esa es la credencial.
+3. En el receptor: **Cargar archivo…** con esa credencial. Pregunta al maestro
+   adónde llamar y se conecta solo; si el estudio cambia de IP, lo sigue.
+
+Sin maestro también funciona: «Conexión a mano» con la dirección, el puerto, la
+clave y la latencia.
+
+Cada puerto en listener atiende a un receptor a la vez: para dos emisores, dos
+emisiones SRT con puertos distintos (y en cada receptor, «Señal del estudio»).
+
+## FFmpeg
+
+Usa el `ffmpeg.exe` que haya junto al programa o, si no, lo descarga la primera
+vez (BtbN, LGPL, comprobando su firma) en su carpeta de datos.
+
+## Compilar
+
+Actions › «Compilar Receptor SRT (Windows)» › Run workflow (con «publicar»
+crea la Release `receptor-vX.Y.Z`). En local: `cd receptor && npm ci && npm run tauri build`.

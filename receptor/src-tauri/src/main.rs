@@ -1,0 +1,277 @@
+//! OmniCaster Receptor SRT: recibe la señal del estudio (por SRT, con la
+//! credencial que da el maestro) y la saca por la tarjeta de sonido hacia el
+//! emisor FM. Vive en la bandeja del sistema y arranca con Windows.
+
+#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
+
+mod cloud;
+mod config;
+mod ffmpeg;
+mod player;
+mod receiver;
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_dialog::DialogExt;
+
+use receiver::Receiver;
+
+struct App {
+    rx: Arc<Receiver>,
+}
+
+/// Ajustes tal como los ve la interfaz (sin el token de la credencial).
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct View {
+    has_credential: bool,
+    station: String,
+    receptor_name: String,
+    master: String,
+    use_manual: bool,
+    manual: config::Manual,
+    offer_id: String,
+    device: String,
+    backup: String,
+    gain_db: f32,
+    autostart: bool,
+    version: String,
+}
+
+fn view(c: &config::Config) -> View {
+    View {
+        has_credential: c.join.is_some(),
+        station: c.join.as_ref().map(|j| j.station.name.clone()).unwrap_or_default(),
+        receptor_name: c.join.as_ref().map(|j| j.node.name.clone()).unwrap_or_default(),
+        master: c.join.as_ref().map(|j| j.api.clone()).unwrap_or_default(),
+        use_manual: c.use_manual,
+        manual: c.manual.clone(),
+        offer_id: c.offer_id.clone(),
+        device: c.device.clone(),
+        backup: c.backup.clone(),
+        gain_db: c.gain_db,
+        autostart: c.autostart,
+        version: env!("CARGO_PKG_VERSION").into(),
+    }
+}
+
+#[tauri::command]
+fn get_settings(app: State<'_, App>) -> View {
+    view(&config::load(&app.rx.dir))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Patch {
+    use_manual: Option<bool>,
+    manual: Option<config::Manual>,
+    offer_id: Option<String>,
+    device: Option<String>,
+    backup: Option<String>,
+    gain_db: Option<f32>,
+    autostart: Option<bool>,
+}
+
+#[tauri::command]
+fn save_settings(handle: AppHandle, app: State<'_, App>, patch: Patch) -> Result<View, String> {
+    let mut c = config::load(&app.rx.dir);
+    let before = c.clone();
+    if let Some(v) = patch.use_manual { c.use_manual = v; }
+    if let Some(v) = patch.manual {
+        let k = v.passphrase.trim().chars().count();
+        if k > 0 && !(10..=64).contains(&k) {
+            return Err("La clave SRT tiene que tener entre 10 y 64 caracteres (o ir vacía)".into());
+        }
+        c.manual = v;
+    }
+    if let Some(v) = patch.offer_id { c.offer_id = v; }
+    if let Some(v) = patch.device { c.device = v; }
+    if let Some(v) = patch.backup { c.backup = v; }
+    if let Some(v) = patch.autostart { c.autostart = v; }
+    let gain_only = patch.gain_db.is_some();
+    if let Some(v) = patch.gain_db { c.gain_db = v.clamp(-24.0, 6.0); }
+    config::save(&app.rx.dir, &c)?;
+    apply_autostart(&handle, c.autostart);
+    // El nivel se cambia en caliente; lo demás rehace la conexión.
+    let mut rest = c.clone();
+    rest.gain_db = before.gain_db;
+    rest.autostart = before.autostart;
+    if gain_only {
+        if let Some(m) = app.rx.meters.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            m.set_gain_db(c.gain_db);
+        }
+    }
+    if rest != before {
+        app.rx.reload();
+    }
+    Ok(view(&c))
+}
+
+fn set_join(app: &App, text: &str) -> Result<View, String> {
+    let j = config::parse_join(text)?;
+    let mut c = config::load(&app.rx.dir);
+    c.join = Some(j);
+    c.use_manual = false;
+    c.offer_id.clear();
+    config::save(&app.rx.dir, &c)?;
+    app.rx.reload();
+    Ok(view(&c))
+}
+
+/// Credencial pegada como texto.
+#[tauri::command]
+fn set_credential(app: State<'_, App>, text: String) -> Result<View, String> {
+    set_join(&app, &text)
+}
+
+/// Credencial desde un archivo .omnicaster.
+#[tauri::command]
+async fn pick_credential(handle: AppHandle) -> Result<Option<View>, String> {
+    let Some(file) = handle.dialog().file().add_filter("Credencial de OmniCaster", &["omnicaster", "json"]).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > 64 * 1024 {
+        return Err("No es una credencial de OmniCaster".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("No se pudo leer: {e}"))?;
+    let app = handle.state::<App>();
+    set_join(&app, &text).map(Some)
+}
+
+#[tauri::command]
+fn clear_credential(app: State<'_, App>) -> Result<View, String> {
+    let mut c = config::load(&app.rx.dir);
+    c.join = None;
+    config::save(&app.rx.dir, &c)?;
+    app.rx.reload();
+    Ok(view(&c))
+}
+
+/// Respaldo: `folder` = carpeta; si no, un archivo.
+#[tauri::command]
+async fn pick_backup(handle: AppHandle, folder: bool) -> Option<String> {
+    let d = handle.dialog().file();
+    let picked = if folder {
+        d.blocking_pick_folder()
+    } else {
+        d.add_filter("Audio", &["mp3", "wav", "flac", "m4a", "ogg", "aac", "opus"]).blocking_pick_file()
+    };
+    picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn devices() -> Vec<String> {
+    player::devices()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Live {
+    status: receiver::Status,
+    /// Picos en dBFS (-90 = nada)
+    l: f32,
+    r: f32,
+    buffer_ms: u32,
+    underruns: u32,
+}
+
+#[tauri::command]
+fn live(app: State<'_, App>) -> Live {
+    let (l, r, buffer_ms, underruns) = match app.rx.meters.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        Some(m) => {
+            let (l, r) = m.take_peaks();
+            (l, r, m.buffer_ms.load(std::sync::atomic::Ordering::Relaxed), m.underruns.load(std::sync::atomic::Ordering::Relaxed))
+        }
+        None => (0.0, 0.0, 0, 0),
+    };
+    let db = |x: f32| if x <= 1e-5 { -90.0 } else { (20.0 * x.log10()).max(-90.0) };
+    Live { status: app.rx.status(), l: db(l), r: db(r), buffer_ms, underruns }
+}
+
+fn apply_autostart(handle: &AppHandle, on: bool) {
+    let al = handle.autolaunch();
+    let is = al.is_enabled().unwrap_or(false);
+    if on && !is {
+        let _ = al.enable();
+    } else if !on && is {
+        let _ = al.disable();
+    }
+}
+
+fn show(handle: &AppHandle) {
+    if let Some(w) = handle.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--oculto"])))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            let rx = Receiver::new(dir.clone());
+            rx.start();
+            app.manage(App { rx });
+            let cfg = config::load(&dir);
+            apply_autostart(app.handle(), cfg.autostart);
+
+            let open = MenuItem::with_id(app, "abrir", "Abrir el receptor", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "salir", "Salir (deja de recibir)", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let mut tray = TrayIconBuilder::with_id("receptor")
+                .tooltip("OmniCaster Receptor")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id().as_ref() {
+                    "abrir" => show(app),
+                    "salir" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        show(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            // Arrancado con Windows: directo a la bandeja.
+            if std::env::args().any(|a| a == "--oculto") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            // Cerrar la ventana no para el receptor: se queda en la bandeja.
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            set_credential,
+            pick_credential,
+            clear_credential,
+            pick_backup,
+            devices,
+            live
+        ])
+        .run(tauri::generate_context!())
+        .expect("no se pudo arrancar el receptor");
+}

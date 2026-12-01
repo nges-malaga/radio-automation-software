@@ -1,0 +1,12 @@
+{
+  "name": "omnicaster-receptor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "OmniCaster Receptor SRT: recibe la señal del estudio y la saca por la tarjeta de sonido hacia el emisor",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.3"
+  }
+}

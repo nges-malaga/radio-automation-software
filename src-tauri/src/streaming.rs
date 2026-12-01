@@ -2884,6 +2884,7 @@ mod tests {
             srt_latency_ms: 500,
             srt_passphrase: String::new(),
             srt_stream_id: String::new(),
+            srt_public_host: String::new(),
             name: "Prueba".to_string(),
             enabled: true,
             host: "https://icecast.example.com/".to_string(),

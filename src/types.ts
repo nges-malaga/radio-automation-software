@@ -772,6 +772,8 @@ export interface IcecastStream {
   srtPassphrase?: string;
   /** SRT: Stream ID, si el receptor lo pide */
   srtStreamId?: string;
+  /** SRT listener: dirección pública para los receptores del maestro (vacía = la IP que vea el maestro) */
+  srtPublicHost?: string;
   name: string;
   enabled: boolean;
   host: string;

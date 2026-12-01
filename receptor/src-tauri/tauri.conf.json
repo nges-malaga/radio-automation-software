@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OmniCaster Receptor",
+  "version": "0.1.0",
+  "identifier": "es.ngradio.omnicaster.receptor",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "OmniCaster Receptor",
+        "width": 440,
+        "height": 700,
+        "minWidth": 380,
+        "minHeight": 560,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Receptor SRT de OmniCaster",
+    "longDescription": "Recibe por SRT la señal del estudio de OmniCaster y la saca por la tarjeta de sonido hacia el emisor FM, con audio de respaldo si se corta.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Spanish"
+        ],
+        "startMenuFolder": "OmniCaster",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

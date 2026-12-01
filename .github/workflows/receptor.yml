@@ -1,0 +1,59 @@
+name: Compilar Receptor SRT (Windows)
+
+# OmniCaster Receptor: la app pequeña que recibe por SRT la señal del estudio
+# y la saca por la tarjeta de sonido hacia el emisor (carpeta receptor/).
+#
+# Actions > "Compilar Receptor SRT (Windows)" > Run workflow:
+#   - sin "publicar": compila y deja el instalador como artefacto de la ejecución.
+#   - con "publicar": crea la Release «receptor-vX.Y.Z» (la versión de
+#     receptor/src-tauri/tauri.conf.json) con el instalador.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publicar una Release receptor-vX.Y.Z con el instalador"
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: receptor
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: receptor/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar el instalador (.exe)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: receptor
+          args: --bundles nsis
+          tagName: ${{ inputs.publish && 'receptor-v__VERSION__' || '' }}
+          releaseName: ${{ inputs.publish && 'OmniCaster Receptor __VERSION__' || '' }}
+          releaseBody: "Receptor SRT de OmniCaster para Windows. Instala el .exe en el equipo del centro emisor y carga la credencial del receptor que da el panel del maestro."
+          releaseDraft: false
+          prerelease: false
+
+      - name: Guardar el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmniCaster-Receptor-windows
+          path: receptor/src-tauri/target/release/bundle/nsis/*

@@ -66,6 +66,7 @@ function newStream(codec: IcecastCodec, settings: Settings, protocol: AudioStrea
     srtLatencyMs: 500,
     srtPassphrase: "",
     srtStreamId: "",
+    srtPublicHost: "",
     name: srt ? `SRT ${codec.toUpperCase()}` : `Icecast ${codec.toUpperCase()}`,
     enabled: false,
     host: srt ? "" : "localhost",
@@ -752,6 +753,29 @@ export function StreamingTab({
                             <option value="listener">Listener (espera la llamada)</option>
                           </select>
                         </label>
+                        {s.srtMode === "listener" && (
+                          <label className="field">
+                            <span className="field-label">
+                              Dirección pública
+                              <Help>
+                                Dominio o IP por la que los Receptores SRT llegan a este
+                                equipo desde internet. Si estás unido a un maestro, se
+                                publica allí con el puerto, la latencia y la clave, y los
+                                receptores dados de alta en el maestro se conectan solos.
+                                Vacía: el maestro usa la IP pública desde la que le llega
+                                este equipo. Abre en el router el puerto UDP de la emisión
+                                hacia este equipo. FFmpeg en listener atiende a un receptor
+                                a la vez: para dos receptores, dos emisiones con puertos
+                                distintos.
+                              </Help>
+                            </span>
+                            <input
+                              value={s.srtPublicHost ?? ""}
+                              placeholder="La que vea el maestro"
+                              onChange={(e) => updateStream(s.id, { srtPublicHost: e.target.value })}
+                            />
+                          </label>
+                        )}
                         <label className="field">
                           <span className="field-label">Receptor</span>
                           <input

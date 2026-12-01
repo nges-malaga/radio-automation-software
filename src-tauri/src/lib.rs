@@ -27,6 +27,7 @@ mod mobile;
 pub mod nowplaying;
 pub mod notify;
 pub mod streaming;
+mod srtoffer;
 pub mod update;
 pub mod video;
 pub mod netstream;
@@ -149,6 +150,7 @@ pub fn run() {
             remote::on_startup(&settings::read_settings_public(&data_dir));
             cloudmedia::on_startup(&data_dir);
             cloudsync::on_startup(app.handle(), &data_dir);
+            srtoffer::on_startup(&data_dir);
             if let Some(w) = app.get_webview_window("main") {
                 winstate::on_startup(&w, &data_dir);
             }

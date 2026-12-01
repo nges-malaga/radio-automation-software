@@ -1,0 +1,554 @@
+//! El receptor: llama por SRT al estudio, saca el audio por la tarjeta y, si
+//! no hay señal, pone el respaldo hasta que vuelve (sin huecos: el intento de
+//! conexión va a la vez que el respaldo).
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+
+use crate::cloud::{self, Target};
+use crate::config::{self, Config};
+use crate::player::{self, Feed, Player};
+
+/// Sin ventana de consola para FFmpeg en Windows.
+pub fn no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Lo que ve la interfaz.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    /// "sinconfig", "ffmpeg", "conectando", "antena", "respaldo", "error"
+    pub state: String,
+    pub detail: String,
+    /// Qué señal («NGRADIO · FM») y adónde llama
+    pub label: String,
+    pub address: String,
+    /// Desde cuándo (s desde 1970)
+    pub since: u64,
+    pub device: String,
+    pub station: String,
+    pub offers: Vec<OfferView>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferView {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+}
+
+pub struct Receiver {
+    pub dir: PathBuf,
+    status: Mutex<Status>,
+    /// Cambia cada vez que se tocan los ajustes: la sesión se rehace.
+    version: AtomicU64,
+    pub meters: Mutex<Option<Arc<player::Meters>>>,
+}
+
+impl Receiver {
+    pub fn new(dir: PathBuf) -> Arc<Self> {
+        Arc::new(Self {
+            dir,
+            status: Mutex::new(Status { state: "conectando".into(), since: now(), ..Default::default() }),
+            version: AtomicU64::new(0),
+            meters: Mutex::new(None),
+        })
+    }
+
+    pub fn status(&self) -> Status {
+        self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn set(&self, state: &str, detail: impl Into<String>) {
+        let mut g = self.status.lock().unwrap_or_else(|e| e.into_inner());
+        if g.state != state {
+            g.since = now();
+        }
+        g.state = state.into();
+        g.detail = detail.into();
+    }
+
+    fn edit(&self, f: impl FnOnce(&mut Status)) {
+        f(&mut self.status.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
+    /// Ajustes cambiados: se vuelve a empezar con ellos.
+    pub fn reload(&self) {
+        self.version.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn changed(&self, v: u64) -> bool {
+        self.version.load(Ordering::SeqCst) != v
+    }
+
+    pub fn start(self: &Arc<Self>) {
+        let me = self.clone();
+        let _ = std::thread::Builder::new().name("receptor".into()).spawn(move || me.run());
+        let me = self.clone();
+        let _ = std::thread::Builder::new().name("receptor-informe".into()).spawn(move || me.report_loop());
+    }
+
+    fn run(self: Arc<Self>) {
+        loop {
+            let v = self.version.load(Ordering::SeqCst);
+            let cfg = config::load(&self.dir);
+            let Some(ffmpeg) = self.ensure_ffmpeg(v) else {
+                self.wait(v, 10);
+                continue;
+            };
+            let player = match player::start(&cfg.device, cfg.gain_db) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.set("error", e);
+                    self.wait(v, 5);
+                    continue;
+                }
+            };
+            self.edit(|s| s.device = player.device_name.clone());
+            *self.meters.lock().unwrap_or_else(|e| e.into_inner()) = Some(player.meters.clone());
+            self.session(v, &cfg, &player, &ffmpeg);
+            *self.meters.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    /// Espera hasta `secs` o hasta que cambien los ajustes.
+    fn wait(&self, v: u64, secs: u64) {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < end && !self.changed(v) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    fn ensure_ffmpeg(&self, v: u64) -> Option<PathBuf> {
+        if let Some(p) = crate::ffmpeg::find(&self.dir) {
+            return Some(p);
+        }
+        self.set("ffmpeg", "Descargando FFmpeg (solo la primera vez)…");
+        let res = crate::ffmpeg::download(&self.dir, |f| {
+            if !self.changed(v) {
+                self.edit(|s| s.detail = format!("Descargando FFmpeg (solo la primera vez)… {:.0} %", f * 100.0));
+            }
+        });
+        match res {
+            Ok(p) => Some(p),
+            Err(e) => {
+                self.set("error", e);
+                None
+            }
+        }
+    }
+
+    /// Adónde llamar: a mano o lo que diga el maestro.
+    fn target(&self, cfg: &Config, last: &mut Option<Target>) -> Result<Target, String> {
+        if cfg.use_manual {
+            return cloud::manual_target(&cfg.manual).ok_or_else(|| "Falta la dirección o el puerto de la conexión a mano".to_string());
+        }
+        let Some(join) = cfg.join.as_ref() else {
+            return Err("Sin credencial: carga el archivo de alta del receptor que da el panel del maestro".into());
+        };
+        match cloud::fetch(join) {
+            Ok(set) => {
+                self.edit(|s| {
+                    s.station = if set.station.name.is_empty() { join.station.name.clone() } else { set.station.name.clone() };
+                    s.offers = set.offers.iter().map(|o| OfferView { id: o.id.clone(), name: o.name.clone(), enabled: o.enabled }).collect();
+                });
+                let t = cloud::choose(&set, &cfg.offer_id).ok_or_else(|| "El estudio no ofrece ninguna señal SRT (en OmniCaster: una emisión SRT en modo listener, unida al maestro)".to_string())?;
+                *last = Some(t.clone());
+                Ok(t)
+            }
+            // Sin maestro: se sigue con lo último que dijo.
+            Err(e) => last.clone().ok_or(e),
+        }
+    }
+
+    fn session(&self, v: u64, cfg: &Config, player: &Player, ffmpeg: &Path) {
+        let live = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        // Respaldo: suena mientras no haya señal (a los 3 s de perderla).
+        let backup = {
+            let (live, stop, feed, rate) = (live.clone(), stop.clone(), player.feed.clone(), player.rate);
+            let (src, ffmpeg) = (cfg.backup.trim().to_string(), ffmpeg.to_path_buf());
+            let playing = Arc::new(AtomicBool::new(false));
+            let flag = playing.clone();
+            let h = std::thread::spawn(move || backup_loop(&ffmpeg, &src, rate, &feed, &live, &stop, &flag));
+            (h, playing)
+        };
+        let mut last: Option<Target> = None;
+        let mut fails = 0u32;
+        while !self.changed(v) && !player.meters.failed.load(Ordering::SeqCst) {
+            let t = match self.target(cfg, &mut last) {
+                Ok(t) => t,
+                Err(e) => {
+                    self.set(if backup.1.load(Ordering::SeqCst) { "respaldo" } else { "sinconfig" }, e);
+                    self.wait(v, 5);
+                    continue;
+                }
+            };
+            self.edit(|s| {
+                s.label = t.label.clone();
+                s.address = format!("{}:{}", t.host, t.port);
+            });
+            if !live.load(Ordering::SeqCst) {
+                let state = if backup.1.load(Ordering::SeqCst) { "respaldo" } else { "conectando" };
+                self.set(state, format!("Llamando a {}:{}", t.host, t.port));
+            }
+            let got = self.run_srt(v, ffmpeg, &t, player.rate, &player.feed, &player.meters.failed, &live, &backup.1);
+            live.store(false, Ordering::SeqCst);
+            if got {
+                fails = 0;
+                continue; // había señal: se reintenta enseguida
+            }
+            fails += 1;
+            // Cada pocos fallos se vuelve a preguntar al maestro (puede haber cambiado la IP).
+            if fails % 6 == 0 {
+                last = None;
+            }
+            self.wait(v, (fails as u64).min(5));
+        }
+        stop.store(true, Ordering::SeqCst);
+        let _ = backup.0.join();
+    }
+
+    /// Una llamada SRT. Devuelve si llegó a sonar.
+    #[allow(clippy::too_many_arguments)]
+    fn run_srt(&self, v: u64, ffmpeg: &Path, t: &Target, rate: u32, feed: &Feed, failed: &AtomicBool, live: &Arc<AtomicBool>, backup_on: &AtomicBool) -> bool {
+        let url = format!(
+            "srt://{}:{}?mode=caller&latency={}&timeout=5000000&connect_timeout=4000",
+            t.host,
+            t.port,
+            u64::from(t.latency_ms) * 1000
+        );
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
+        if !t.passphrase.is_empty() {
+            cmd.args(["-passphrase", &t.passphrase]);
+        }
+        cmd.args(["-probesize", "32768", "-analyzeduration", "1000000", "-i", &url]);
+        cmd.args(["-vn", "-ac", "2", "-ar", &rate.to_string(), "-f", "f32le", "pipe:1"]);
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        no_window(&mut cmd);
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                self.set("error", format!("No se pudo arrancar FFmpeg: {e}"));
+                return false;
+            }
+        };
+        let err_line = Arc::new(Mutex::new(String::new()));
+        if let Some(se) = child.stderr.take() {
+            let el = err_line.clone();
+            std::thread::spawn(move || {
+                // Se guardan las últimas líneas: libsrt dice el motivo (clave,
+                // rechazo) antes del «Input/output error» final de FFmpeg.
+                for line in BufReader::new(se).lines().map_while(Result::ok) {
+                    let l = line.trim().to_string();
+                    if !l.is_empty() {
+                        let mut g = el.lock().unwrap_or_else(|e| e.into_inner());
+                        g.push_str(&l);
+                        g.push('\n');
+                        if g.len() > 4000 {
+                            let cut = g.len() - 2000;
+                            let cut = (cut..g.len()).find(|&i| g.is_char_boundary(i)).unwrap_or(0);
+                            g.drain(..cut);
+                        }
+                    }
+                }
+            });
+        }
+        let stdout = child.stdout.take();
+        let done = Arc::new(AtomicBool::new(false));
+        let got = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let (feed, live, done, got) = (feed.clone(), live.clone(), done.clone(), got.clone());
+            std::thread::spawn(move || {
+                if let Some(out) = stdout {
+                    pump(out, &feed, || {
+                        if !got.swap(true, Ordering::SeqCst) {
+                            live.store(true, Ordering::SeqCst);
+                        }
+                        true
+                    });
+                }
+                done.store(true, Ordering::SeqCst);
+            })
+        };
+        let mut announced = false;
+        while !done.load(Ordering::SeqCst) {
+            if self.changed(v) || failed.load(Ordering::SeqCst) {
+                kill(&mut child);
+                break;
+            }
+            if got.load(Ordering::SeqCst) && !announced {
+                announced = true;
+                self.set("antena", format!("Señal SRT de {}:{}", t.host, t.port));
+            }
+            if !announced && backup_on.load(Ordering::SeqCst) && self.status().state != "respaldo" {
+                self.set("respaldo", format!("Sin señal: suena el respaldo mientras se llama a {}:{}", t.host, t.port));
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        kill(&mut child);
+        let _ = reader.join();
+        let had = got.load(Ordering::SeqCst);
+        if !self.changed(v) {
+            let why = err_line.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let why = explain(&why);
+            if had {
+                self.set("conectando", format!("Se cortó la señal{}; reconectando", if why.is_empty() { String::new() } else { format!(" ({why})") }));
+            } else if !why.is_empty() {
+                self.edit(|s| s.detail = format!("Sin señal de {}:{}: {why}", t.host, t.port));
+            }
+        }
+        had
+    }
+
+    /// Cuenta al maestro el estado cada minuto y en cada cambio.
+    fn report_loop(self: Arc<Self>) {
+        let mut last = (String::new(), 0u64);
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let cfg = config::load(&self.dir);
+            let Some(join) = cfg.join.as_ref().filter(|_| !cfg.use_manual) else { continue };
+            let s = self.status();
+            let due = last.0 != s.state || now().saturating_sub(last.1) >= 60;
+            if !due {
+                continue;
+            }
+            let offer = cfg.offer_id.clone();
+            if cloud::report(join, &s.state, &s.detail, &offer).is_ok() || last.0 != s.state {
+                last = (s.state.clone(), now());
+            }
+        }
+    }
+}
+
+/// Mensajes de FFmpeg y libsrt en cristiano (de varias líneas, el motivo más claro).
+fn explain(text: &str) -> String {
+    let l = text.to_ascii_lowercase();
+    if l.trim().is_empty() {
+        String::new()
+    } else if l.contains("badsecret") || l.contains("incorrect passphrase") || l.contains("unsecure") || l.contains("nosecret") {
+        "la clave no coincide con la de la emisión del estudio".into()
+    } else if l.contains("rejected") || l.contains("reject") {
+        "el estudio rechazó la llamada (¿ya hay otro receptor conectado a ese puerto?)".into()
+    } else if l.contains("name or service not known") || l.contains("no such host") || l.contains("cannot resolve") || l.contains("failed to resolve") {
+        "no se encuentra esa dirección".into()
+    } else if l.contains("timed out") || l.contains("connection setup failure") || l.contains("input/output error") {
+        "no contesta (¿emisión SRT encendida en el estudio y puerto UDP abierto en su router?)".into()
+    } else {
+        text.lines().last().unwrap_or("").chars().take(160).collect()
+    }
+}
+
+fn kill(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Lee PCM f32le y lo mete en el anillo. `on_data` se llama con cada bloque;
+/// si devuelve false, se para.
+fn pump(mut out: impl Read, feed: &Feed, mut on_data: impl FnMut() -> bool) {
+    let mut buf = vec![0u8; 16 * 1024];
+    let mut carry: Vec<u8> = Vec::with_capacity(8);
+    loop {
+        let n = match out.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        if !on_data() {
+            return;
+        }
+        carry.extend_from_slice(&buf[..n]);
+        let whole = carry.len() / 4 * 4;
+        {
+            let mut p = feed.lock().unwrap_or_else(|e| e.into_inner());
+            for c in carry[..whole].chunks_exact(4) {
+                let v = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                if p.push(v).is_err() {
+                    break; // anillo lleno: la tarjeta tira de él y corrige
+                }
+            }
+        }
+        carry.drain(..whole);
+    }
+}
+
+/// Audios del respaldo: un archivo o los de una carpeta.
+fn backup_files(src: &str) -> Vec<PathBuf> {
+    let p = PathBuf::from(src);
+    if p.is_file() {
+        return vec![p];
+    }
+    let mut v: Vec<PathBuf> = std::fs::read_dir(&p)
+        .map(|it| {
+            it.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    p.extension()
+                        .and_then(|x| x.to_str())
+                        .map(|x| matches!(x.to_ascii_lowercase().as_str(), "mp3" | "wav" | "flac" | "m4a" | "ogg" | "aac" | "opus"))
+                        .unwrap_or(false)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn backup_loop(ffmpeg: &Path, src: &str, rate: u32, feed: &Feed, live: &AtomicBool, stop: &AtomicBool, playing: &AtomicBool) {
+    let mut lost_at: Option<Instant> = Some(Instant::now());
+    let mut turn = 0usize;
+    while !stop.load(Ordering::SeqCst) {
+        if live.load(Ordering::SeqCst) {
+            lost_at = None;
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        let since = *lost_at.get_or_insert_with(Instant::now);
+        let files = if src.is_empty() { Vec::new() } else { backup_files(src) };
+        if files.is_empty() || since.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        // Un archivo cada vez, en orden y dando la vuelta.
+        let file = &files[turn % files.len()];
+        turn += 1;
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-re", "-i"]);
+        cmd.arg(file);
+        cmd.args(["-vn", "-ac", "2", "-ar", &rate.to_string(), "-f", "f32le", "pipe:1"]);
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        no_window(&mut cmd);
+        let Ok(mut child) = cmd.spawn() else {
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
+        };
+        playing.store(true, Ordering::SeqCst);
+        if let Some(out) = child.stdout.take() {
+            pump(out, feed, || !live.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst));
+        }
+        kill(&mut child);
+        playing.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtrb::RingBuffer;
+
+    fn ffmpeg() -> Option<PathBuf> {
+        Command::new("ffmpeg").arg("-version").output().ok().filter(|o| o.status.success()).map(|_| PathBuf::from("ffmpeg"))
+    }
+
+    /// De verdad: un FFmpeg emite por SRT (listener, con clave) como OmniCaster
+    /// y el receptor llama, recibe y lo mete en el anillo. Se salta sin FFmpeg.
+    #[test]
+    fn receives_srt_from_a_listener() {
+        let Some(ff) = ffmpeg() else { return };
+        let port = 9741;
+        let mut sender = Command::new(&ff)
+            .args(["-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "8",
+                   "-ac", "2", "-c:a", "aac", "-passphrase", "clave secreta 1", "-f", "mpegts"])
+            .arg(format!("srt://0.0.0.0:{port}?mode=listener&latency=300000&pkt_size=1316"))
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        let rx = Receiver::new(std::env::temp_dir());
+        let (prod, mut cons) = RingBuffer::<f32>::new(48_000 * 2 * 10);
+        let feed: Feed = Arc::new(Mutex::new(prod));
+        let t = Target { host: "127.0.0.1".into(), port, latency_ms: 300, passphrase: "clave secreta 1".into(), label: "Prueba".into(), offer_id: String::new() };
+        let live = Arc::new(AtomicBool::new(false));
+        let (failed, backup) = (AtomicBool::new(false), AtomicBool::new(false));
+        let v = rx.version.load(Ordering::SeqCst);
+        let got = rx.run_srt(v, &ff, &t, 48_000, &feed, &failed, &live, &backup);
+        let _ = sender.kill();
+        let _ = sender.wait();
+        assert!(got, "no llegó la señal: {:?}", rx.status());
+        let n = cons.slots();
+        assert!(n > 48_000 * 2 * 3, "solo {n} muestras");
+        let peak = (0..n).filter_map(|_| cons.pop().ok()).fold(0f32, |a, x| a.max(x.abs()));
+        assert!(peak > 0.05, "llegó silencio");
+        // Al cortarse, explica que se cortó y vuelve a llamar
+        assert_eq!(rx.status().state, "conectando");
+    }
+
+    /// Con la clave equivocada no suena y lo explica.
+    #[test]
+    fn wrong_key_is_explained() {
+        let Some(ff) = ffmpeg() else { return };
+        let port = 9742;
+        let mut sender = Command::new(&ff)
+            .args(["-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "sine", "-t", "8", "-c:a", "aac", "-passphrase", "clave secreta 1", "-f", "mpegts"])
+            .arg(format!("srt://0.0.0.0:{port}?mode=listener&latency=300000"))
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        let rx = Receiver::new(std::env::temp_dir());
+        let (prod, _cons) = RingBuffer::<f32>::new(1 << 16);
+        let feed: Feed = Arc::new(Mutex::new(prod));
+        let t = Target { host: "127.0.0.1".into(), port, latency_ms: 300, passphrase: "otra clave distinta".into(), label: String::new(), offer_id: String::new() };
+        let (live, failed, backup) = (Arc::new(AtomicBool::new(false)), AtomicBool::new(false), AtomicBool::new(false));
+        let got = rx.run_srt(rx.version.load(Ordering::SeqCst), &ff, &t, 48_000, &feed, &failed, &live, &backup);
+        let _ = sender.kill();
+        let _ = sender.wait();
+        assert!(!got);
+        assert!(rx.status().detail.contains("clave"), "{}", rx.status().detail);
+    }
+
+    /// Sin señal, el respaldo entra a los 3 s y se calla en cuanto hay señal.
+    #[test]
+    fn backup_plays_until_live() {
+        let Some(ff) = ffmpeg() else { return };
+        let dir = std::env::temp_dir().join("receptor-respaldo-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("respaldo.wav");
+        let ok = Command::new(&ff).args(["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220", "-t", "20"]).arg(&file).status().unwrap();
+        assert!(ok.success());
+        let (prod, mut cons) = RingBuffer::<f32>::new(48_000 * 2 * 30);
+        let feed: Feed = Arc::new(Mutex::new(prod));
+        let live = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let playing = Arc::new(AtomicBool::new(false));
+        let h = {
+            let (ff, src, feed, live, stop, playing) = (ff.clone(), dir.to_string_lossy().into_owned(), feed.clone(), live.clone(), stop.clone(), playing.clone());
+            std::thread::spawn(move || backup_loop(&ff, &src, 48_000, &feed, &live, &stop, &playing))
+        };
+        std::thread::sleep(Duration::from_millis(2000));
+        assert!(!playing.load(Ordering::SeqCst), "entró antes de 3 s");
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(playing.load(Ordering::SeqCst), "no entró el respaldo");
+        assert!(cons.slots() > 0);
+        live.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!playing.load(Ordering::SeqCst), "el respaldo siguió con señal");
+        while cons.pop().is_ok() {}
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(cons.slots(), 0, "el respaldo siguió escribiendo");
+        stop.store(true, Ordering::SeqCst);
+        let _ = h.join();
+    }
+
+    #[test]
+    fn explains_common_errors() {
+        assert!(explain("Connection setup failure: connection timed out").contains("puerto UDP"));
+        assert!(explain("x: REJECT reported from HS processing: Incorrect passphrase\nError opening input: Input/output error").contains("clave"));
+        assert!(explain("").is_empty());
+    }
+}
