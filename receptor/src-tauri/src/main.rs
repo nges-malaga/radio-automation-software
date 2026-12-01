@@ -242,6 +242,25 @@ fn apply_autostart(handle: &AppHandle, on: bool) {
     }
 }
 
+/// Windows 11: esquinas redondeadas también sin el marco de Windows.
+#[cfg(windows)]
+fn round_corners(w: &tauri::WebviewWindow) {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    if let Ok(hwnd) = w.hwnd() {
+        let pref = DWMWCP_ROUND;
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &pref as *const _ as *const core::ffi::c_void,
+                std::mem::size_of_val(&pref) as u32,
+            );
+        }
+    }
+}
+#[cfg(not(windows))]
+fn round_corners(_w: &tauri::WebviewWindow) {}
+
 fn show(handle: &AppHandle) {
     if let Some(w) = handle.get_webview_window("main") {
         let _ = w.show();
@@ -286,6 +305,9 @@ fn main() {
             }
             tray.build(app)?;
 
+            if let Some(w) = app.get_webview_window("main") {
+                round_corners(&w);
+            }
             // Arrancado con Windows: directo a la bandeja.
             if std::env::args().any(|a| a == "--oculto") {
                 if let Some(w) = app.get_webview_window("main") {
