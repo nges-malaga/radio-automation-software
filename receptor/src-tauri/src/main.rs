@@ -215,6 +215,11 @@ struct Live {
 }
 
 #[tauri::command]
+fn meta(app: State<'_, App>) -> receiver::Meta {
+    app.rx.meta()
+}
+
+#[tauri::command]
 fn live(app: State<'_, App>) -> Live {
     let (l, r, buffer_ms, underruns) = match app.rx.meters.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         Some(m) => {
@@ -305,6 +310,7 @@ fn main() {
             pick_backup,
             devices,
             live,
+            meta,
             check_update,
             install_update
         ])

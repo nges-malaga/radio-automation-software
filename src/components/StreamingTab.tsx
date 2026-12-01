@@ -29,6 +29,14 @@ function uid(): string {
   return `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/** Clave SRT aleatoria (32 caracteres, sin símbolos que confundan). */
+function newSrtKey(): string {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const r = new Uint32Array(32);
+  crypto.getRandomValues(r);
+  return Array.from(r, (n) => abc[n % abc.length]).join("");
+}
+
 const CODEC_NAME: Record<IcecastCodec, string> = {
   flac: "FLAC (sin pérdida)",
   aac: "AAC",
@@ -62,9 +70,11 @@ function newStream(codec: IcecastCodec, settings: Settings, protocol: AudioStrea
   return {
     id: uid(),
     protocol,
-    srtMode: "caller",
+    // En listener (lo normal con los receptores del maestro) la clave se
+    // genera sola: el maestro se la pasa a los receptores.
+    srtMode: srt ? "listener" : "caller",
     srtLatencyMs: 500,
-    srtPassphrase: "",
+    srtPassphrase: srt ? newSrtKey() : "",
     srtStreamId: "",
     srtPublicHost: "",
     name: srt ? `SRT ${codec.toUpperCase()}` : `Icecast ${codec.toUpperCase()}`,
@@ -747,7 +757,11 @@ export function StreamingTab({
                           <select
                             value={s.srtMode ?? "caller"}
                             onChange={(e) =>
-                              updateStream(s.id, { srtMode: e.target.value === "listener" ? "listener" : "caller" })
+                              updateStream(s.id, {
+                                srtMode: e.target.value === "listener" ? "listener" : "caller",
+                                // Al pasar a listener sin clave, se pone una automática.
+                                ...(e.target.value === "listener" && !(s.srtPassphrase ?? "").trim() ? { srtPassphrase: newSrtKey() } : {}),
+                              })
                             }
                           >
                             <option value="caller">Caller (llama al receptor)</option>
@@ -830,16 +844,32 @@ export function StreamingTab({
                           <span className="field-label">
                             Clave de cifrado
                             <Help>
-                              Passphrase AES-128 de SRT, de 10 a 64 caracteres. Tiene
-                              que ser la misma en el receptor. Vacía = sin cifrar.
+                              Passphrase AES-128 de SRT, de 10 a 64 caracteres. En modo
+                              listener se genera sola y, si este equipo está unido a un
+                              maestro, se publica allí: los Receptores SRT dados de alta
+                              en el maestro la reciben con su credencial, así que no hay
+                              que copiarla a ningún sitio. «Otra» la cambia (los
+                              receptores toman la nueva en unos minutos). Para un
+                              receptor sin maestro, tiene que ser la misma en los dos
+                              extremos. Vacía = sin cifrar.
                             </Help>
                           </span>
-                          <input
-                            type="password"
-                            value={s.srtPassphrase ?? ""}
-                            placeholder="Sin cifrar"
-                            onChange={(e) => updateStream(s.id, { srtPassphrase: e.target.value })}
-                          />
+                          <span className="field-unit">
+                            <input
+                              type="password"
+                              value={s.srtPassphrase ?? ""}
+                              placeholder="Sin cifrar"
+                              onChange={(e) => updateStream(s.id, { srtPassphrase: e.target.value })}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              title="Generar una clave nueva"
+                              onClick={() => updateStream(s.id, { srtPassphrase: newSrtKey() })}
+                            >
+                              Otra
+                            </button>
+                          </span>
                         </label>
                         <label className="field">
                           <span className="field-label">

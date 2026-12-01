@@ -55,8 +55,30 @@ pub struct OfferView {
     pub enabled: bool,
 }
 
+/// Cabecera y «ahora suena» (del maestro), para el frontal.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Meta {
+    pub name: String,
+    pub slogan: String,
+    /// Logo como data URL (vacío: el de OmniCaster)
+    pub logo: String,
+    pub on_air: bool,
+    pub live: bool,
+    pub song: Option<cloud::Song>,
+    pub next: Option<cloud::Song>,
+    /// Carátula de la canción como data URL
+    pub cover: String,
+}
+
+fn data_url(bytes: &[u8], ct: &str) -> String {
+    use base64::Engine;
+    format!("data:{ct};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 pub struct Receiver {
     pub dir: PathBuf,
+    meta: Mutex<Meta>,
     status: Mutex<Status>,
     /// Cambia cada vez que se tocan los ajustes: la sesión se rehace.
     version: AtomicU64,
@@ -70,7 +92,12 @@ impl Receiver {
             status: Mutex::new(Status { state: "conectando".into(), since: now(), ..Default::default() }),
             version: AtomicU64::new(0),
             meters: Mutex::new(None),
+            meta: Mutex::new(Meta::default()),
         })
+    }
+
+    pub fn meta(&self) -> Meta {
+        self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn status(&self) -> Status {
@@ -104,6 +131,8 @@ impl Receiver {
         let _ = std::thread::Builder::new().name("receptor".into()).spawn(move || me.run());
         let me = self.clone();
         let _ = std::thread::Builder::new().name("receptor-informe".into()).spawn(move || me.report_loop());
+        let me = self.clone();
+        let _ = std::thread::Builder::new().name("receptor-ahora".into()).spawn(move || me.meta_loop());
     }
 
     fn run(self: Arc<Self>) {
@@ -336,6 +365,87 @@ impl Receiver {
             if cloud::report(join, &s.state, &s.detail, &offer).is_ok() || last.0 != s.state {
                 last = (s.state.clone(), now());
             }
+        }
+    }
+}
+
+impl Receiver {
+    /// Logo, nombre y «ahora suena» del maestro: cada 5 s lo que suena, cada
+    /// minuto la cabecera. El logo se guarda en disco para arrancar sin red.
+    fn meta_loop(self: Arc<Self>) {
+        let cache = self.dir.join("logo.cache");
+        if let Ok(raw) = std::fs::read(&cache) {
+            if let Some(i) = raw.iter().position(|&b| b == b'\n') {
+                let ct = String::from_utf8_lossy(&raw[..i]).to_string();
+                self.meta.lock().unwrap_or_else(|e| e.into_inner()).logo = data_url(&raw[i + 1..], &ct);
+            }
+        }
+        let (mut logo_url, mut song_id, mut brand_at) = (String::new(), String::new(), Instant::now() - Duration::from_secs(3600));
+        loop {
+            let cfg = config::load(&self.dir);
+            match cfg.join.as_ref() {
+                Some(join) => {
+                    if brand_at.elapsed() >= Duration::from_secs(60) {
+                        brand_at = Instant::now();
+                        if let Ok(set) = cloud::fetch(join) {
+                            let name = if set.station.name.is_empty() { join.station.name.clone() } else { set.station.name.clone() };
+                            {
+                                let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+                                m.name = name;
+                                m.slogan = set.station.slogan.clone();
+                            }
+                            let lu = set.station.logo_url.trim().to_string();
+                            if lu.is_empty() {
+                                logo_url.clear();
+                                self.meta.lock().unwrap_or_else(|e| e.into_inner()).logo.clear();
+                                let _ = std::fs::remove_file(&cache);
+                            } else if lu != logo_url {
+                                if let Ok((bytes, ct)) = cloud::image(join, &lu) {
+                                    logo_url = lu;
+                                    let mut raw = ct.as_bytes().to_vec();
+                                    raw.push(b'\n');
+                                    raw.extend_from_slice(&bytes);
+                                    let _ = std::fs::write(&cache, raw);
+                                    self.meta.lock().unwrap_or_else(|e| e.into_inner()).logo = data_url(&bytes, &ct);
+                                }
+                            }
+                        } else if self.meta.lock().unwrap_or_else(|e| e.into_inner()).name.is_empty() {
+                            self.meta.lock().unwrap_or_else(|e| e.into_inner()).name = join.station.name.clone();
+                        }
+                    }
+                    if let Ok(l) = cloud::live(join) {
+                        let id = l.song.as_ref().map(|s| format!("{}|{}|{}", s.id, s.title, s.started_at.unwrap_or(0))).unwrap_or_default();
+                        let mut cover = None;
+                        if id != song_id {
+                            song_id = id;
+                            cover = Some(
+                                l.song
+                                    .as_ref()
+                                    .filter(|s| !s.cover_url.is_empty())
+                                    .and_then(|s| cloud::image(join, &s.cover_url).ok())
+                                    .map(|(b, ct)| data_url(&b, &ct))
+                                    .unwrap_or_default(),
+                            );
+                        }
+                        let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+                        m.on_air = l.on_air;
+                        m.live = l.live;
+                        m.song = l.song;
+                        m.next = l.next;
+                        if let Some(c) = cover {
+                            m.cover = c;
+                        }
+                    }
+                }
+                None => {
+                    let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+                    m.song = None;
+                    m.next = None;
+                    m.cover.clear();
+                    song_id.clear();
+                }
+            }
+            std::thread::sleep(Duration::from_secs(5));
         }
     }
 }

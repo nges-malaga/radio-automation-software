@@ -8,8 +8,10 @@
 //! llega esta publicación) salvo que se indique una en el ajuste de la emisión.
 //!
 //! Contrato con el maestro:
-//!   PUT {api}/v1/station/srt  {host, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}]}
-//! (con el token del nodo). Se repite cada 10 minutos para seguir la IP.
+//!   PUT {api}/v1/station/srt       {host, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}], brand:{name,slogan}}
+//!   PUT {api}/v1/station/srt/logo  (el logo de la emisora, PNG/JPEG/WebP/SVG en bruto, con su Content-Type;
+//!                                   solo cuando cambia)
+//! (con el token del nodo). La oferta se repite cada 10 minutos para seguir la IP.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -30,12 +32,21 @@ pub struct Offer {
     pub enabled: bool,
 }
 
+/// Nombre y eslogan de la emisora, para la cabecera del receptor.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Brand {
+    pub name: String,
+    pub slogan: String,
+}
+
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OfferSet {
     /// Dirección pública fija (dominio o IP). Vacía: la pone el maestro.
     pub host: String,
     pub offers: Vec<Offer>,
+    pub brand: Brand,
 }
 
 /// Emisiones SRT en listener de los ajustes.
@@ -47,6 +58,7 @@ pub fn offers_of(streams: &[IcecastStream]) -> OfferSet {
     let host = srt.iter().map(|s| s.srt_public_host.trim()).find(|h| !h.is_empty()).unwrap_or("").to_string();
     OfferSet {
         host,
+        brand: Brand::default(),
         offers: srt
             .iter()
             .filter(|s| s.port > 0)
@@ -64,6 +76,46 @@ pub fn offers_of(streams: &[IcecastStream]) -> OfferSet {
 }
 
 const REFRESH: Duration = Duration::from_secs(600);
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .user_agent(concat!("OmniCaster/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
+/// Logo de la emisora (de Ajustes › Emisora) para los receptores.
+fn logo_of(path: &str) -> Option<(Vec<u8>, &'static str)> {
+    let p = Path::new(path.trim());
+    let ct = match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    };
+    let meta = std::fs::metadata(p).ok()?;
+    if meta.len() == 0 || meta.len() > 1024 * 1024 {
+        return None;
+    }
+    Some((std::fs::read(p).ok()?, ct))
+}
+
+fn publish_logo(join: &crate::cloud::JoinFile, bytes: &[u8], ct: &str) -> Result<(), String> {
+    agent()
+        .put(&format!("{}/v1/station/srt/logo", join.api))
+        .set("Authorization", &format!("Bearer {}", join.token))
+        .set("Content-Type", ct)
+        .send_bytes(bytes)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn digest(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(b))
+}
 
 fn publish(join: &crate::cloud::JoinFile, set: &OfferSet) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
@@ -93,13 +145,16 @@ pub fn on_startup(dir: &Path) {
         let mut last: Option<(String, OfferSet)> = None;
         let mut sent_at = Instant::now();
         let mut warned = String::new();
+        let mut logo_sent = String::new();
         loop {
             std::thread::sleep(Duration::from_secs(20));
             let Some(join) = crate::cloud::read_join(&dir) else {
                 last = None;
                 continue;
             };
-            let set = offers_of(&crate::settings::read_settings(&dir).streaming.icecast);
+            let settings = crate::settings::read_settings(&dir);
+            let mut set = offers_of(&settings.streaming.icecast);
+            set.brand = Brand { name: settings.radio_name.trim().to_string(), slogan: settings.slogan.trim().to_string() };
             let same = last.as_ref().map(|(api, s)| *api == join.api && *s == set).unwrap_or(false);
             // Sin ofertas y sin nada publicado antes: no se molesta al maestro.
             if last.is_none() && set.offers.is_empty() {
@@ -113,6 +168,13 @@ pub fn on_startup(dir: &Path) {
                     last = Some((join.api.clone(), set));
                     sent_at = Instant::now();
                     warned.clear();
+                    // El logo, solo si ha cambiado (o al arrancar).
+                    if let Some((bytes, ct)) = logo_of(&settings.logo_path) {
+                        let key = format!("{}:{}", join.api, digest(&bytes));
+                        if key != logo_sent && publish_logo(&join, &bytes, ct).is_ok() {
+                            logo_sent = key;
+                        }
+                    }
                 }
                 Err(e) => {
                     if e != warned {

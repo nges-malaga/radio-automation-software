@@ -5,7 +5,11 @@
 //!        -> {station:{id,name}, host, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}], updatedAt}
 //!   POST {api}/v1/station/srt/status
 //!        <- {state, detail, offerId, version}
+//!   GET  {api}/v1/station/srt/live
+//!        -> {onAir, live, song:{id,title,artist,album,duration,startedAt,coverUrl}, next:{title,artist}}
+//!   GET  station.logoUrl / song.coverUrl (con el token si son del propio maestro)
 
+use std::io::Read;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +33,32 @@ pub struct Offer {
 pub struct Station {
     pub id: String,
     pub name: String,
+    pub slogan: String,
+    /// Logo de la emisora (absoluta o relativa al maestro); vacía si no tiene
+    pub logo_url: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Song {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// Segundos
+    pub duration: f64,
+    /// Cuándo empezó (ms desde 1970)
+    pub started_at: Option<u64>,
+    pub cover_url: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Live {
+    pub on_air: bool,
+    pub live: bool,
+    pub song: Option<Song>,
+    pub next: Option<Song>,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -80,6 +110,39 @@ pub fn fetch(join: &Join) -> Result<OfferSet, String> {
         .map_err(net_err)?;
     let text = r.into_string().map_err(|e| e.to_string())?;
     serde_json::from_str(&text).map_err(|e| format!("Respuesta del maestro no válida: {e}"))
+}
+
+pub fn live(join: &Join) -> Result<Live, String> {
+    let r = agent()
+        .get(&format!("{}/v1/station/srt/live", join.api))
+        .set("Authorization", &format!("Bearer {}", join.token))
+        .call()
+        .map_err(net_err)?;
+    let text = r.into_string().map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| format!("Respuesta del maestro no válida: {e}"))
+}
+
+/// Descarga una imagen (logo o carátula). Las del propio maestro van con el
+/// token; las de fuera, sin él. Devuelve (bytes, tipo).
+pub fn image(join: &Join, url: &str) -> Result<(Vec<u8>, String), String> {
+    let url = url.trim();
+    let (full, own) = if url.starts_with("http://") || url.starts_with("https://") {
+        (url.to_string(), url.starts_with(&format!("{}/", join.api)))
+    } else {
+        (format!("{}/{}", join.api, url.trim_start_matches('/')), true)
+    };
+    let mut req = agent().get(&full);
+    if own {
+        req = req.set("Authorization", &format!("Bearer {}", join.token));
+    }
+    let r = req.call().map_err(net_err)?;
+    let ct = r.content_type().to_string();
+    if !ct.starts_with("image/") {
+        return Err(format!("no es una imagen ({ct})"));
+    }
+    let mut buf = Vec::new();
+    std::io::Read::read_to_end(&mut r.into_reader().take(4 * 1024 * 1024), &mut buf).map_err(|e| e.to_string())?;
+    Ok((buf, ct))
 }
 
 /// Elige la señal: la configurada; si no, la primera activa; si no, la primera.

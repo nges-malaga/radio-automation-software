@@ -1,6 +1,6 @@
 [package]
 name = "omnicaster-receptor"
-version = "0.1.2"
+version = "0.1.3"
 description = "OmniCaster Receptor SRT"
 authors = ["NGRADIO"]
 edition = "2021"
@@ -24,6 +24,7 @@ ureq = "2"
 cpal = "0.16"
 rtrb = "0.3"
 sha2 = "0.10"
+base64 = "0.22"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [profile.release]

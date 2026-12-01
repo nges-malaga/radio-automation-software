@@ -39,8 +39,20 @@ button { font: inherit; color: inherit; }
 .wclose:hover { background: #c42b1c; color: #fff; }
 
 /* Frontal: lo justo para saber que suena y por dónde */
-.front { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 250px; grid-template-rows: auto 1fr auto; gap: 12px; padding: 14px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.front { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 250px; grid-template-rows: auto auto 1fr auto; gap: 10px; padding: 12px 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; min-width: 0; }
+/* Ahora suena (del maestro) */
+.np { grid-column: 1 / -1; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 14px; }
+.np .cv { width: 64px; height: 64px; border-radius: 6px; background: var(--panel-2) center/cover no-repeat; display: grid; place-items: center; color: var(--text-faint); }
+.np .t { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np .a { color: var(--text-dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.np .pg { display: grid; grid-template-columns: 38px 1fr 38px; gap: 8px; align-items: center; margin-top: 7px; font: 11px var(--mono); color: var(--text-faint); }
+.np .pg div { height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
+.np .pg i { display: block; height: 100%; width: 0; background: var(--accent); }
+.np .pg span:last-child { text-align: right; }
+.np .nx { text-align: right; font-size: 12px; color: var(--text-faint); max-width: 200px; }
+.np .nx b { display: block; color: var(--text-dim); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 1px; padding: 2px 6px; border-radius: 4px; background: var(--danger); color: #fff; margin-left: 6px; vertical-align: 2px; }
 .status { display: flex; gap: 14px; align-items: flex-start; }
 .lamp { width: 14px; height: 14px; border-radius: 50%; background: var(--text-faint); margin-top: 8px; flex: none; }
 .lamp.antena { background: var(--live); box-shadow: 0 0 0 5px #22c55e26, 0 0 18px #22c55e88; }
@@ -48,10 +60,10 @@ button { font: inherit; color: inherit; }
 .lamp.conectando, .lamp.ffmpeg { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .lamp.error, .lamp.sinconfig { background: var(--danger); }
 @keyframes pulse { 50% { opacity: .3; } }
-.state { font-size: 26px; font-weight: 700; letter-spacing: -.3px; line-height: 1.1; text-transform: uppercase; }
+.state { font-size: 24px; font-weight: 700; letter-spacing: -.3px; line-height: 1.1; text-transform: uppercase; }
 .state.antena { color: var(--live); } .state.respaldo { color: var(--warn); } .state.error, .state.sinconfig { color: var(--danger); }
 .since { color: var(--text-faint); font-size: 12px; margin-top: 3px; }
-.signal { font-size: 16px; font-weight: 600; margin-top: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.signal { font-size: 15px; font-weight: 600; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail { color: var(--text-dim); font-size: 12.5px; margin-top: 3px; line-height: 1.35;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .k { font-size: 10.5px; font-weight: 700; letter-spacing: 1px; color: var(--text-faint); text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
@@ -61,10 +73,10 @@ button { font: inherit; color: inherit; }
 .out .v { font-family: var(--mono); font-size: 15px; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .out .v.bad { color: var(--warn); }
 /* Vúmetros */
-.meters { grid-column: 1 / -1; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 16px 18px; }
+.meters { grid-column: 1 / -1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 10px 18px; }
 .mrow { display: grid; grid-template-columns: 16px 1fr 56px; align-items: center; gap: 10px; }
 .mrow b { font-size: 11px; color: var(--text-faint); font-weight: 700; }
-.bar { position: relative; height: clamp(22px, 9vh, 40px); border-radius: 3px; overflow: hidden;
+.bar { position: relative; height: clamp(16px, 5vh, 30px); border-radius: 3px; overflow: hidden;
   background: linear-gradient(90deg, #16a34a 0 70%, #eab308 70% 90%, #ef4444 90%); }
 .bar i { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; background: #0b0d11; }
 .bar s { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .8; left: 0; }
@@ -127,9 +139,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 <body>
 <header class="topbar" data-tauri-drag-region>
   <div class="brand" data-tauri-drag-region>
-    <img src="logo.png" alt="" draggable="false">
+    <img src="logo.png" id="logo" alt="" draggable="false">
     <div data-tauri-drag-region>
-      <div class="brand-name" data-tauri-drag-region>OmniCaster Receptor</div>
+      <div class="brand-name" id="bname" data-tauri-drag-region>OmniCaster Receptor</div>
       <div class="brand-sub" id="sub" data-tauri-drag-region>Receptor SRT</div>
     </div>
   </div>
@@ -163,6 +175,16 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
       <div><div class="k">Nivel</div><div class="v" id="gainv">0.0 dB</div></div>
       <div><div class="k">Colchón <button class="ih" data-h="buf">i</button></div><div class="v" id="buf">—</div></div>
     </div>
+  </section>
+  <section class="card np" id="np">
+    <div class="cv" id="cover"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg></div>
+    <div style="min-width:0">
+      <div class="k">Ahora suena <button class="ih" data-h="np">i</button><span id="livePill"></span></div>
+      <div class="t" id="npTitle">—</div>
+      <div class="a" id="npArtist"></div>
+      <div class="pg"><span id="npPos"></span><div><i id="npBar"></i></div><span id="npDur"></span></div>
+    </div>
+    <div class="nx" id="npNext"></div>
   </section>
   <section class="card meters">
     <div class="mrow"><b>L</b><div class="bar"><i id="vl"></i><s id="hl"></s></div><div class="db" id="dl">-∞</div></div>
@@ -261,6 +283,7 @@ const HELP = {
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
   backup: "Lo que suena si se corta la señal del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
   manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
+  np: "Lo que está sonando en el estudio, según el maestro: carátula, título, artista y lo siguiente. Va aparte del audio (puede adelantarse o retrasarse unos segundos respecto a lo que sale por la tarjeta). Solo con credencial del maestro.",
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
@@ -323,7 +346,7 @@ async function tick() {
   $("buf").classList.toggle("bad", sounding && L.bufferMs < 80);
   $("fUnder").innerHTML = L.underruns ? `Cortes de audio: <b>${L.underruns}</b>` : "";
   meter("l", L.l); meter("r", L.r);
-  $("sub").textContent = st.station ? `${st.station} · Receptor SRT` : "Receptor SRT";
+  if (!M.name && !M.slogan) $("sub").textContent = st.station ? `${st.station} · Receptor SRT` : "Receptor SRT";
   const key = JSON.stringify(st.offers || []);
   if (key !== offersKey) {
     offersKey = key;
@@ -397,6 +420,35 @@ $("saveManual").onclick = () => save({ manual: {
   host: $("mHost").value.trim(), port: Number($("mPort").value) || 9710,
   passphrase: $("mKey").value, latencyMs: Number($("mLat").value) || 500 } }, "manualErr");
 
+// Logo y «ahora suena» (del maestro)
+const fmt = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+let M = {}, coverShown = "";
+async function metaTick() {
+  try { M = await invoke("meta"); } catch { return; }
+  $("logo").src = M.logo || "logo.png";
+  $("bname").textContent = M.name || "OmniCaster Receptor";
+  const sub = M.slogan ? `${M.slogan} · Receptor SRT` : "Receptor SRT";
+  if (M.name || M.slogan) $("sub").textContent = sub;
+  const song = M.song;
+  $("npTitle").textContent = song ? song.title || "—" : S.hasCredential && !S.useManual ? "Sin datos del maestro" : "Solo con credencial del maestro";
+  $("npArtist").textContent = song ? [song.artist, song.album].filter(Boolean).join(" · ") : "";
+  $("livePill").innerHTML = M.live ? '<span class="pill">DIRECTO</span>' : "";
+  if (M.cover !== coverShown) {
+    coverShown = M.cover;
+    $("cover").style.backgroundImage = M.cover ? `url("${M.cover}")` : "";
+    $("cover").firstElementChild.style.display = M.cover ? "none" : "";
+  }
+  $("npNext").innerHTML = M.next && M.next.title ? `Después<b>${esc(M.next.title)}</b>${esc(M.next.artist)}` : "";
+  progress();
+}
+function progress() {
+  const s = M.song;
+  if (!s || !s.duration || !s.startedAt) { $("npPos").textContent = ""; $("npDur").textContent = ""; $("npBar").style.width = "0"; return; }
+  const pos = Math.min(s.duration, (Date.now() - s.startedAt) / 1000);
+  $("npPos").textContent = fmt(pos); $("npDur").textContent = fmt(s.duration);
+  $("npBar").style.width = (pos / s.duration) * 100 + "%";
+}
+
 // Actualizaciones
 let upd = null;
 function showUpd() {
@@ -443,6 +495,9 @@ $("updPill").onclick = installUpd;
   tick();
   setInterval(tick, 100);
   setInterval(loadDevices, 15000);
+  metaTick();
+  setInterval(metaTick, 2000);
+  setInterval(progress, 500);
   setTimeout(() => checkUpd(false), 5000);
   setInterval(() => checkUpd(false), 6 * 3600 * 1000);
 })();
