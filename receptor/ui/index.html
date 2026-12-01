@@ -5,163 +5,287 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OmniCaster Receptor</title>
 <style>
+/* Mismos colores y tipografía que OmniCaster Studio */
 :root {
   color-scheme: dark;
-  --bg: #000; --panel: #1c1c1e; --panel2: #2c2c2e; --line: rgba(84,84,88,.55); --fill: rgba(118,118,128,.24);
-  --text: #fff; --dim: #98989f; --accent: #0a84ff; --live: #ff453a; --ok: #30d158; --warn: #ff9f0a;
+  --bg: #0e1116; --panel: #171b22; --panel-2: #1e242d; --line: #272e39; --line-strong: #3b4554;
+  --text: #edf1f7; --text-dim: #aab3c2; --text-faint: #848e9f;
+  --accent: #4f8cff; --live: #22c55e; --warn: #f59e0b; --danger: #ef4444;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text);
-  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  letter-spacing: -.01em; -webkit-font-smoothing: antialiased; user-select: none; }
-main { padding: 18px 16px 28px; max-width: 560px; margin: 0 auto; }
-h1 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 0 0 12px; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
-h1 img { width: 20px; height: 20px; border-radius: 5px; }
-h3 { font-size: 13px; font-weight: 400; color: var(--dim); margin: 22px 14px 7px; display: flex; align-items: center; gap: 6px; }
-.card { background: var(--panel); border-radius: 12px; padding: 14px 16px; }
-.state { display: flex; align-items: center; gap: 12px; }
-.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); flex: none; }
-.dot.antena { background: var(--ok); box-shadow: 0 0 0 4px rgba(48,209,88,.18); }
-.dot.respaldo { background: var(--warn); }
-.dot.conectando, .dot.ffmpeg { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-.dot.error, .dot.sinconfig { background: var(--live); }
-@keyframes pulse { 50% { opacity: .35; } }
-.big { font-size: 24px; font-weight: 700; letter-spacing: -.03em; line-height: 1.15; }
-.sub { color: var(--dim); font-size: 13px; margin-top: 2px; word-break: break-word; }
-.label { font-size: 15px; margin-top: 12px; }
-.vu { margin-top: 14px; display: grid; gap: 6px; }
-/* Vúmetro: la escala de color va en la pista (verde hasta -18, ámbar hasta -6,
-   rojo arriba) y una tapa la cubre desde la derecha. */
-.vu div { position: relative; height: 8px; border-radius: 4px; overflow: hidden;
-  background: linear-gradient(90deg, var(--ok) 0 70%, var(--warn) 70% 90%, var(--live) 90%); }
-.vu i { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; background: var(--panel2); transition: width .08s linear; }
-.meta { display: flex; justify-content: space-between; color: var(--dim); font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: .5px solid var(--line); }
-.row:last-child { border-bottom: 0; }
-.row > span { flex: 1; }
-select, input[type=text], input[type=password], input[type=number] {
-  background: var(--panel2); color: var(--text); border: 0; border-radius: 9px; padding: 8px 10px; font: inherit; min-width: 0; }
-select { max-width: 60%; -webkit-appearance: none; appearance: none; padding-right: 28px; cursor: pointer;
-  background: var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2398989f' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center; }
-select option { background: var(--panel2); color: var(--text); }
-.nowrap { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
-input[type=text], input[type=password] { width: 100%; }
-.btn { background: var(--fill); color: var(--text); border: 0; border-radius: 10px; padding: 10px 14px; font: inherit; font-weight: 600;
-  cursor: pointer; transition: transform .1s ease-out, opacity .1s; }
-.btn:active { transform: scale(.97); opacity: .8; }
-.btn.primary { background: var(--accent); }
-.btn.danger { color: var(--live); }
-.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.sw { width: 51px; height: 31px; border-radius: 16px; background: rgba(120,120,128,.32); position: relative; border: 0; flex: none; cursor: pointer;
-  transition: background .25s cubic-bezier(.32,.72,0,1); }
-.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
-  box-shadow: 0 3px 8px rgba(0,0,0,.15); transition: transform .3s cubic-bezier(.32,.72,0,1); }
-.sw.on { background: var(--ok); }
-.sw.on::after { transform: translateX(20px); }
-.grid { display: grid; grid-template-columns: 1fr 92px; gap: 8px; margin-top: 8px; }
-.grid label { display: grid; gap: 4px; font-size: 12px; color: var(--dim); }
-.full { grid-column: 1 / -1; }
-.path { font-size: 13px; color: var(--dim); word-break: break-all; margin-top: 6px; }
-.err { color: var(--live); font-size: 13px; margin-top: 8px; }
-.err:empty { display: none; }
-#offerRow { border-bottom: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; font-size: 13px; color: var(--text); background: var(--bg);
+  -webkit-font-smoothing: antialiased; user-select: none; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; }
+
+/* Barra de título propia (como el Studio) */
+.topbar { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-left: 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex: none; }
+.brand { display: flex; align-items: center; gap: 9px; }
+.brand img { width: 26px; height: 26px; border-radius: 6px; }
+.brand-name { font-weight: 600; font-size: 14px; letter-spacing: .3px; line-height: 1.15; }
+.brand-sub { font-size: 11px; color: var(--text-dim); letter-spacing: .3px; }
+.drag { flex: 1; align-self: stretch; }
+.tbtn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--text-dim); cursor: pointer; }
+.tbtn:hover { color: var(--text); border-color: var(--line-strong); }
+.tbtn.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+.win { display: flex; align-self: stretch; margin-left: 4px; }
+.wbtn { width: 46px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-dim); cursor: default; }
+.wbtn:hover { background: rgba(255,255,255,.08); color: var(--text); }
+.wclose:hover { background: #c42b1c; color: #fff; }
+
+/* Frontal: lo justo para saber que suena y por dónde */
+.front { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 250px; grid-template-rows: auto 1fr auto; gap: 12px; padding: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.status { display: flex; gap: 14px; align-items: flex-start; }
+.lamp { width: 14px; height: 14px; border-radius: 50%; background: var(--text-faint); margin-top: 8px; flex: none; }
+.lamp.antena { background: var(--live); box-shadow: 0 0 0 5px #22c55e26, 0 0 18px #22c55e88; }
+.lamp.respaldo { background: var(--warn); box-shadow: 0 0 0 5px #f59e0b26; }
+.lamp.conectando, .lamp.ffmpeg { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.lamp.error, .lamp.sinconfig { background: var(--danger); }
+@keyframes pulse { 50% { opacity: .3; } }
+.state { font-size: 26px; font-weight: 700; letter-spacing: -.3px; line-height: 1.1; text-transform: uppercase; }
+.state.antena { color: var(--live); } .state.respaldo { color: var(--warn); } .state.error, .state.sinconfig { color: var(--danger); }
+.since { color: var(--text-faint); font-size: 12px; margin-top: 3px; }
+.signal { font-size: 16px; font-weight: 600; margin-top: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail { color: var(--text-dim); font-size: 12.5px; margin-top: 3px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.k { font-size: 10.5px; font-weight: 700; letter-spacing: 1px; color: var(--text-faint); text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
+.out .dev { font-size: 15px; font-weight: 600; margin-top: 4px; line-height: 1.25;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.out .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; }
+.out .v { font-family: var(--mono); font-size: 15px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.out .v.bad { color: var(--warn); }
+/* Vúmetros */
+.meters { grid-column: 1 / -1; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 16px 18px; }
+.mrow { display: grid; grid-template-columns: 16px 1fr 56px; align-items: center; gap: 10px; }
+.mrow b { font-size: 11px; color: var(--text-faint); font-weight: 700; }
+.bar { position: relative; height: clamp(22px, 9vh, 40px); border-radius: 3px; overflow: hidden;
+  background: linear-gradient(90deg, #16a34a 0 70%, #eab308 70% 90%, #ef4444 90%); }
+.bar i { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; background: #0b0d11; }
+.bar s { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .8; left: 0; }
+.db { font-family: var(--mono); font-size: 12px; color: var(--text-dim); text-align: right; font-variant-numeric: tabular-nums; }
+.scale { display: grid; grid-template-columns: 16px 1fr 56px; gap: 10px; }
+.scale div { position: relative; width: 100%; height: 12px; font-family: var(--mono); font-size: 10px; color: var(--text-faint); }
+.scale div span { position: absolute; transform: translateX(-50%); }
+.foot { grid-column: 1 / -1; display: flex; gap: 18px; color: var(--text-faint); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.foot b { color: var(--text-dim); font-weight: 600; }
+.foot span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Ajustes: panel que entra por la derecha sobre el frontal */
+.scrim { position: fixed; inset: 44px 0 0 0; background: #0009; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.scrim.open { opacity: 1; pointer-events: auto; }
+.settings { position: fixed; top: 44px; right: 0; bottom: 0; width: min(660px, 100%); background: var(--bg); border-left: 1px solid var(--line);
+  transform: translateX(100%); transition: transform .28s cubic-bezier(.32,.72,0,1); display: flex; flex-direction: column; }
+.settings.open { transform: none; box-shadow: -20px 0 40px #0008; }
+.shead { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.shead h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.sbody { flex: 1; overflow: auto; padding: 10px 14px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+.sbody .card { padding: 10px 12px; }
+.sbody h3 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--text-faint); text-transform: uppercase;
+  display: flex; align-items: center; gap: 6px; }
+.wide { grid-column: 1 / -1; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.muted { color: var(--text-dim); font-size: 12.5px; line-height: 1.4; word-break: break-word; }
+.nowrap { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.name { font-size: 15px; font-weight: 600; color: var(--text); }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.btn { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text); cursor: pointer; }
+.btn:hover { border-color: var(--line-strong); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--danger); }
+select, input[type=text], input[type=password], input[type=number] { height: 30px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; font: inherit; min-width: 0; width: 100%; }
+select { -webkit-appearance: none; appearance: none; padding-right: 26px; cursor: pointer;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center; }
+select option { background: var(--panel-2); color: var(--text); }
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.fields { display: grid; grid-template-columns: 1fr 80px 1fr 80px auto; gap: 8px; align-items: end; }
+.fields label { display: grid; gap: 4px; font-size: 11.5px; color: var(--text-dim); }
+textarea { width: 100%; height: 70px; margin-top: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 8px; font: 11.5px var(--mono); resize: none; }
 input[type=range] { width: 100%; accent-color: var(--accent); }
-textarea { width: 100%; height: 90px; background: var(--panel2); color: var(--text); border: 0; border-radius: 9px; padding: 8px; font: 12px ui-monospace, monospace; resize: vertical; margin-top: 8px; }
+.err { color: var(--danger); font-size: 12.5px; margin-top: 8px; }
+.err:empty { display: none; }
+.sw { width: 34px; height: 20px; border-radius: 10px; background: var(--line-strong); position: relative; border: 0; flex: none; cursor: pointer; transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.sw.on { background: var(--accent); }
+.sw.on::after { transform: translateX(14px); }
 /* (i) de ayuda */
-.ih { width: 17px; height: 17px; border-radius: 50%; border: 1px solid var(--dim); color: var(--dim); font: italic 600 11px/15px Georgia, serif;
-  text-align: center; cursor: pointer; flex: none; background: none; padding: 0; }
-.tip { position: fixed; left: 16px; right: 16px; bottom: 16px; background: rgba(58,58,60,.92); backdrop-filter: blur(20px); border-radius: 14px;
-  padding: 14px 16px; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 40px rgba(0,0,0,.5); animation: up .35s cubic-bezier(.32,.72,0,1); z-index: 9; }
-@keyframes up { from { transform: translateY(20px); opacity: 0; } }
+.ih { width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-faint); color: var(--text-faint); background: none; padding: 0;
+  font: italic 600 10px/13px Georgia, serif; text-align: center; cursor: pointer; flex: none; text-transform: none; letter-spacing: 0; }
+.ih:hover { color: var(--text); border-color: var(--text); }
+.tip { position: fixed; z-index: 20; max-width: 330px; background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 8px;
+  padding: 10px 12px; font-size: 12.5px; line-height: 1.45; color: var(--text); box-shadow: 0 8px 24px #000a; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>OMNICASTER RECEPTOR <span id="ver"></span></h1>
-
-  <div class="card">
-    <div class="state"><div class="dot" id="dot"></div><div><div class="big" id="state">…</div><div class="sub" id="since"></div></div></div>
-    <div class="label" id="label"></div>
-    <div class="sub" id="detail"></div>
-    <div class="vu"><div><i id="vl"></i></div><div><i id="vr"></i></div></div>
-    <div class="meta"><span id="dev"></span><span id="buf"></span></div>
-  </div>
-
-  <h3>Credencial del maestro <button class="ih" data-h="cred">i</button></h3>
-  <div class="card">
-    <div id="credInfo"></div>
-    <div class="btns">
-      <button class="btn primary" id="pickCred">Cargar archivo…</button>
-      <button class="btn" id="pasteCred">Pegar texto</button>
-      <button class="btn danger" id="clearCred" hidden>Quitar</button>
-    </div>
-    <div id="pasteBox" hidden>
-      <textarea id="credText" placeholder='{"omnicaster":"join", …}'></textarea>
-      <div class="btns"><button class="btn primary" id="saveCred">Guardar credencial</button></div>
-    </div>
-    <div class="row" id="offerRow" hidden><span class="nowrap">Señal del estudio <button class="ih" data-h="offer">i</button></span><select id="offer"></select></div>
-    <div class="err" id="credErr"></div>
-  </div>
-
-  <h3>Salida <button class="ih" data-h="out">i</button></h3>
-  <div class="card">
-    <div class="row"><span>Tarjeta</span><select id="device"></select></div>
-    <div class="row" style="display:block">
-      <div style="display:flex;justify-content:space-between"><span class="nowrap">Nivel de salida <button class="ih" data-h="gain">i</button></span><span id="gainv"></span></div>
-      <input type="range" id="gain" min="-24" max="6" step="0.5">
+<header class="topbar" data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region>
+    <img src="logo.png" alt="" draggable="false">
+    <div data-tauri-drag-region>
+      <div class="brand-name" data-tauri-drag-region>OmniCaster Receptor</div>
+      <div class="brand-sub" id="sub" data-tauri-drag-region>Receptor SRT</div>
     </div>
   </div>
-
-  <h3>Respaldo <button class="ih" data-h="backup">i</button></h3>
-  <div class="card">
-    <div class="path" id="backupPath">Sin respaldo: si se corta la señal, silencio.</div>
-    <div class="btns">
-      <button class="btn" id="pickFolder">Carpeta…</button>
-      <button class="btn" id="pickFile">Archivo…</button>
-      <button class="btn danger" id="clearBackup">Quitar</button>
-    </div>
+  <div class="drag" data-tauri-drag-region></div>
+  <button class="tbtn" id="openSettings" title="Ajustes">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.4"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.650 8.86a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.08A1.7 1.7 0 0 0 10.11 3.04V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.88V9c.12.4.35.75.67 1.02.3.26.68.42 1.08.46H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+    Ajustes
+  </button>
+  <div class="win">
+    <button class="wbtn" id="wMin" title="Minimizar"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
+    <button class="wbtn" id="wMax" title="Maximizar"><svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
+    <button class="wbtn wclose" id="wClose" title="Ocultar en la bandeja (sigue recibiendo; para pararlo: «Salir» en su icono)"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
   </div>
+</header>
 
-  <h3>Conexión a mano <button class="ih" data-h="manual">i</button></h3>
-  <div class="card">
-    <div class="row"><span>Usar la conexión a mano</span><button class="sw" id="useManual"></button></div>
-    <div class="grid" id="manualBox">
-      <label>Dirección del estudio<input type="text" id="mHost" placeholder="IP o dominio"></label>
-      <label>Puerto UDP<input type="number" id="mPort" min="1" max="65535"></label>
-      <label>Clave de cifrado<input type="password" id="mKey" placeholder="Sin cifrar"></label>
-      <label>Latencia (ms)<input type="number" id="mLat" min="20" max="8000" step="10"></label>
-      <div class="full btns"><button class="btn primary" id="saveManual">Guardar</button></div>
+<main class="front">
+  <section class="card status">
+    <div class="lamp" id="lamp"></div>
+    <div style="min-width:0;flex:1">
+      <div class="state" id="state">…</div>
+      <div class="since" id="since"></div>
+      <div class="signal" id="signal"></div>
+      <div class="detail" id="detail"></div>
     </div>
-  </div>
-
-  <h3>Equipo</h3>
-  <div class="card">
-    <div class="row"><span class="nowrap">Arrancar con Windows <button class="ih" data-h="auto">i</button></span><button class="sw" id="autostart"></button></div>
+  </section>
+  <section class="card out">
+    <div class="k">Sale por <button class="ih" data-h="out">i</button></div>
+    <div class="dev" id="dev">—</div>
+    <div class="grid">
+      <div><div class="k">Nivel</div><div class="v" id="gainv">0.0 dB</div></div>
+      <div><div class="k">Colchón <button class="ih" data-h="buf">i</button></div><div class="v" id="buf">—</div></div>
+    </div>
+  </section>
+  <section class="card meters">
+    <div class="mrow"><b>L</b><div class="bar"><i id="vl"></i><s id="hl"></s></div><div class="db" id="dl">-∞</div></div>
+    <div class="mrow"><b>R</b><div class="bar"><i id="vr"></i><s id="hr"></s></div><div class="db" id="dr">-∞</div></div>
+    <div class="scale"><span></span><div id="scale"></div><span></span></div>
+  </section>
+  <div class="foot">
+    <span>Credencial: <b id="fCred">—</b></span>
+    <span>Respaldo: <b id="fBackup">—</b></span>
+    <span id="fUnder"></span>
   </div>
 </main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="settings" id="settings">
+  <div class="shead"><h2>Ajustes</h2><button class="btn" id="closeSettings">Listo</button></div>
+  <div class="sbody">
+    <section class="card">
+      <h3>Credencial del maestro <button class="ih" data-h="cred">i</button></h3>
+      <div id="credInfo" class="muted"></div>
+      <div class="btns">
+        <button class="btn primary" id="pickCred">Cargar archivo…</button>
+        <button class="btn" id="pasteCred">Pegar texto</button>
+        <button class="btn danger" id="clearCred" hidden>Quitar</button>
+      </div>
+      <div id="pasteBox" hidden>
+        <textarea id="credText" placeholder='{"omnicaster":"join", …}'></textarea>
+        <div class="btns"><button class="btn primary" id="saveCred">Guardar credencial</button></div>
+      </div>
+      <div class="row" id="offerRow" hidden><span class="muted nowrap">Señal del estudio <button class="ih" data-h="offer">i</button></span><select id="offer" style="width:55%"></select></div>
+      <div class="err" id="credErr"></div>
+    </section>
+
+    <section class="card">
+      <h3>Salida <button class="ih" data-h="out">i</button></h3>
+      <select id="device"></select>
+      <div class="row"><span class="muted nowrap">Nivel de salida <button class="ih" data-h="gain">i</button></span><span class="muted" id="gainLabel"></span></div>
+      <input type="range" id="gain" min="-24" max="6" step="0.5">
+    </section>
+
+    <section class="card">
+      <h3>Respaldo <button class="ih" data-h="backup">i</button></h3>
+      <div class="muted" id="backupPath"></div>
+      <div class="btns">
+        <button class="btn" id="pickFolder">Carpeta…</button>
+        <button class="btn" id="pickFile">Archivo…</button>
+        <button class="btn danger" id="clearBackup">Quitar</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Equipo</h3>
+      <div class="row" style="margin-top:0"><span class="muted nowrap">Arrancar con Windows <button class="ih" data-h="auto">i</button></span><button class="sw" id="autostart"></button></div>
+      <div class="muted" id="ver" style="margin-top:10px"></div>
+    </section>
+
+    <section class="card wide">
+      <h3>Conexión a mano <button class="ih" data-h="manual">i</button>
+        <span style="flex:1"></span><button class="sw" id="useManual" title="Usar la conexión a mano"></button></h3>
+      <div class="fields" id="manualBox">
+        <label>Dirección del estudio<input type="text" id="mHost" placeholder="IP o dominio"></label>
+        <label>Puerto UDP<input type="number" id="mPort" min="1" max="65535"></label>
+        <label>Clave de cifrado<input type="password" id="mKey" placeholder="Sin cifrar"></label>
+        <label>Latencia (ms)<input type="number" id="mLat" min="20" max="8000" step="10"></label>
+        <button class="btn primary" id="saveManual">Guardar</button>
+      </div>
+      <div class="err" id="manualErr"></div>
+    </section>
+  </div>
+</aside>
+
 <script>
 const { invoke } = window.__TAURI__.core;
+const appWin = window.__TAURI__.window.getCurrentWindow();
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 let S = {};
+
+$("wMin").onclick = () => appWin.minimize();
+$("wMax").onclick = () => appWin.toggleMaximize();
+$("wClose").onclick = () => appWin.close();
+
 const HELP = {
-  cred: "El archivo de alta que da el panel del maestro (OmniCaster Cloud) al dar de alta un equipo de tipo «Receptor SRT». Con él, el receptor pregunta al maestro la dirección pública del estudio, el puerto, la latencia y la clave de la emisión SRT, y se conecta solo; si el estudio cambia de IP, lo sigue.",
+  cred: "El archivo de alta que da el panel del maestro (OmniCaster Cloud) al dar de alta un equipo de tipo «Receptor SRT». Con él, el receptor pregunta al maestro la dirección pública del estudio, el puerto, la latencia y la clave de su emisión SRT, y se conecta solo; si el estudio cambia de IP, lo sigue.",
   offer: "Las emisiones SRT en modo listener que el estudio publica en el maestro. Si hay varias (p. ej. una por emisor), elige la de este receptor: cada puerto atiende a un receptor a la vez.",
   out: "La tarjeta de sonido que va a la entrada de audio del emisor FM (o del codificador RDS). Mejor una tarjeta USB o profesional que la salida de auriculares de la placa.",
-  gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos del programa queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
-  backup: "Lo que suena si se corta la señal del estudio: un archivo o una carpeta de audios (se ponen en orden y dando la vuelta). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio.",
-  manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de la emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
+  gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
+  buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
+  backup: "Lo que suena si se corta la señal del estudio: un archivo o una carpeta de audios (en orden y dando la vuelta). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio.",
+  manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest(".ih");
   document.querySelectorAll(".tip").forEach((t) => t.remove());
   if (!b) return;
+  e.stopPropagation();
   const t = document.createElement("div");
   t.className = "tip"; t.textContent = HELP[b.dataset.h] || "";
   document.body.appendChild(t);
-  e.stopPropagation();
+  const r = b.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left - 12)) + "px";
+  t.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + "px";
 });
+
+// Ajustes
+const openS = (on) => { $("settings").classList.toggle("open", on); $("scrim").classList.toggle("open", on); $("openSettings").classList.toggle("on", on); };
+$("openSettings").onclick = () => openS(!$("settings").classList.contains("open"));
+$("closeSettings").onclick = () => openS(false);
+$("scrim").onclick = () => openS(false);
+addEventListener("keydown", (e) => { if (e.key === "Escape") openS(false); });
+
+// Escala del vúmetro (-60..0 dBFS)
+const pct = (db) => Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+$("scale").innerHTML = [-48, -36, -24, -18, -12, -6, 0].map((d) => `<span style="left:${pct(d)}%">${d}</span>`).join("");
+const hold = { l: -90, r: -90 }, peak = { l: { v: -90, t: 0 }, r: { v: -90, t: 0 } };
+function meter(k, db) {
+  hold[k] = Math.max(db, hold[k] - 2); // cae ~20 dB/s
+  const now = performance.now(), p = peak[k];
+  if (db >= p.v || now - p.t > 1500) { p.v = db; p.t = now; } // pico retenido 1,5 s
+  $("v" + k).style.width = 100 - pct(hold[k]) + "%";
+  $("h" + k).style.left = `calc(${pct(p.v)}% - 1px)`;
+  $("h" + k).style.display = p.v > -60 ? "" : "none";
+  $("d" + k).textContent = hold[k] <= -60 ? "-∞" : hold[k].toFixed(1);
+}
 
 const NAMES = { antena: "En antena", respaldo: "Respaldo", conectando: "Conectando", ffmpeg: "Preparando", error: "Error", sinconfig: "Sin configurar" };
 function ago(t) {
@@ -171,55 +295,59 @@ function ago(t) {
   const h = Math.floor(s / 3600);
   return h < 48 ? `desde hace ${h} h ${Math.floor((s % 3600) / 60)} min` : `desde hace ${Math.floor(h / 24)} días`;
 }
-const pct = (db) => Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
-// Caída lenta (como un PPM): sube al instante y baja ~20 dB/s.
-const hold = { l: -90, r: -90 };
-const fall = (k, db) => (hold[k] = Math.max(db, hold[k] - 2));
 let offersKey = "";
 async function tick() {
-  try {
-    const L = await invoke("live");
-    const st = L.status;
-    $("dot").className = "dot " + st.state;
-    $("state").textContent = NAMES[st.state] || st.state;
-    $("since").textContent = st.since ? ago(st.since) : "";
-    $("label").textContent = st.label || "";
-    $("detail").textContent = st.detail || "";
-    $("vl").style.width = 100 - pct(fall("l", L.l)) + "%";
-    $("vr").style.width = 100 - pct(fall("r", L.r)) + "%";
-    $("dev").textContent = st.device || "";
-    $("buf").textContent = st.state === "antena" || st.state === "respaldo" ? `colchón ${L.bufferMs} ms${L.underruns ? ` · ${L.underruns} cortes` : ""}` : "";
-    const key = JSON.stringify(st.offers || []);
-    if (key !== offersKey) {
-      offersKey = key;
-      const offers = st.offers || [];
-      $("offerRow").hidden = offers.length < 2;
-      $("offer").innerHTML = `<option value="">La primera activa</option>` +
-        offers.map((o) => `<option value="${o.id}">${(o.name || o.id).replace(/</g, "&lt;")}${o.enabled ? "" : " (apagada)"}</option>`).join("");
-      $("offer").value = S.offerId || "";
-    }
-  } catch (e) {}
+  let L;
+  try { L = await invoke("live"); } catch { return; }
+  const st = L.status;
+  $("lamp").className = "lamp " + st.state;
+  $("state").className = "state " + st.state;
+  $("state").textContent = NAMES[st.state] || st.state;
+  $("since").textContent = st.since ? ago(st.since) : "";
+  $("signal").textContent = st.label || (S.useManual ? "Conexión a mano" : S.station || "");
+  $("detail").textContent = st.detail || "";
+  $("dev").textContent = st.device || S.device || "Predeterminada de Windows";
+  const sounding = st.state === "antena" || st.state === "respaldo";
+  $("buf").textContent = sounding ? `${L.bufferMs} ms` : "—";
+  $("buf").classList.toggle("bad", sounding && L.bufferMs < 80);
+  $("fUnder").innerHTML = L.underruns ? `Cortes de audio: <b>${L.underruns}</b>` : "";
+  meter("l", L.l); meter("r", L.r);
+  $("sub").textContent = st.station ? `${st.station} · Receptor SRT` : "Receptor SRT";
+  const key = JSON.stringify(st.offers || []);
+  if (key !== offersKey) {
+    offersKey = key;
+    const offers = st.offers || [];
+    $("offerRow").hidden = offers.length < 2;
+    $("offer").innerHTML = `<option value="">La primera activa</option>` +
+      offers.map((o) => `<option value="${esc(o.id)}">${esc(o.name || o.id)}${o.enabled ? "" : " (apagada)"}</option>`).join("");
+    $("offer").value = S.offerId || "";
+  }
 }
 
 function render() {
-  $("ver").textContent = S.version ? "· " + S.version : "";
+  const g = Number(S.gainDb || 0);
+  const gtxt = (g > 0 ? "+" : "") + g.toFixed(1) + " dB";
+  $("gainv").textContent = gtxt; $("gainLabel").textContent = gtxt; $("gain").value = g;
   $("credInfo").innerHTML = S.hasCredential
-    ? `<div class="big" style="font-size:19px">${esc(S.receptorName || "Receptor")}</div><div class="sub">${esc(S.station)} · ${esc(S.master)}</div>`
-    : `<div class="sub">Sin credencial. Pide al administrador el archivo de alta del receptor (panel del maestro › Equipos › Receptor SRT).</div>`;
+    ? `<div class="name">${esc(S.receptorName || "Receptor")}</div>${esc(S.station)} · ${esc(S.master)}`
+    : "Sin credencial: pide el archivo de alta del receptor (panel del maestro › Equipos › Receptor SRT).";
   $("clearCred").hidden = !S.hasCredential;
+  $("fCred").textContent = S.useManual ? "conexión a mano" : S.hasCredential ? `${S.receptorName || "Receptor"} · ${S.station}` : "sin credencial";
   $("useManual").classList.toggle("on", !!S.useManual);
-  $("manualBox").style.opacity = S.useManual ? 1 : .5;
+  $("manualBox").style.opacity = S.useManual ? 1 : .55;
   $("mHost").value = S.manual.host; $("mPort").value = S.manual.port; $("mKey").value = S.manual.passphrase; $("mLat").value = S.manual.latencyMs;
-  $("gain").value = S.gainDb; $("gainv").textContent = (S.gainDb > 0 ? "+" : "") + Number(S.gainDb).toFixed(1) + " dB";
   $("backupPath").textContent = S.backup || "Sin respaldo: si se corta la señal, silencio.";
+  $("fBackup").textContent = S.backup ? S.backup.split(/[\\/]/).filter(Boolean).pop() : "ninguno (silencio)";
   $("autostart").classList.toggle("on", !!S.autostart);
+  $("ver").textContent = `OmniCaster Receptor ${S.version || ""}`;
   $("offer").value = S.offerId || "";
 }
-const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-async function save(patch) {
-  try { S = await invoke("save_settings", { patch }); render(); } catch (e) { $("credErr").textContent = String(e); }
+async function save(patch, errId = "credErr") {
+  $(errId).textContent = "";
+  try { S = await invoke("save_settings", { patch }); render(); } catch (e) { $(errId).textContent = String(e); }
 }
 async function loadDevices() {
+  if (document.activeElement === $("device")) return;
   const list = await invoke("devices");
   $("device").innerHTML = `<option value="">Predeterminada de Windows</option>` + list.map((d) => `<option>${esc(d)}</option>`).join("");
   $("device").value = S.device || "";
@@ -238,21 +366,23 @@ $("saveCred").onclick = async () => {
 $("clearCred").onclick = async () => { S = await invoke("clear_credential"); render(); };
 $("offer").onchange = () => save({ offerId: $("offer").value });
 $("device").onchange = () => save({ device: $("device").value });
-$("gain").oninput = () => { $("gainv").textContent = (+$("gain").value > 0 ? "+" : "") + Number($("gain").value).toFixed(1) + " dB"; };
+$("gain").oninput = () => { const g = Number($("gain").value); $("gainLabel").textContent = (g > 0 ? "+" : "") + g.toFixed(1) + " dB"; };
 $("gain").onchange = () => save({ gainDb: Number($("gain").value) });
 $("pickFolder").onclick = async () => { const p = await invoke("pick_backup", { folder: true }); if (p) save({ backup: p }); };
 $("pickFile").onclick = async () => { const p = await invoke("pick_backup", { folder: false }); if (p) save({ backup: p }); };
 $("clearBackup").onclick = () => save({ backup: "" });
-$("useManual").onclick = () => save({ useManual: !S.useManual });
+$("useManual").onclick = () => save({ useManual: !S.useManual }, "manualErr");
 $("autostart").onclick = () => save({ autostart: !S.autostart });
 $("saveManual").onclick = () => save({ manual: {
   host: $("mHost").value.trim(), port: Number($("mPort").value) || 9000,
-  passphrase: $("mKey").value, latencyMs: Number($("mLat").value) || 500 } });
+  passphrase: $("mKey").value, latencyMs: Number($("mLat").value) || 500 } }, "manualErr");
 
 (async () => {
   S = await invoke("get_settings");
   render();
   await loadDevices();
+  // Sin configurar: se abren los ajustes directamente.
+  if (!S.hasCredential && !S.useManual) openS(true);
   tick();
   setInterval(tick, 100);
   setInterval(loadDevices, 15000);

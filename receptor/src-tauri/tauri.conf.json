@@ -12,11 +12,14 @@
       {
         "label": "main",
         "title": "OmniCaster Receptor",
-        "width": 440,
-        "height": 700,
-        "minWidth": 380,
-        "minHeight": 560,
-        "resizable": true
+        "width": 800,
+        "height": 460,
+        "minWidth": 700,
+        "minHeight": 440,
+        "resizable": true,
+        "decorations": false,
+        "shadow": true,
+        "center": true
       }
     ],
     "security": {
