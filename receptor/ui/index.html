@@ -279,6 +279,7 @@ const appWin = window.__TAURI__.window.getCurrentWindow();
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 let S = {};
+let M = {};
 
 $("wMin").onclick = () => appWin.minimize();
 $("wMax").onclick = () => appWin.toggleMaximize();
@@ -290,7 +291,7 @@ const HELP = {
   out: "La tarjeta de sonido que va a la entrada de audio del emisor FM (o del codificador RDS). Mejor una tarjeta USB o profesional que la salida de auriculares de la placa.",
   gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
-  backup: "Lo que suena si se corta la señal del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
+  backup: "Lo que suena si se corta la señal del estudio. Si el estudio ha puesto un respaldo para los receptores (en su Ajustes › Maestro), llega solo con la credencial; aquí puedes poner otro propio, que manda sobre el del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
   manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
   np: "Lo que está sonando en el estudio, según el maestro: carátula, título, artista y lo siguiente. Va aparte del audio (puede adelantarse o retrasarse unos segundos respecto a lo que sale por la tarjeta). Solo con credencial del maestro.",
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
@@ -381,9 +382,7 @@ function render() {
   $("useManual").classList.toggle("on", !!S.useManual);
   $("manualBox").style.opacity = S.useManual ? 1 : .55;
   $("mHost").value = S.manual.host; $("mPort").value = S.manual.port; $("mKey").value = S.manual.passphrase; $("mLat").value = S.manual.latencyMs;
-  $("backupPath").textContent = S.backup || "Sin respaldo: si se corta la señal, silencio.";
-  const isUrl = /^https?:\/\//i.test(S.backup || "");
-  $("fBackup").textContent = !S.backup ? "ninguno (silencio)" : isUrl ? S.backup.replace(/^https?:\/\//i, "") : S.backup.split(/[\\/]/).filter(Boolean).pop();
+  backupText();
   $("autostart").classList.toggle("on", !!S.autostart);
   $("ver").textContent = `Versión ${S.version || ""}`;
   $("offer").value = S.offerId || "";
@@ -431,9 +430,19 @@ $("saveManual").onclick = () => save({ manual: {
   host: $("mHost").value.trim(), port: Number($("mPort").value) || 9710,
   passphrase: $("mKey").value, latencyMs: Number($("mLat").value) || 500 } }, "manualErr");
 
+// Respaldo: el propio; si no hay, el que manda el estudio por el maestro
+function backupText() {
+  const own = S.backup || "";
+  const fromStudio = !own && !S.useManual && M.masterBackup ? M.masterBackup : "";
+  const src = own || fromStudio;
+  const short = (x) => /^https?:\/\//i.test(x) ? x.replace(/^https?:\/\//i, "") : x.split(/[\\/]/).filter(Boolean).pop();
+  $("backupPath").textContent = own ? own : fromStudio ? `Del estudio (maestro): ${fromStudio}` : "Sin respaldo: si se corta la señal, silencio.";
+  $("fBackup").textContent = src ? short(src) + (fromStudio ? " (del estudio)" : "") : "ninguno (silencio)";
+}
+
 // Logo y «ahora suena» (del maestro)
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-let M = {}, coverShown = "";
+let coverShown = "";
 async function metaTick() {
   try { M = await invoke("meta"); } catch { return; }
   $("logo").src = M.logo || "logo.png";
@@ -450,6 +459,7 @@ async function metaTick() {
     $("cover").firstElementChild.style.display = M.cover ? "none" : "";
   }
   $("npNext").innerHTML = M.next && M.next.title ? `Después<b>${esc(M.next.title)}</b>${esc(M.next.artist)}` : "";
+  backupText();
   progress();
 }
 function progress() {

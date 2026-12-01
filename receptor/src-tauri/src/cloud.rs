@@ -2,7 +2,7 @@
 //!
 //! Contrato:
 //!   GET  {api}/v1/station/srt
-//!        -> {station:{id,name}, host, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}], updatedAt}
+//!        -> {station:{id,name,slogan,logoUrl}, host, backupUrl, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}], updatedAt}
 //!   POST {api}/v1/station/srt/status
 //!        <- {state, detail, offerId, version}
 //!   GET  {api}/v1/station/srt/live
@@ -66,6 +66,8 @@ pub struct Live {
 pub struct OfferSet {
     pub station: Station,
     pub host: String,
+    /// Respaldo que manda el estudio para todos los receptores (URL de un stream)
+    pub backup_url: String,
     pub offers: Vec<Offer>,
     pub updated_at: u64,
 }

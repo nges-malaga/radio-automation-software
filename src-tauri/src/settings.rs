@@ -948,6 +948,8 @@ pub struct IcecastStream {
     /// SRT listener: dirección pública (dominio o IP) que se da a los
     /// receptores a través del maestro. Vacía: la IP pública que vea el maestro.
     pub srt_public_host: String,
+    /// SRT listener: respaldo que se manda a los receptores (URL de un stream)
+    pub srt_backup_url: String,
     pub name: String,
     pub enabled: bool,
     pub host: String,
@@ -983,6 +985,7 @@ impl Default for IcecastStream {
             srt_passphrase: String::new(),
             srt_stream_id: String::new(),
             srt_public_host: String::new(),
+            srt_backup_url: String::new(),
             name: String::new(),
             enabled: true,
             host: "localhost".to_string(),

@@ -69,6 +69,8 @@ pub struct Meta {
     pub next: Option<cloud::Song>,
     /// Carátula de la canción como data URL
     pub cover: String,
+    /// Respaldo que manda el estudio (URL), para enseñarlo en Ajustes
+    pub master_backup: String,
 }
 
 fn data_url(bytes: &[u8], ct: &str) -> String {
@@ -79,6 +81,8 @@ fn data_url(bytes: &[u8], ct: &str) -> String {
 pub struct Receiver {
     pub dir: PathBuf,
     meta: Mutex<Meta>,
+    /// Respaldo que manda el estudio a través del maestro (si el receptor no tiene uno propio)
+    master_backup: Arc<Mutex<String>>,
     status: Mutex<Status>,
     /// Cambia cada vez que se tocan los ajustes: la sesión se rehace.
     version: AtomicU64,
@@ -93,6 +97,7 @@ impl Receiver {
             version: AtomicU64::new(0),
             meters: Mutex::new(None),
             meta: Mutex::new(Meta::default()),
+            master_backup: Arc::new(Mutex::new(String::new())),
         })
     }
 
@@ -195,6 +200,7 @@ impl Receiver {
         };
         match cloud::fetch(join) {
             Ok(set) => {
+                *self.master_backup.lock().unwrap_or_else(|e| e.into_inner()) = set.backup_url.trim().to_string();
                 self.edit(|s| {
                     s.station = if set.station.name.is_empty() { join.station.name.clone() } else { set.station.name.clone() };
                     s.offers = set.offers.iter().map(|o| OfferView { id: o.id.clone(), name: o.name.clone(), enabled: o.enabled }).collect();
@@ -214,10 +220,16 @@ impl Receiver {
         // Respaldo: suena mientras no haya señal (a los 3 s de perderla).
         let backup = {
             let (live, stop, feed, rate) = (live.clone(), stop.clone(), player.feed.clone(), player.rate);
-            let (src, ffmpeg) = (cfg.backup.trim().to_string(), ffmpeg.to_path_buf());
+            let own = cfg.backup.trim().to_string();
+            // El propio del receptor manda; si no tiene, el que dice el estudio (por el maestro).
+            let master = if cfg.use_manual { Arc::new(Mutex::new(String::new())) } else { self.master_backup.clone() };
+            let ffmpeg = ffmpeg.to_path_buf();
             let playing = Arc::new(AtomicBool::new(false));
             let flag = playing.clone();
-            let h = std::thread::spawn(move || backup_loop(&ffmpeg, &src, rate, &feed, &live, &stop, &flag));
+            let h = std::thread::spawn(move || {
+                let src = move || if own.is_empty() { master.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { own.clone() };
+                backup_loop(&ffmpeg, src, rate, &feed, &live, &stop, &flag)
+            });
             (h, playing)
         };
         let mut last: Option<Target> = None;
@@ -388,6 +400,9 @@ impl Receiver {
                     if brand_at.elapsed() >= Duration::from_secs(60) {
                         brand_at = Instant::now();
                         if let Ok(set) = cloud::fetch(join) {
+                            let mb = set.backup_url.trim().to_string();
+                            *self.master_backup.lock().unwrap_or_else(|e| e.into_inner()) = mb.clone();
+                            self.meta.lock().unwrap_or_else(|e| e.into_inner()).master_backup = mb;
                             let name = if set.station.name.is_empty() { join.station.name.clone() } else { set.station.name.clone() };
                             {
                                 let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
@@ -523,7 +538,7 @@ fn backup_files(src: &str) -> Vec<PathBuf> {
     v
 }
 
-fn backup_loop(ffmpeg: &Path, src: &str, rate: u32, feed: &Feed, live: &AtomicBool, stop: &AtomicBool, playing: &AtomicBool) {
+fn backup_loop(ffmpeg: &Path, src: impl Fn() -> String, rate: u32, feed: &Feed, live: &AtomicBool, stop: &AtomicBool, playing: &AtomicBool) {
     let mut lost_at: Option<Instant> = Some(Instant::now());
     let mut turn = 0usize;
     while !stop.load(Ordering::SeqCst) {
@@ -533,6 +548,8 @@ fn backup_loop(ffmpeg: &Path, src: &str, rate: u32, feed: &Feed, live: &AtomicBo
             continue;
         }
         let since = *lost_at.get_or_insert_with(Instant::now);
+        let src = src();
+        let src = src.trim();
         let url = is_url(src);
         let files = if src.is_empty() || url { Vec::new() } else { backup_files(src) };
         if (!url && files.is_empty()) || since.elapsed() < Duration::from_secs(3) {
@@ -657,7 +674,7 @@ mod tests {
         let (live, stop, playing) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let h = {
             let (ff, feed, live, stop, playing) = (ff.clone(), feed.clone(), live.clone(), stop.clone(), playing.clone());
-            std::thread::spawn(move || backup_loop(&ff, "http://127.0.0.1:8791/respaldo", 48_000, &feed, &live, &stop, &playing))
+            std::thread::spawn(move || backup_loop(&ff, || "http://127.0.0.1:8791/respaldo".to_string(), 48_000, &feed, &live, &stop, &playing))
         };
         std::thread::sleep(Duration::from_millis(5000));
         assert!(playing.load(Ordering::SeqCst), "no entró el respaldo por URL");
@@ -687,7 +704,7 @@ mod tests {
         let playing = Arc::new(AtomicBool::new(false));
         let h = {
             let (ff, src, feed, live, stop, playing) = (ff.clone(), dir.to_string_lossy().into_owned(), feed.clone(), live.clone(), stop.clone(), playing.clone());
-            std::thread::spawn(move || backup_loop(&ff, &src, 48_000, &feed, &live, &stop, &playing))
+            std::thread::spawn(move || backup_loop(&ff, move || src.clone(), 48_000, &feed, &live, &stop, &playing))
         };
         std::thread::sleep(Duration::from_millis(2000));
         assert!(!playing.load(Ordering::SeqCst), "entró antes de 3 s");

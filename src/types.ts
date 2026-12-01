@@ -774,6 +774,8 @@ export interface IcecastStream {
   srtStreamId?: string;
   /** SRT listener: dirección pública para los receptores del maestro (vacía = la IP que vea el maestro) */
   srtPublicHost?: string;
+  /** SRT listener: respaldo que el maestro pasa a los receptores (URL de un stream) */
+  srtBackupUrl?: string;
   name: string;
   enabled: boolean;
   host: string;

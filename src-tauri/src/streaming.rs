@@ -2885,6 +2885,7 @@ mod tests {
             srt_passphrase: String::new(),
             srt_stream_id: String::new(),
             srt_public_host: String::new(),
+            srt_backup_url: String::new(),
             name: "Prueba".to_string(),
             enabled: true,
             host: "https://icecast.example.com/".to_string(),

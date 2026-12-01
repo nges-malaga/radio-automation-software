@@ -8,7 +8,7 @@
 //! llega esta publicación) salvo que se indique una en el ajuste de la emisión.
 //!
 //! Contrato con el maestro:
-//!   PUT {api}/v1/station/srt       {host, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}], brand:{name,slogan}}
+//!   PUT {api}/v1/station/srt       {host, offers:[{id,name,port,latencyMs,passphrase,codec,enabled}], brand:{name,slogan}, backupUrl}
 //!   PUT {api}/v1/station/srt/logo  (el logo de la emisora, PNG/JPEG/WebP/SVG en bruto, con su Content-Type;
 //!                                   solo cuando cambia)
 //! (con el token del nodo). La oferta se repite cada 10 minutos para seguir la IP.
@@ -47,6 +47,8 @@ pub struct OfferSet {
     pub host: String,
     pub offers: Vec<Offer>,
     pub brand: Brand,
+    /// Respaldo para los receptores: URL de un stream (vacía: ninguno)
+    pub backup_url: String,
 }
 
 /// Emisiones SRT en listener de los ajustes.
@@ -56,8 +58,15 @@ pub fn offers_of(streams: &[IcecastStream]) -> OfferSet {
         .filter(|s| s.protocol.trim().eq_ignore_ascii_case("srt") && s.srt_mode.trim().eq_ignore_ascii_case("listener"))
         .collect();
     let host = srt.iter().map(|s| s.srt_public_host.trim()).find(|h| !h.is_empty()).unwrap_or("").to_string();
+    let backup_url = srt
+        .iter()
+        .map(|s| s.srt_backup_url.trim())
+        .find(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or("")
+        .to_string();
     OfferSet {
         host,
+        backup_url,
         brand: Brand::default(),
         offers: srt
             .iter()
@@ -210,13 +219,15 @@ mod tests {
     fn only_srt_listeners_are_offered() {
         let mut a = s("a", "srt", "listener");
         a.srt_public_host = "estudio.ngradio.es".into();
+        a.srt_backup_url = " https://stream.ngradio.es/respaldo ".into();
         let set = offers_of(&[a, s("b", "srt", "caller"), s("c", "icecast", "listener")]);
         assert_eq!(set.host, "estudio.ngradio.es");
+        assert_eq!(set.backup_url, "https://stream.ngradio.es/respaldo");
         assert_eq!(set.offers.len(), 1);
         assert_eq!(set.offers[0].id, "a");
         assert_eq!(set.offers[0].passphrase, "clave secreta 1");
         assert_eq!(set.offers[0].codec, "aac");
         let json = serde_json::to_string(&set).unwrap();
-        assert!(json.contains("\"latencyMs\":500"), "{json}");
+        assert!(json.contains("\"latencyMs\":500") && json.contains("\"backupUrl\""), "{json}");
     }
 }

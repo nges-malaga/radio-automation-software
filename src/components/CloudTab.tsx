@@ -385,6 +385,7 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
       srtPassphrase: newSrtKey(),
       srtStreamId: "",
       srtPublicHost: "",
+      srtBackupUrl: "",
       enabled: false,
       host: "",
       port: 9710,
@@ -490,6 +491,24 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
             </select>
           </label>
         </div>
+      )}
+      {cur && (
+          <label className="field" style={{ marginTop: 10, opacity: on ? 1 : 0.6, flexDirection: "column", alignItems: "stretch", gap: 4 }}>
+            <span className="field-label">
+              Respaldo de los receptores
+              <Help>
+                URL de un stream (Icecast, Shoutcast o HLS) que los receptores ponen si se corta
+                la señal SRT; el maestro se la pasa a todos, sin tocar cada receptor. Mejor uno
+                que no salga de este estudio (si cae la conexión del estudio, caerían los dos).
+                Un receptor con su propio respaldo puesto a mano usa el suyo.
+              </Help>
+            </span>
+            <input
+              value={cur.srtBackupUrl ?? ""}
+              placeholder="http://servidor:8000/montaje (vacío: silencio)"
+              onChange={(e) => save({ srtBackupUrl: e.target.value.trim() })}
+            />
+          </label>
       )}
       {on && (
         <p className="hint">
