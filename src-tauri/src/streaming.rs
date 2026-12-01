@@ -150,6 +150,9 @@ struct StreamProcess {
     warned_full: bool,
     /// Audio descartado porque el encoder no daba abasto (bytes PCM 48 kHz estéreo)
     lost_bytes: u64,
+    /// SRT en modo listener: puede pasar horas esperando a que llame un
+    /// receptor sin avanzar, y eso no es estar colgado.
+    waits_for_caller: bool,
 }
 
 impl StreamProcess {
@@ -1227,6 +1230,7 @@ fn spawn_process_ex(
         Some(o) => Some(Arc::new(crate::ndi::Sender::new(&o.name).map_err(|e| format!("{name}: {e}"))?)),
         None => None,
     };
+    let listener_flag = srt_listener_args(&args);
     let mut command = Command::new(ffmpeg);
     command
         // Avance por stderr: el supervisor ve si FFmpeg se queda colgado.
@@ -1384,6 +1388,7 @@ fn spawn_process_ex(
     let supervise_new = restart.is_some() && cancel.is_none();
     let cancel = cancel.unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
     let watch_id = id.clone();
+    let waits_for_caller = listener_flag;
     inner.processes.push(StreamProcess {
         id,
         name,
@@ -1401,6 +1406,7 @@ fn spawn_process_ex(
         started: Instant::now(),
         warned_full: false,
         lost_bytes: 0,
+        waits_for_caller,
     });
     if supervise_new {
         let shared = shared.clone();
@@ -1436,7 +1442,8 @@ fn supervise(shared: Arc<Mutex<EngineInner>>, id: String, cancel: Arc<AtomicBool
                     if pr.seen {
                         pr.at.elapsed() > Duration::from_secs(STALL_SECS)
                     } else {
-                        p.started.elapsed() > Duration::from_secs(STALL_START_SECS)
+                        // Un SRT listener sin receptor aún no ha empezado: se espera.
+                        !p.waits_for_caller && p.started.elapsed() > Duration::from_secs(STALL_START_SECS)
                     }
                 })
                 .unwrap_or(false);
@@ -1875,6 +1882,11 @@ fn parse_ndi_sources(output: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// ¿Son los argumentos de un SRT en modo listener (espera a que llamen)?
+fn srt_listener_args(args: &[String]) -> bool {
+    args.iter().any(|a| a.starts_with("srt://") && a.contains("mode=listener"))
 }
 
 fn is_srt(stream: &IcecastStream) -> bool {
@@ -2942,6 +2954,20 @@ mod tests {
         s.srt_mode = "listener".to_string();
         let args = audio_stream_args(&s).expect("argumentos");
         assert!(!args.iter().any(|a| a == "-streamid"));
+    }
+
+    #[test]
+    fn srt_listener_is_detected() {
+        let mut s = stream();
+        s.protocol = "srt".into();
+        s.codec = "aac".into();
+        s.srt_mode = "listener".into();
+        assert!(srt_listener_args(&audio_stream_args(&s).unwrap()));
+        s.srt_mode = "caller".into();
+        s.host = "x.example".into();
+        assert!(!srt_listener_args(&audio_stream_args(&s).unwrap()));
+        s.protocol = "icecast".into();
+        assert!(!srt_listener_args(&audio_stream_args(&s).unwrap()));
     }
 
     #[test]

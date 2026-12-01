@@ -193,7 +193,21 @@ impl Receiver {
     /// Adónde llamar: a mano o lo que diga el maestro.
     fn target(&self, cfg: &Config, last: &mut Option<Target>) -> Result<Target, String> {
         if cfg.use_manual {
-            return cloud::manual_target(&cfg.manual).ok_or_else(|| "Falta la dirección o el puerto de la conexión a mano".to_string());
+            let mut t = cloud::manual_target(&cfg.manual).ok_or_else(|| "Falta la dirección o el puerto de la conexión a mano".to_string())?;
+            // Sin clave puesta a mano y con credencial: la del estudio (por el maestro),
+            // la de la emisión con ese puerto o, si no, la elegida. Así una dirección
+            // a mano (VPN, red local) no obliga a copiar la clave automática.
+            if t.passphrase.is_empty() {
+                if let Some(join) = cfg.join.as_ref() {
+                    if let Ok(set) = cloud::fetch(join) {
+                        let o = set.offers.iter().find(|o| o.port == t.port).or_else(|| cloud::choose(&set, &cfg.offer_id).and_then(|c| set.offers.iter().find(|o| o.id == c.offer_id)));
+                        if let Some(o) = o {
+                            t.passphrase = o.passphrase.clone();
+                        }
+                    }
+                }
+            }
+            return Ok(t);
         }
         let Some(join) = cfg.join.as_ref() else {
             return Err("Sin credencial: carga el archivo de alta del receptor que da el panel del maestro".into());
@@ -476,8 +490,8 @@ fn explain(text: &str) -> String {
         "el estudio rechazó la llamada (¿ya hay otro receptor conectado a ese puerto?)".into()
     } else if l.contains("name or service not known") || l.contains("no such host") || l.contains("cannot resolve") || l.contains("failed to resolve") {
         "no se encuentra esa dirección".into()
-    } else if l.contains("timed out") || l.contains("connection setup failure") || l.contains("input/output error") {
-        "no contesta (¿emisión SRT encendida en el estudio y puerto UDP abierto en su router?)".into()
+    } else if l.contains("timed out") || l.contains("connection setup failure") || l.contains("input/output error") || l.contains("i/o error") {
+        "no contesta o rechaza la llamada: mira que la emisión SRT esté en marcha en el estudio, que el puerto UDP llegue a ese equipo (router y cortafuegos de Windows) y que la clave sea la misma".into()
     } else {
         text.lines().last().unwrap_or("").chars().take(160).collect()
     }
@@ -724,6 +738,7 @@ mod tests {
     #[test]
     fn explains_common_errors() {
         assert!(explain("Connection setup failure: connection timed out").contains("puerto UDP"));
+        assert!(explain("Error opening input files: I/O error").contains("clave"));
         assert!(explain("x: REJECT reported from HS processing: Incorrect passphrase\nError opening input: Input/output error").contains("clave"));
         assert!(explain("").is_empty());
     }

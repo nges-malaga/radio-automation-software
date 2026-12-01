@@ -264,7 +264,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
       <div class="fields" id="manualBox">
         <label class="f-host">Dirección del estudio<input type="text" id="mHost" placeholder="IP o dominio"></label>
         <label class="f-port">Puerto UDP<input type="number" id="mPort" min="1" max="65535"></label>
-        <label class="f-key">Clave de cifrado<input type="password" id="mKey" placeholder="Sin cifrar"></label>
+        <label class="f-key">Clave de cifrado<input type="password" id="mKey" placeholder="Vacía: la del maestro"></label>
         <label class="f-lat">Latencia (ms)<input type="number" id="mLat" min="20" max="8000" step="10"></label>
         <button class="btn primary f-save" id="saveManual">Guardar</button>
       </div>
@@ -292,7 +292,7 @@ const HELP = {
   gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
   backup: "Lo que suena si se corta la señal del estudio. Si el estudio ha puesto un respaldo para los receptores (en su Ajustes › Maestro), llega solo con la credencial; aquí puedes poner otro propio, que manda sobre el del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
-  manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
+  manual: "Para llamar a otra dirección (una VPN, la red local) o si no hay maestro: la dirección del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping). Con credencial del maestro, deja la clave vacía: se usa la automática del estudio.",
   np: "Lo que está sonando en el estudio, según el maestro: carátula, título, artista y lo siguiente. Va aparte del audio (puede adelantarse o retrasarse unos segundos respecto a lo que sale por la tarjeta). Solo con credencial del maestro.",
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
