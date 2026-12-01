@@ -258,6 +258,11 @@ h3 { margin: 22px 16px 7px; }
 .sw.on { background: var(--ok); }
 .sw.on::after { left: 2px; transform: translateX(20px); }
 .ch input[type=range], .mstrip input[type=range] { accent-color: var(--accent); }
+/* Separación entre grupos de botones (sin bordes, sin ella se pegaban) */
+.grid2 { margin-bottom: 10px; }
+.grid2 + div[style="height:10px"] { display: none; }
+.lchips { margin: 4px 0 12px; }
+.adj { margin-bottom: 14px; }
 /* Respuesta al pulsar: al tocar, no al soltar */
 .btn, .round, .item, .seg button, .days button, nav button, .small, .addt button, .lchip, .audchip, .ch .mute, .more, .chip button {
   transition: transform .1s ease-out, opacity .1s ease-out, background .2s; touch-action: manipulation; }
