@@ -30,7 +30,7 @@ function uid(): string {
 }
 
 /** Clave SRT aleatoria (32 caracteres, sin símbolos que confundan). */
-function newSrtKey(): string {
+export function newSrtKey(): string {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   const r = new Uint32Array(32);
   crypto.getRandomValues(r);

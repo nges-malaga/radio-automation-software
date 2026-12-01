@@ -4,6 +4,8 @@ import { pickFolder } from "../api";
 import { formatBytes } from "./cloudFmt";
 import { cloudGet, cloudJoinPick, cloudLeave, cloudMediaSet, cloudMediaStatus, cloudNode, cloudSyncSet, cloudSyncStatus, cloudLocalUsage, cloudFreeSpace, cloudSetMediaDir, cloudMediaDir, type CloudStatus, type MediaStatus, type SyncStatus } from "../cloud";
 import { Help } from "./Help";
+import { newSrtKey } from "./StreamingTab";
+import type { IcecastStream } from "../types";
 
 const ROLE: Record<string, string> = {
   main: "Principal (emite)",
@@ -105,6 +107,7 @@ export function CloudTab({
           </>
         )}
         <StationMode settings={settings} onChange={onChange} />
+        {j && j.node.role !== "receptor" && j.node.role !== "studio" && <SrtReceivers settings={settings} onChange={onChange} />}
         {j && <DataSync role={j.node.role} showToast={showToast} />}
         {j && <LocalMusic settings={settings} onChange={onChange} showToast={showToast} />}
         {j && j.node.role !== "backup" && <MediaUpload showToast={showToast} />}
@@ -356,6 +359,147 @@ function LocalMusic({
           Liberar espacio
         </button>
       </div>
+    </fieldset>
+  );
+}
+
+/** Emisión SRT que gestiona este apartado (una por equipo). */
+const SRT_ID = "receptores-srt";
+
+/**
+ * Señal para los Receptores SRT del maestro: un interruptor y listo. Crea (o
+ * enciende) una emisión SRT en modo listener con clave automática; el maestro
+ * se la pasa a los receptores dados de alta con su credencial.
+ */
+function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const streams = settings.streaming?.icecast ?? [];
+  const cur = streams.find((x) => x.id === SRT_ID);
+  const on = !!cur?.enabled;
+  const save = (patch: Partial<IcecastStream>) => {
+    const base: IcecastStream = cur ?? {
+      id: SRT_ID,
+      name: "Receptores SRT",
+      protocol: "srt",
+      srtMode: "listener",
+      srtLatencyMs: 500,
+      srtPassphrase: newSrtKey(),
+      srtStreamId: "",
+      srtPublicHost: "",
+      enabled: false,
+      host: "",
+      port: 9710,
+      mount: "",
+      username: "",
+      password: "",
+      tls: false,
+      codec: "aac",
+      bitrateKbps: 192,
+      sampleRate: 48000,
+      channels: 2,
+      stationName: settings.radioName || "",
+      description: "",
+      genre: "",
+      public: false,
+    };
+    const next = { ...base, ...patch };
+    if (next.protocol !== "srt" || next.srtMode !== "listener") Object.assign(next, { protocol: "srt", srtMode: "listener" });
+    if (!(next.srtPassphrase ?? "").trim()) next.srtPassphrase = newSrtKey();
+    const list = cur ? streams.map((x) => (x.id === SRT_ID ? next : x)) : [...streams, next];
+    onChange({ ...settings, streaming: { ...settings.streaming, icecast: list } });
+  };
+  const quality = cur ? `${cur.codec}:${cur.bitrateKbps}` : "aac:192";
+  const auto = !!settings.streaming?.autoStart;
+  return (
+    <fieldset className="fieldset" style={{ marginTop: 12 }}>
+      <legend>Señal para los Receptores SRT</legend>
+      <Help>
+        Envía el programa por SRT a los equipos de tipo «Receptor SRT» del maestro (p. ej. el
+        PC del centro emisor con OmniCaster Receptor). Al encenderlo se crea una emisión SRT en
+        modo listener con clave de cifrado automática; el maestro les pasa la dirección, el
+        puerto, la latencia y la clave, así que en el receptor solo hay que cargar su
+        credencial (panel del maestro › Registrar un nodo › Papel «Receptor SRT»). Hay que abrir
+        el puerto UDP en el router del estudio hacia este equipo. Sale con el resto de la
+        emisión de audio («Emitir audio» o «Emitir al iniciar»). Un puerto atiende a un
+        receptor: para varios, añade más emisiones SRT en Ajustes › Streaming.
+      </Help>
+      <label className="check-line" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" checked={on} onChange={(e) => save({ enabled: e.target.checked })} />
+        Enviar la señal a los receptores
+      </label>
+      {cur && (
+        <div className="field-row" style={{ opacity: on ? 1 : 0.6 }}>
+          <label className="field">
+            <span className="field-label">Puerto UDP</span>
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={cur.port}
+              onChange={(e) => save({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 9710)) })}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Dirección pública
+              <Help>
+                Tu dominio DDNS o IP fija (sin http:// ni puerto). Vacía: el maestro usa la IP
+                pública desde la que le llega este equipo.
+              </Help>
+            </span>
+            <input
+              value={cur.srtPublicHost ?? ""}
+              placeholder="La que vea el maestro"
+              onChange={(e) => save({ srtPublicHost: e.target.value.trim() })}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Calidad
+              <Help>
+                AAC 192 kbps suena casi igual que el original y va bien por cualquier conexión.
+                MP2 256 kbps es el formato clásico de los enlaces a emisores. Cuanto más bitrate,
+                más subida necesita el estudio.
+              </Help>
+            </span>
+            <select
+              value={quality}
+              onChange={(e) => {
+                const [codec, br] = e.target.value.split(":");
+                save({ codec: codec as IcecastStream["codec"], bitrateKbps: Number(br) });
+              }}
+            >
+              <option value="aac:128">AAC 128 kbps</option>
+              <option value="aac:192">AAC 192 kbps</option>
+              <option value="aac:256">AAC 256 kbps</option>
+              <option value="mp2:256">MP2 256 kbps</option>
+              <option value="mp2:384">MP2 384 kbps</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Latencia
+              <Help>
+                Margen para recuperar paquetes perdidos por internet. 500 ms va bien casi
+                siempre; súbela (1000–2000 ms) si el receptor tiene cortes.
+              </Help>
+            </span>
+            <select value={cur.srtLatencyMs ?? 500} onChange={(e) => save({ srtLatencyMs: Number(e.target.value) })}>
+              {[300, 500, 800, 1000, 1500, 2000].map((v) => (
+                <option key={v} value={v}>{v} ms</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      {on && (
+        <p className="hint">
+          Clave de cifrado automática (la reciben los receptores a través del maestro).{" "}
+          {auto
+            ? "Sale al arrancar OmniCaster, con «Emitir al iniciar»."
+            : "Sale cuando pulses «Emitir audio»; para que salga siempre al arrancar, activa «Emitir al iniciar» en Ajustes › Streaming."}{" "}
+          Si la emisión de audio ya estaba en marcha, reiníciala para incluirla.
+        </p>
+      )}
     </fieldset>
   );
 }
