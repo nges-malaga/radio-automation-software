@@ -342,10 +342,54 @@ where
         .map_err(|e| format!("No se pudo abrir la tarjeta: {e}"))
 }
 
-#[inline]
-fn open_input<F>(device: &cpal::Device, first: usize, mono: bool, push: F, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String>
+/// Un canal (o par) que se saca de una conexión de entrada compartida.
+struct InputTap {
+    first: usize,
+    mono: bool,
+    prod: Producer<f32>,
+}
+
+/// Abre la tarjeta una vez y reparte cada bloque a todos sus canales: todos
+/// reciben las mismas muestras en el mismo instante (mismo retardo).
+fn open_input_taps(device: &cpal::Device, taps: Vec<InputTap>, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
+    let mut taps = taps;
+    let mut scratch: Vec<f32> = Vec::with_capacity(16384);
+    let firsts: Vec<(usize, bool)> = taps.iter().map(|t| (t.first, t.mono)).collect();
+    // Un solo callback: extrae cada canal con la misma rutina que build_input.
+    let push = move |frames: &[f32], channels: usize| {
+        for (i, &(first, mono)) in firsts.iter().enumerate() {
+            scratch.clear();
+            split_frames(frames, channels, first, mono, &mut scratch);
+            let prod = &mut taps[i].prod;
+            for &v in scratch.iter() {
+                let _ = prod.push(v);
+            }
+        }
+    };
+    open_input_raw(device, push, failed)
+}
+
+/// Saca de un bloque intercalado el par de canales desde `first` (o el canal
+/// `first` solo, duplicado en L y R, si `mono`). Si la tarjeta tiene menos
+/// canales, se usa el último. Par 1 (`first` 0), par 2 (2)...; mono K: K-1.
+fn split_frames(data: &[f32], channels: usize, first: usize, mono: bool, out: &mut Vec<f32>) {
+    let a = first.min(channels - 1);
+    for f in data.chunks_exact(channels) {
+        let l = f[a];
+        if !mono && a + 1 < channels {
+            out.push(l);
+            out.push(f[a + 1]);
+        } else {
+            out.push(l);
+            out.push(l);
+        }
+    }
+}
+
+/// Entrada en bruto: entrega cada bloque intercalado en f32 con su número de canales.
+fn open_input_raw<P>(device: &cpal::Device, push: P, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String>
 where
-    F: FnMut(&[f32]) + Send + 'static,
+    P: FnMut(&[f32], usize) + Send + 'static,
 {
     let supported = device
         .default_input_config()
@@ -354,47 +398,33 @@ where
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
     let stream = match format {
-        SampleFormat::F32 => build_input::<f32, F>(device, &config, first, mono, push, failed),
-        SampleFormat::I16 => build_input::<i16, F>(device, &config, first, mono, push, failed),
-        SampleFormat::I32 => build_input::<i32, F>(device, &config, first, mono, push, failed),
-        SampleFormat::U16 => build_input::<u16, F>(device, &config, first, mono, push, failed),
-        SampleFormat::I24 => build_input::<cpal::I24, F>(device, &config, first, mono, push, failed),
-        SampleFormat::F64 => build_input::<f64, F>(device, &config, first, mono, push, failed),
+        SampleFormat::F32 => build_input_raw::<f32, P>(device, &config, push, failed),
+        SampleFormat::I16 => build_input_raw::<i16, P>(device, &config, push, failed),
+        SampleFormat::I32 => build_input_raw::<i32, P>(device, &config, push, failed),
+        SampleFormat::U16 => build_input_raw::<u16, P>(device, &config, push, failed),
+        SampleFormat::I24 => build_input_raw::<cpal::I24, P>(device, &config, push, failed),
+        SampleFormat::F64 => build_input_raw::<f64, P>(device, &config, push, failed),
         other => return Err(format!("Formato de entrada no soportado: {other}")),
     }?;
     stream.play().map_err(|e| format!("No se pudo arrancar la entrada: {e}"))?;
     Ok((stream, rate))
 }
 
-fn build_input<T, F>(device: &cpal::Device, config: &cpal::StreamConfig, first: usize, mono: bool, mut push: F, failed: Arc<AtomicBool>) -> Result<cpal::Stream, String>
+fn build_input_raw<T, P>(device: &cpal::Device, config: &cpal::StreamConfig, mut push: P, failed: Arc<AtomicBool>) -> Result<cpal::Stream, String>
 where
     T: SizedSample,
     f32: FromSample<T>,
-    F: FnMut(&[f32]) + Send + 'static,
+    P: FnMut(&[f32], usize) + Send + 'static,
 {
     let channels = config.channels.max(1) as usize;
-    let mut scratch: Vec<f32> = Vec::with_capacity(16384);
+    let mut conv: Vec<f32> = Vec::with_capacity(16384);
     device
         .build_input_stream::<T, _, _>(
             config,
             move |data: &[T], _| {
-                let frames = data.len() / channels;
-                scratch.clear();
-                scratch.reserve(frames * 2);
-                // Par de canales elegido (1 = 1-2, 2 = 3-4...); si la tarjeta
-                // tiene menos canales, se usa el ultimo.
-                let a = first.min(channels - 1);
-                for f in data.chunks_exact(channels) {
-                    let l = f32::from_sample(f[a]);
-                    if !mono && a + 1 < channels {
-                        scratch.push(l);
-                        scratch.push(f32::from_sample(f[a + 1]));
-                    } else {
-                        scratch.push(l);
-                        scratch.push(l);
-                    }
-                }
-                push(&scratch);
+                conv.clear();
+                conv.extend(data.iter().map(|&x| f32::from_sample(x)));
+                push(&conv, channels);
             },
             move |_err| failed.store(true, Ordering::SeqCst),
             None,
@@ -733,7 +763,8 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
     let mut wanted_sends: Vec<String> = Vec::new();
     let mut wanted_returns: Vec<String> = Vec::new();
-    let mut ret_secs: HashMap<String, Opened> = HashMap::new();
+    // Tarjeta de entrada -> (conexión, ids que lleva)
+    let mut ret_secs: HashMap<String, (Opened, Vec<String>)> = HashMap::new();
     let mut ret_retry: HashMap<String, Instant> = HashMap::new();
     let mut master_warned = false;
 
@@ -856,52 +887,76 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
             }
         }
 
-        // Entradas de retorno de los inserts
-        ret_secs.retain(|id, o| {
-            let keep = wanted_returns.contains(id) && !o.failed.load(Ordering::SeqCst);
-            if !keep && o.failed.load(Ordering::SeqCst) {
-                ret_retry.insert(id.clone(), Instant::now() + Duration::from_secs(3));
+        // Entradas (micros, líneas) y retornos de los inserts: UNA conexión por
+        // tarjeta para todos sus canales. Con una conexión por canal, cada una
+        // llevaba su propio colchón y su propio retardo: dos micros de la misma
+        // tarjeta (p. ej. L y R por separado) se desfasaban unos ms entre sí y
+        // la voz, que entra por los dos, sonaba con eco (filtro peine).
+        let mut by_card: Vec<(String, Vec<String>)> = Vec::new();
+        for id in wanted_returns.iter() {
+            let card = parse_input(id).0.to_string();
+            match by_card.iter_mut().find(|(c, _)| *c == card) {
+                Some((_, ids)) => {
+                    if !ids.contains(id) {
+                        ids.push(id.clone());
+                    }
+                }
+                None => by_card.push((card, vec![id.clone()])),
+            }
+        }
+        for (_, ids) in by_card.iter_mut() {
+            ids.sort();
+        }
+        ret_secs.retain(|card, (o, ids)| {
+            let failed = o.failed.load(Ordering::SeqCst);
+            let keep = !failed && by_card.iter().any(|(c, want)| c == card && want == ids);
+            if failed {
+                ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(3));
             }
             keep
         });
         {
+            let open: Vec<&String> = ret_secs.values().flat_map(|(_, ids)| ids.iter()).collect();
             let mut g = lock(&shared);
-            g.returns.retain(|r| ret_secs.contains_key(&r.device));
+            g.returns.retain(|r| open.contains(&&r.device));
         }
-        for id in wanted_returns.iter() {
-            if ret_secs.contains_key(id) || ret_retry.get(id).map(|t| Instant::now() < *t).unwrap_or(false) {
+        for (card, ids) in by_card.iter() {
+            if ret_secs.contains_key(card) || ret_retry.get(card).map(|t| Instant::now() < *t).unwrap_or(false) {
                 continue;
             }
-            let Some(dev) = find_input(id) else {
-                if !ret_retry.contains_key(id) {
-                    report(format!("Retorno de insert «{id}» no disponible"));
+            let Some(dev) = find_input(&ids[0]) else {
+                if !ret_retry.contains_key(card) {
+                    report(format!("Entrada «{card}» no disponible"));
                 }
-                ret_retry.insert(id.clone(), Instant::now() + Duration::from_secs(5));
+                ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(5));
                 continue;
             };
             // 1 s a la frecuencia de la entrada (puede ser 96/192 kHz).
             let rate_hint = dev.default_input_config().map(|c| c.sample_rate().0).unwrap_or(ENGINE_RATE);
-            let (mut prod, cons) = RingBuffer::<f32>::new((rate_hint as usize).saturating_mul(2).max(8192));
+            let mut taps = Vec::with_capacity(ids.len());
+            let mut cons_list = Vec::with_capacity(ids.len());
+            for id in ids {
+                let (prod, cons) = RingBuffer::<f32>::new((rate_hint as usize).saturating_mul(2).max(8192));
+                let (_, first, mono) = parse_input(id);
+                taps.push(InputTap { first, mono, prod });
+                cons_list.push((id.clone(), cons));
+            }
             let failed = Arc::new(AtomicBool::new(false));
-            match open_input(
-                &dev,
-                parse_input(id).1,
-                parse_input(id).2,
-                move |stereo: &[f32]| {
-                    for &v in stereo {
-                        let _ = prod.push(v);
-                    }
-                },
-                failed.clone(),
-            ) {
+            match open_input_taps(&dev, taps, failed.clone()) {
                 Ok((stream, rate)) => {
-                    lock(&shared).returns.push(InsertReturn::new(id.clone(), cons, rate));
-                    ret_secs.insert(id.clone(), Opened { _stream: stream, failed });
-                    ret_retry.remove(id);
+                    {
+                        let mut g = lock(&shared);
+                        g.returns.retain(|r| !ids.contains(&r.device));
+                        for (id, cons) in cons_list {
+                            g.returns.push(InsertReturn::new(id, cons, rate));
+                        }
+                    }
+                    ret_secs.insert(card.clone(), (Opened { _stream: stream, failed }, ids.clone()));
+                    ret_retry.remove(card);
                 }
                 Err(e) => {
-                    report(format!("Retorno de insert «{id}»: {e}"));
-                    ret_retry.insert(id.clone(), Instant::now() + Duration::from_secs(5));
+                    report(format!("Entrada «{card}»: {e}"));
+                    ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(5));
                 }
             }
         }
@@ -920,7 +975,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 retry_at.retain(|name, _| {
                     wanted.iter().chain(wanted_sends.iter()).any(|id| parse_input(id).0 == name.as_str())
                 });
-                ret_retry.retain(|id, _| wanted_returns.contains(id));
+                ret_retry.retain(|card, _| wanted_returns.iter().any(|id| parse_input(id).0 == card.as_str()));
             }
             Ok(IoCmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
@@ -940,6 +995,62 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
 #[cfg(test)]
 mod card_tests {
     use super::*;
+
+    /// Una tarjeta de 4 canales: cada micro (mono) sale de su canal, el par
+    /// 3-4 sale en estéreo y el que pide un canal que no existe usa el último.
+    #[test]
+    fn split_frames_takes_each_channel() {
+        let data: Vec<f32> = (0..3).flat_map(|f| (0..4).map(move |c| (f * 10 + c) as f32)).collect();
+        let mut out = Vec::new();
+        split_frames(&data, 4, 0, true, &mut out);
+        assert_eq!(out, [0.0, 0.0, 10.0, 10.0, 20.0, 20.0]);
+        out.clear();
+        split_frames(&data, 4, 1, true, &mut out);
+        assert_eq!(out, [1.0, 1.0, 11.0, 11.0, 21.0, 21.0]);
+        out.clear();
+        split_frames(&data, 4, 2, false, &mut out);
+        assert_eq!(out, [2.0, 3.0, 12.0, 13.0, 22.0, 23.0]);
+        out.clear();
+        split_frames(&data, 4, 9, true, &mut out);
+        assert_eq!(&out[..2], [3.0, 3.0]);
+    }
+
+    /// Dos canales de la misma tarjeta, alimentados desde la misma conexión,
+    /// salen sin desfase entre ellos aunque el motor tire con otro ritmo.
+    #[test]
+    fn taps_of_one_card_stay_aligned() {
+        let (mut pa, ca) = RingBuffer::<f32>::new(1 << 16);
+        let (mut pb, cb) = RingBuffer::<f32>::new(1 << 16);
+        let mut ra = InsertReturn::new("tarjeta!1".into(), ca, 44_100);
+        let mut rb = InsertReturn::new("tarjeta!2".into(), cb, 44_100);
+        let mut t = 0u32;
+        let mut checked = 0;
+        for block in 0..400 {
+            // La tarjeta entrega bloques de tamaño irregular, como Windows.
+            let frames = if block % 3 == 0 { 441 } else { 470 };
+            let mut data = Vec::with_capacity(frames * 2);
+            for _ in 0..frames {
+                let v = ((t as f32) * 0.05).sin();
+                data.extend_from_slice(&[v, v * 0.5]); // canal 1 y canal 2 de la tarjeta
+                t += 1;
+            }
+            let (mut sa, mut sb) = (Vec::new(), Vec::new());
+            split_frames(&data, 2, 0, true, &mut sa);
+            split_frames(&data, 2, 1, true, &mut sb);
+            for &v in &sa { let _ = pa.push(v); }
+            for &v in &sb { let _ = pb.push(v); }
+            ra.produce(480);
+            rb.produce(480);
+            assert_eq!(ra.active, rb.active);
+            if ra.active {
+                for (x, y) in ra.buf[..960].iter().zip(rb.buf[..960].iter()) {
+                    assert!((x * 0.5 - y).abs() < 1e-5, "desfase entre canales de la misma tarjeta");
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 100);
+    }
 
     /// Una conexion por tarjeta: cada par suena solo en sus canales (lo de
     /// 1-2 no aparece en 3-4) y dos salidas al mismo par se suman.
