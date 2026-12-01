@@ -86,7 +86,10 @@ FF=(ffmpeg -hide_banner -nostdin -nostats -loglevel warning)
 # Respaldo: un archivo o una carpeta (se mezclan sus audios), en bucle.
 respaldo() {
   local secs="$1"
-  if [ -f "$RESPALDO" ]; then
+  if [[ "$RESPALDO" =~ ^https?:// ]]; then
+    # Una emisión en directo (Icecast, Shoutcast, HLS) como respaldo
+    "${FF[@]}" -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -i "$RESPALDO" -t "$secs" "${OUT[@]}" || sleep "$ESPERA_SEG"
+  elif [ -f "$RESPALDO" ]; then
     "${FF[@]}" -re -stream_loop -1 -i "$RESPALDO" -t "$secs" "${OUT[@]}"
   elif [ -d "$RESPALDO" ]; then
     local list="$STATE_DIR/respaldo.txt"

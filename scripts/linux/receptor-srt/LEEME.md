@@ -8,7 +8,7 @@ programa que emite OmniCaster (Ajustes › Streaming › Añadir SRT) y:
   equipo que solo sabe pedir un stream.
 
 Si se pierde la señal, reintenta enseguida. Si sigue sin señal, suena el
-**audio de respaldo** (un archivo o una carpeta) y vuelve a probar cada minuto.
+**audio de respaldo** (un archivo, una carpeta o la URL de un stream Icecast) y vuelve a probar cada minuto.
 Arranca solo al encender el equipo y se reinicia si falla.
 
 ## Instalación (Ubuntu 22.04/24.04 o Debian 12)

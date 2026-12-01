@@ -77,7 +77,8 @@ TARJETA=$(q "${TARJETA:-default}")
 HTTP_PUERTO=$(q "${HTTP_PUERTO:-8000}")
 HTTP_BITRATE=$(q "${HTTP_BITRATE:-192}")
 
-# Respaldo sin señal: un archivo o una carpeta (se mezclan sus audios). Vacío = silencio
+# Respaldo sin señal: un archivo, una carpeta (se mezclan sus audios) o la URL de un
+# stream (http://servidor:8000/montaje). Vacío = silencio
 RESPALDO=$(q "${RESPALDO:-/var/lib/omnicaster-receptor/respaldo}")
 # Cada cuántos segundos de respaldo se vuelve a probar la señal
 RESPALDO_SEG=$(q "${RESPALDO_SEG:-60}")

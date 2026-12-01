@@ -204,11 +204,18 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <section class="card">
       <h3>Respaldo <button class="ih" data-h="backup">i</button></h3>
       <div class="muted" id="backupPath"></div>
-      <div class="btns">
+      <div class="btns" id="backupBtns">
         <button class="btn" id="pickFolder">Carpeta…</button>
         <button class="btn" id="pickFile">Archivo…</button>
+        <button class="btn" id="urlBackup">URL…</button>
         <button class="btn danger" id="clearBackup">Quitar</button>
       </div>
+      <div class="btns" id="urlBox" hidden>
+        <input type="text" id="backupUrl" placeholder="http://servidor:8000/montaje" style="flex:1">
+        <button class="btn primary" id="saveUrl">Usar</button>
+        <button class="btn" id="cancelUrl">Cancelar</button>
+      </div>
+      <div class="err" id="backupErr"></div>
     </section>
 
     <section class="card">
@@ -249,7 +256,7 @@ const HELP = {
   out: "La tarjeta de sonido que va a la entrada de audio del emisor FM (o del codificador RDS). Mejor una tarjeta USB o profesional que la salida de auriculares de la placa.",
   gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
-  backup: "Lo que suena si se corta la señal del estudio: un archivo o una carpeta de audios (en orden y dando la vuelta). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio.",
+  backup: "Lo que suena si se corta la señal del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
   manual: "Para probar o si no hay maestro: la dirección pública del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping).",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
@@ -337,7 +344,8 @@ function render() {
   $("manualBox").style.opacity = S.useManual ? 1 : .55;
   $("mHost").value = S.manual.host; $("mPort").value = S.manual.port; $("mKey").value = S.manual.passphrase; $("mLat").value = S.manual.latencyMs;
   $("backupPath").textContent = S.backup || "Sin respaldo: si se corta la señal, silencio.";
-  $("fBackup").textContent = S.backup ? S.backup.split(/[\\/]/).filter(Boolean).pop() : "ninguno (silencio)";
+  const isUrl = /^https?:\/\//i.test(S.backup || "");
+  $("fBackup").textContent = !S.backup ? "ninguno (silencio)" : isUrl ? S.backup.replace(/^https?:\/\//i, "") : S.backup.split(/[\\/]/).filter(Boolean).pop();
   $("autostart").classList.toggle("on", !!S.autostart);
   $("ver").textContent = `OmniCaster Receptor ${S.version || ""}`;
   $("offer").value = S.offerId || "";
@@ -370,7 +378,15 @@ $("gain").oninput = () => { const g = Number($("gain").value); $("gainLabel").te
 $("gain").onchange = () => save({ gainDb: Number($("gain").value) });
 $("pickFolder").onclick = async () => { const p = await invoke("pick_backup", { folder: true }); if (p) save({ backup: p }); };
 $("pickFile").onclick = async () => { const p = await invoke("pick_backup", { folder: false }); if (p) save({ backup: p }); };
-$("clearBackup").onclick = () => save({ backup: "" });
+$("clearBackup").onclick = () => save({ backup: "" }, "backupErr");
+const urlMode = (on) => { $("urlBox").hidden = !on; $("backupBtns").hidden = on; if (on) { $("backupUrl").value = /^https?:/i.test(S.backup || "") ? S.backup : ""; $("backupUrl").focus(); } };
+$("urlBackup").onclick = () => urlMode(true);
+$("cancelUrl").onclick = () => urlMode(false);
+$("saveUrl").onclick = async () => {
+  const u = $("backupUrl").value.trim();
+  if (!/^https?:\/\/\S+$/i.test(u)) { $("backupErr").textContent = "Pon la dirección completa del stream, empezando por http:// o https://"; return; }
+  await save({ backup: u }, "backupErr"); urlMode(false);
+};
 $("useManual").onclick = () => save({ useManual: !S.useManual }, "manualErr");
 $("autostart").onclick = () => save({ autostart: !S.autostart });
 $("saveManual").onclick = () => save({ manual: {

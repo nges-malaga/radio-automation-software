@@ -2,7 +2,7 @@
 
 App pequeña para el equipo del centro emisor: llama por SRT al estudio, saca
 la señal por la tarjeta de sonido hacia el emisor FM y, si se corta, pone el
-audio de respaldo hasta que vuelve (sin huecos: sigue llamando mientras suena).
+audio de respaldo (archivo, carpeta o la URL de un stream Icecast) hasta que vuelve (sin huecos: sigue llamando mientras suena).
 Vive en la bandeja del sistema y arranca con Windows.
 
 ## Cómo se conecta

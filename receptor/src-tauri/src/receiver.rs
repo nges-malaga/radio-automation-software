@@ -423,17 +423,25 @@ fn backup_loop(ffmpeg: &Path, src: &str, rate: u32, feed: &Feed, live: &AtomicBo
             continue;
         }
         let since = *lost_at.get_or_insert_with(Instant::now);
-        let files = if src.is_empty() { Vec::new() } else { backup_files(src) };
-        if files.is_empty() || since.elapsed() < Duration::from_secs(3) {
+        let url = is_url(src);
+        let files = if src.is_empty() || url { Vec::new() } else { backup_files(src) };
+        if (!url && files.is_empty()) || since.elapsed() < Duration::from_secs(3) {
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
-        // Un archivo cada vez, en orden y dando la vuelta.
-        let file = &files[turn % files.len()];
-        turn += 1;
         let mut cmd = Command::new(ffmpeg);
-        cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-re", "-i"]);
-        cmd.arg(file);
+        cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
+        if url {
+            // Una emisión en directo (Icecast, HLS…): ya llega a su ritmo; si
+            // se corta, FFmpeg reconecta y, si no puede, se vuelve a lanzar.
+            cmd.args(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", src]);
+        } else {
+            // Un archivo cada vez, en orden y dando la vuelta.
+            let file = &files[turn % files.len()];
+            turn += 1;
+            cmd.args(["-re", "-i"]);
+            cmd.arg(file);
+        }
         cmd.args(["-vn", "-ac", "2", "-ar", &rate.to_string(), "-f", "f32le", "pipe:1"]);
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         no_window(&mut cmd);
@@ -442,12 +450,26 @@ fn backup_loop(ffmpeg: &Path, src: &str, rate: u32, feed: &Feed, live: &AtomicBo
             continue;
         };
         playing.store(true, Ordering::SeqCst);
+        let started = Instant::now();
         if let Some(out) = child.stdout.take() {
             pump(out, feed, || !live.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst));
         }
         kill(&mut child);
         playing.store(false, Ordering::SeqCst);
+        // Una URL que no responde: no se reintenta en bucle cerrado.
+        if url && started.elapsed() < Duration::from_secs(3) && !live.load(Ordering::SeqCst) {
+            let until = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < until && !live.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
     }
+}
+
+/// Respaldo por URL (Icecast, Shoutcast, HLS…) en vez de archivos.
+fn is_url(src: &str) -> bool {
+    let s = src.trim().to_ascii_lowercase();
+    s.starts_with("http://") || s.starts_with("https://")
 }
 
 #[cfg(test)]
@@ -510,6 +532,33 @@ mod tests {
         let _ = sender.wait();
         assert!(!got);
         assert!(rx.status().detail.contains("clave"), "{}", rx.status().detail);
+    }
+
+    /// Respaldo desde una URL (un servidor HTTP que da MP3 en directo).
+    #[test]
+    fn backup_from_url() {
+        let Some(ff) = ffmpeg() else { return };
+        let mut server = Command::new(&ff)
+            .args(["-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "15", "-c:a", "libmp3lame", "-f", "mp3", "-listen", "1", "http://127.0.0.1:8791/respaldo"])
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let (prod, mut cons) = RingBuffer::<f32>::new(48_000 * 2 * 30);
+        let feed: Feed = Arc::new(Mutex::new(prod));
+        let (live, stop, playing) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let h = {
+            let (ff, feed, live, stop, playing) = (ff.clone(), feed.clone(), live.clone(), stop.clone(), playing.clone());
+            std::thread::spawn(move || backup_loop(&ff, "http://127.0.0.1:8791/respaldo", 48_000, &feed, &live, &stop, &playing))
+        };
+        std::thread::sleep(Duration::from_millis(5000));
+        assert!(playing.load(Ordering::SeqCst), "no entró el respaldo por URL");
+        let n = cons.slots();
+        let peak = (0..n).filter_map(|_| cons.pop().ok()).fold(0f32, |a, x| a.max(x.abs()));
+        assert!(n > 48_000 && peak > 0.05, "llegaron {n} muestras, pico {peak}");
+        stop.store(true, Ordering::SeqCst);
+        let _ = h.join();
+        let _ = server.kill();
+        let _ = server.wait();
+        assert!(is_url(" HTTPS://radio.example/stream") && !is_url("C:\\respaldo"));
     }
 
     /// Sin señal, el respaldo entra a los 3 s y se calla en cuanto hay señal.
