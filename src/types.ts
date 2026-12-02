@@ -548,6 +548,17 @@ export interface CompressorSettings {
   makeupDb: number;
 }
 
+/** Puerta de ruido de un canal (motor nativo) */
+export interface GateSettings {
+  enabled: boolean;
+  thresholdDb: number;
+  /** Cuánto baja al cerrar (dB); 80 o más = silencio total */
+  rangeDb: number;
+  attackMs: number;
+  holdMs: number;
+  releaseMs: number;
+}
+
 export interface LevelerSettings {
   enabled: boolean;
   /** Sonoridad objetivo en LUFS */
@@ -613,6 +624,8 @@ export interface MixerChannel {
   inputGainDb?: number;
   /** Control automatico de ganancia; si no esta en "off", ignora inputGainDb */
   agc?: MixerAgc;
+  /** Puerta de ruido, lo primero del canal (antes de la ganancia de entrada) */
+  gate?: GateSettings;
   gainDb: number;
   muted: boolean;
   leveler?: LevelerSettings;

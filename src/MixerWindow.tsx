@@ -9,6 +9,7 @@ import {
   nextColor,
   type Device,
   CompressorControls,
+  GateControls,
   PluginPicker,
   setVstHidden,
 } from "./components/MixerControls";
@@ -1137,7 +1138,7 @@ function ChannelStrip({
   onPatch: (patch: Partial<MixerChannel>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
+  const [pop, setPop] = useState<"" | "insert" | "gate" | "leveler" | "comp" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
   const close = useCallback(() => setPop(""), []);
   const sends = ch.sends ?? [];
   const busName = (id: string) => (id === IA_SEND ? "IA" : buses.find((b) => b.id === id)?.name ?? "—");
@@ -1314,6 +1315,17 @@ function ChannelStrip({
       </div>
       <div className="mx-section">
         <span className="mx-label">FX</span>
+        <button
+          type="button"
+          className={`mx-slot ${ch.gate?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+          title="Puerta de ruido (clic para ajustar)"
+          onClick={() => setPop(pop === "gate" ? "" : "gate")}
+        >
+          {ch.gate?.enabled ? `Puerta ${ch.gate.thresholdDb} dB` : "Puerta"}
+        </button>
+        <Pop open={pop === "gate"} onClose={close}>
+          <GateControls owner={ch} label={ch.name} onChange={(gate) => onPatch({ gate })} />
+        </Pop>
         <button
           type="button"
           className={`mx-slot ${ch.leveler?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}

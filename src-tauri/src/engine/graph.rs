@@ -6,7 +6,7 @@
 
 use serde::Deserialize;
 
-use super::dsp::{Compressor, CompressorCfg, Leveler, LevelerCfg, Limiter};
+use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter};
 use super::vst::{Host as VstHost, PluginCfg};
 use std::sync::Arc;
 
@@ -105,6 +105,8 @@ pub struct ChannelCfg {
     pub agc: String,
     pub sends: Vec<SendCfg>,
     pub insert: InsertCfg,
+    /// Puerta de ruido (lo primero, antes de la ganancia de entrada)
+    pub gate: GateCfg,
     pub leveler: LevelerCfg,
     pub compressor: CompressorCfg,
     /// Plugins VST3 (en orden, despues del compresor)
@@ -245,6 +247,7 @@ struct Chan {
     mono: u8,
     input_gain: f32,
     agc: Option<Agc>,
+    gate: Option<Gate>,
     leveler: Option<Leveler>,
     comp: Option<Compressor>,
     fx: Vec<Arc<VstHost>>,
@@ -595,9 +598,10 @@ impl Plan {
                 a
             });
             let pc = prev.and_then(|p| p.chans.iter().find(|x| x.key == key));
+            let gate = Gate::new(&c.gate).map(|g| g.carry(pc.and_then(|x| x.gate.as_ref())));
             let leveler = Leveler::new(&c.leveler).map(|lv| lv.carry(pc.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&c.compressor).map(|x| x.carry(pc.and_then(|y| y.comp.as_ref())));
-            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, leveler, comp, fx: fx_of(&c.plugins), mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
+            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, leveler, comp, fx: fx_of(&c.plugins), mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
         }
 
         // Volumen maestro: continua desde el anterior si lo habia.
@@ -751,15 +755,30 @@ impl Plan {
                 Source::Call => call,
                 Source::Input(i) => inputs.get(i).copied().unwrap_or(silence),
             };
-            // Ganancia de entrada (o control automatico), antes de todo.
+            // Puerta de ruido, lo primero: sobre el nivel real del micro, antes
+            // de que el control automático o el nivelador suban el ruido de sala
+            // o la voz del otro micro (que se oía como eco).
+            let gated = src.len() >= n && c.gate.is_some();
+            if gated {
+                self.pre[..n].copy_from_slice(&src[..n]);
+                if let Some(g) = c.gate.as_mut() {
+                    g.process(&mut self.pre[..n]);
+                }
+            }
+            // Ganancia de entrada (o control automatico).
             if src.len() >= n && (c.agc.is_some() || c.input_gain != 1.0) {
+                if !gated {
+                    self.pre[..n].copy_from_slice(&src[..n]);
+                }
                 let gain = match c.agc.as_mut() {
-                    Some(agc) => agc.gain_for(&src[..n], frames),
+                    Some(agc) => agc.gain_for(&self.pre[..n], frames),
                     None => c.input_gain,
                 };
-                for (d, x) in self.pre[..n].iter_mut().zip(src[..n].iter()) {
-                    *d = *x * gain;
+                for d in self.pre[..n].iter_mut() {
+                    *d *= gain;
                 }
+                src = &self.pre[..n];
+            } else if gated {
                 src = &self.pre[..n];
             }
             // Insert de canal: se envia la senal seca y, si el procesador ya

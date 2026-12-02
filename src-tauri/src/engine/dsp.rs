@@ -36,6 +36,107 @@ impl Default for CompressorCfg {
     }
 }
 
+/// Puerta de ruido: cierra el canal (lo baja `range_db`) cuando la señal
+/// queda por debajo del umbral, para que un micrófono abierto sin nadie
+/// hablando no meta el ruido de sala ni la voz del otro micro (que, subida
+/// por el nivelador, se oye como eco).
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GateCfg {
+    pub enabled: bool,
+    pub threshold_db: f64,
+    /// Cuánto baja al cerrar (dB, positivo); 80 o más = silencio total
+    pub range_db: f64,
+    pub attack_ms: f64,
+    pub hold_ms: f64,
+    pub release_ms: f64,
+}
+
+impl Default for GateCfg {
+    fn default() -> Self {
+        GateCfg { enabled: false, threshold_db: -45.0, range_db: 30.0, attack_ms: 1.0, hold_ms: 250.0, release_ms: 300.0 }
+    }
+}
+
+/// Puerta de ruido con histéresis (abre en el umbral, cierra 4 dB por
+/// debajo), mantenimiento y rampas de ataque y relajación sin clics.
+#[derive(Clone, Copy, Debug)]
+pub struct Gate {
+    open_lvl: f32,
+    close_lvl: f32,
+    floor: f32,
+    env_decay: f32,
+    att: f32,
+    rel: f32,
+    hold: u32,
+    hold_left: u32,
+    env: f32,
+    gain: f32,
+    open: bool,
+}
+
+impl Gate {
+    pub fn new(cfg: &GateCfg) -> Option<Gate> {
+        if !cfg.enabled {
+            return None;
+        }
+        let rate = 48_000.0f32;
+        let coef = |ms: f64| (-1.0 / (rate * (ms.max(0.05) as f32) / 1000.0)).exp();
+        let thr = cfg.threshold_db.clamp(-80.0, 0.0) as f32;
+        let range = cfg.range_db.clamp(0.0, 120.0) as f32;
+        Some(Gate {
+            open_lvl: 10f32.powf(thr / 20.0),
+            close_lvl: 10f32.powf((thr - 4.0) / 20.0),
+            floor: if range >= 80.0 { 0.0 } else { 10f32.powf(-range / 20.0) },
+            env_decay: coef(10.0),
+            att: coef(cfg.attack_ms),
+            rel: coef(cfg.release_ms),
+            hold: (rate * cfg.hold_ms.clamp(0.0, 5000.0) as f32 / 1000.0) as u32,
+            hold_left: 0,
+            env: 0.0,
+            gain: if range >= 80.0 { 0.0 } else { 10f32.powf(-range / 20.0) },
+            open: false,
+        })
+    }
+
+    /// Sigue en el estado en que estaba (sin abrir y cerrar al tocar la mesa).
+    pub fn carry(mut self, prev: Option<&Gate>) -> Gate {
+        if let Some(p) = prev {
+            self.env = p.env;
+            self.gain = p.gain.max(self.floor);
+            self.open = p.open;
+            self.hold_left = p.hold_left.min(self.hold);
+        }
+        self
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn process(&mut self, buf: &mut [f32]) {
+        for f in buf.chunks_exact_mut(2) {
+            let lvl = f[0].abs().max(f[1].abs());
+            self.env = if lvl > self.env { lvl } else { self.env * self.env_decay };
+            if self.env >= self.open_lvl {
+                self.open = true;
+                self.hold_left = self.hold;
+            } else if self.env < self.close_lvl {
+                if self.hold_left > 0 {
+                    self.hold_left -= 1;
+                } else {
+                    self.open = false;
+                }
+            }
+            let target = if self.open { 1.0 } else { self.floor };
+            let c = if target > self.gain { self.att } else { self.rel };
+            self.gain = target + (self.gain - target) * c;
+            f[0] *= self.gain;
+            f[1] *= self.gain;
+        }
+    }
+}
+
 /// Biquad estereo (formulas RBJ).
 #[derive(Clone, Copy, Default)]
 pub struct Biquad {
@@ -268,5 +369,41 @@ impl Limiter {
             f[0] *= self.lim;
             f[1] *= self.lim;
         }
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    fn tone(frames: usize, amp: f32) -> Vec<f32> {
+        (0..frames).flat_map(|i| {
+            let v = amp * (i as f32 * 0.05).sin();
+            [v, v]
+        }).collect()
+    }
+
+    fn peak(b: &[f32]) -> f32 {
+        b.iter().fold(0.0f32, |a, x| a.max(x.abs()))
+    }
+
+    #[test]
+    fn gate_mutes_bleed_and_opens_for_voice() {
+        let mut g = Gate::new(&GateCfg { enabled: true, ..GateCfg::default() }).unwrap();
+        // Fuga del otro micro a -55 dBFS: queda 30 dB más baja.
+        let mut quiet = tone(48_000, 10f32.powf(-55.0 / 20.0));
+        g.process(&mut quiet);
+        let tail = peak(&quiet[48_000..]);
+        assert!(tail < 10f32.powf(-80.0 / 20.0), "la puerta no cerró: {tail}");
+        // Voz a -20 dBFS: abre casi al momento.
+        let mut voice = tone(4800, 0.1);
+        g.process(&mut voice);
+        assert!(peak(&voice[480..]) > 0.095, "la puerta no abrió");
+        assert!(g.is_open());
+        // Tras la voz, se mantiene abierta el tiempo de hold y luego cierra.
+        let mut after = tone(48_000, 10f32.powf(-55.0 / 20.0));
+        g.process(&mut after);
+        assert!(!g.is_open());
+        assert!(Gate::new(&GateCfg::default()).is_none());
     }
 }

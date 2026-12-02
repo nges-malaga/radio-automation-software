@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { CompressorSettings, InsertSettings, LevelerSettings } from "../types";
+import type { CompressorSettings, GateSettings, InsertSettings, LevelerSettings } from "../types";
+import { Help } from "./Help";
 import { pickVstFile, vstList } from "../api";
 import { levelerOf } from "../leveler";
 
@@ -53,6 +54,69 @@ export function CompressorControls({
           {num("attackMs", "Ataque (ms)", 0.1, 200, 1)}
           {num("releaseMs", "Relajación (ms)", 10, 2000, 10)}
           {num("makeupDb", "Ganancia (dB)", 0, 24, 0.5)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const GATE_DEFAULT: GateSettings = { enabled: false, thresholdDb: -45, rangeDb: 30, attackMs: 1, holdMs: 250, releaseMs: 300 };
+
+/** Puerta de ruido de un canal (lo primero, antes de la ganancia de entrada). */
+export function GateControls({
+  owner,
+  label,
+  onChange,
+}: {
+  owner: { gate?: GateSettings };
+  label: string;
+  onChange: (gate: GateSettings) => void;
+}) {
+  const g: GateSettings = { ...GATE_DEFAULT, ...(owner.gate ?? {}) };
+  const set = (patch: Partial<GateSettings>) => onChange({ ...g, ...patch });
+  const num = (key: keyof Omit<GateSettings, "enabled">, text: string, min: number, max: number, step: number) => (
+    <label>
+      <span>{text}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={g[key]}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v)) set({ [key]: Math.max(min, Math.min(max, v)) } as Partial<GateSettings>);
+        }}
+      />
+    </label>
+  );
+  return (
+    <div className="mixer-leveler">
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={g.enabled}
+          aria-label={`Puerta de ruido de ${label}`}
+          onChange={(e) => set({ enabled: e.target.checked })}
+        />
+        <span>Puerta de ruido</span>
+        <Help>
+          Cierra el micro cuando nadie habla por él: baja la señal «Rango» dB en cuanto queda
+          por debajo del «Umbral». Así no entran el ruido de sala ni la voz del otro locutor,
+          que el control automático o el nivelador subirían y se oiría como eco. Va lo primero
+          del canal, sobre el nivel real del micro (antes de la ganancia de entrada y del AGC).
+          Umbral: entre la voz del locutor y lo que se cuela con él callado (prueba −45 dB y
+          ajusta mirando el vúmetro). Mantener: lo que sigue abierta tras la última palabra,
+          para no cortar finales. Rango 80 dB o más = silencio total. Solo con el motor nativo.
+        </Help>
+      </label>
+      {g.enabled && (
+        <div className="mixer-leveler-params">
+          {num("thresholdDb", "Umbral (dB)", -80, 0, 1)}
+          {num("rangeDb", "Rango (dB)", 0, 90, 1)}
+          {num("attackMs", "Ataque (ms)", 0.1, 50, 0.5)}
+          {num("holdMs", "Mantener (ms)", 0, 2000, 10)}
+          {num("releaseMs", "Relajación (ms)", 10, 2000, 10)}
         </div>
       )}
     </div>
