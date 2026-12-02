@@ -160,6 +160,20 @@ struct StripMeter {
     gg: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     go: Option<bool>,
+    /// Nivelador: sonoridad corto y largo plazo (LUFS), ganancia (dB) y si actúa
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ls: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ll: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lg: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    la: Option<bool>,
+    /// Compresor: pico de entrada y reducción (dB)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ci: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cr: Option<f32>,
 }
 
 fn lock_ctl(ctl: &Arc<Mutex<Ctl>>) -> std::sync::MutexGuard<'_, Ctl> {
@@ -381,7 +395,7 @@ fn control_loop(
     let mut pending_events: Vec<OutEvent> = Vec::new();
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(15));
-        let mut strips: Option<Vec<(String, f32, f32, Option<(f32, f32, bool)>)>> = None;
+        let mut strips: Option<Vec<(String, f32, f32, graph::StripDyn)>> = None;
         let (events, index, playing, paused, level, db, lr, slevel, sdb, slr) = {
             let mut c = lock_ctl(&ctl);
             let Ctl { player, loader } = &mut *c;
@@ -399,7 +413,7 @@ fn control_loop(
             if meters_on.load(Ordering::Relaxed) && last_emit.elapsed() >= Duration::from_millis(33) {
                 let mut list = g.core.plan.take_meters();
                 let (l, r) = (g.core.monitor_peak_l, g.core.monitor_peak_r);
-                list.push(("master".to_string(), l, r, None));
+                list.push(("master".to_string(), l, r, graph::StripDyn::default()));
                 strips = Some(list);
             }
             drop(g);
@@ -459,7 +473,15 @@ fn control_loop(
             if let Some(list) = strips.take() {
                 let list: Vec<StripMeter> = list
                     .into_iter()
-                    .map(|(key, l, r, g)| StripMeter { key, l, r, gi: g.map(|x| x.0), gg: g.map(|x| x.1), go: g.map(|x| x.2) })
+                    .map(|(key, l, r, d)| {
+                        let (g, lv, cp) = (d.gate, d.lv, d.comp);
+                        StripMeter {
+                            key, l, r,
+                            gi: g.map(|x| x.0), gg: g.map(|x| x.1), go: g.map(|x| x.2),
+                            ls: lv.map(|x| x.0), ll: lv.map(|x| x.1), lg: lv.map(|x| x.2), la: lv.map(|x| x.3),
+                            ci: cp.map(|x| x.0), cr: cp.map(|x| x.1),
+                        }
+                    })
                     .collect();
                 let _ = app.emit("engine://meters", list);
             }

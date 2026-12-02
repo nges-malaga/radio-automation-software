@@ -1,0 +1,486 @@
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import type { CompressorSettings, LevelerSettings } from "../types";
+import { Help } from "./Help";
+import { levelerOf } from "../leveler";
+import type { LiveMeter } from "./GatePanel";
+
+/** Controles gráficos del nivelador y del compresor (mismo estilo que la puerta). */
+
+type Store = MutableRefObject<Map<string, LiveMeter>>;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const toDb = (v: number) => (v > 1e-6 ? 20 * Math.log10(v) : -120);
+const fresh = (m: LiveMeter | undefined) => !!m && performance.now() - m.at < 400;
+
+/** Bucle de pintado (sin re-render) con el último dato del medidor. */
+function useMeterLoop(store: Store, key: string, paint: (m: LiveMeter | undefined) => void) {
+  const ref = useRef(paint);
+  ref.current = paint;
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const m = store.current.get(key);
+      ref.current(fresh(m) ? m : undefined);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [store, key]);
+}
+
+/** Estado local mientras se arrastra; se guarda al soltar. */
+function useDraft<T>(saved: T, onChange: (v: T) => void) {
+  const [draft, setDraft] = useState<T | null>(null);
+  const v = draft ?? saved;
+  return {
+    v,
+    preview: (next: T) => setDraft(next),
+    commit: (next: T) => {
+      setDraft(null);
+      onChange(next);
+    },
+  };
+}
+
+function Slider({
+  text,
+  help,
+  min,
+  max,
+  step,
+  value,
+  show,
+  onPreview,
+  onCommit,
+}: {
+  text: string;
+  help: ReactNode;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  show: (v: number) => string;
+  onPreview: (v: number) => void;
+  onCommit: (v: number) => void;
+}) {
+  return (
+    <label className="gp-row">
+      <span className="gp-name">
+        {text} <Help>{help}</Help>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onPreview(Number(e.target.value))}
+        onPointerUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))}
+      />
+      <span className="gp-val">{show(value)}</span>
+    </label>
+  );
+}
+
+function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="dp-seg" role="radiogroup">
+      {options.map(([v, text, title]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} title={title} className={value === v ? "on" : ""} onClick={() => onChange(v)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const fmtDb = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}`;
+
+// ------------------------------------------------------------ nivelador
+
+const LV_MIN = -70;
+const lvPct = (lufs: number) => clamp(((lufs - LV_MIN) / -LV_MIN) * 100, 0, 100);
+const TARGETS = [-23, -18, -16, -14];
+
+/** Punto del arco (0° arriba, sentido horario). */
+const pt = (cx: number, cy: number, r: number, deg: number) => {
+  const a = (deg * Math.PI) / 180;
+  return [cx + r * Math.sin(a), cy - r * Math.cos(a)] as const;
+};
+const arc = (cx: number, cy: number, r: number, a0: number, a1: number) => {
+  const [x0, y0] = pt(cx, cy, r, a0);
+  const [x1, y1] = pt(cx, cy, r, a1);
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+};
+
+/**
+ * Nivelador tipo «rider»: medidor de entrada con el umbral del detector
+ * (arrastrable), arco de ganancia con la aguja en vivo, objetivo y medidor de
+ * salida con la línea del objetivo.
+ */
+export function LevelerPanel({
+  owner,
+  label,
+  store,
+  meterKey,
+  isNative,
+  onChange,
+}: {
+  owner: { leveler?: LevelerSettings };
+  label: string;
+  store: Store;
+  meterKey: string;
+  isNative: boolean;
+  onChange: (leveler: LevelerSettings) => void;
+}) {
+  const saved = levelerOf(owner) as LevelerSettings & { detectorDb: number; speed: "slow" | "fast"; idle: "hold" | "return" };
+  const { v: lv, preview, commit } = useDraft(saved, onChange);
+  const set = (p: Partial<LevelerSettings>) => commit({ ...lv, ...p });
+  const up = lv.maxGainDb;
+  const cut = lv.maxCutDb ?? up;
+  const scale = Math.max(6, up, cut);
+  const ang = (db: number) => (clamp(db, -scale, scale) / scale) * 120;
+
+  const inBar = useRef<HTMLDivElement | null>(null);
+  const outBar = useRef<HTMLDivElement | null>(null);
+  const needle = useRef<SVGGElement | null>(null);
+  const gainTxt = useRef<SVGTextElement | null>(null);
+  const ltTxt = useRef<HTMLSpanElement | null>(null);
+  const led = useRef<HTMLSpanElement | null>(null);
+  const shown = useRef({ g: 0 });
+  useMeterLoop(store, meterKey, (m) => {
+    const has = m && m.lg !== undefined;
+    const st = has ? m!.ls! : -120;
+    const g = has ? m!.lg! : 0;
+    shown.current.g += (g - shown.current.g) * 0.25;
+    if (inBar.current) inBar.current.style.height = `${100 - lvPct(st)}%`;
+    if (outBar.current) outBar.current.style.height = `${100 - lvPct(st + g)}%`;
+    if (needle.current) needle.current.setAttribute("transform", `rotate(${ang(shown.current.g).toFixed(2)} 100 96)`);
+    if (gainTxt.current) gainTxt.current.textContent = has ? `${fmtDb(g)} dB` : "—";
+    if (ltTxt.current) ltTxt.current.textContent = has && m!.ll! > -100 ? `${m!.ll!.toFixed(1)} LUFS` : "—";
+    if (led.current) {
+      led.current.className = `gp-led ${!has ? "" : m!.la ? "on" : "off"}`;
+      led.current.textContent = !has ? (lv.enabled ? "Sin señal" : "Apagado") : m!.la ? "ACTÚA" : "EN ESPERA";
+    }
+  });
+
+  // Arrastrar el umbral del detector sobre el medidor de entrada
+  const track = useRef<HTMLDivElement | null>(null);
+  const thrAt = (y: number) => {
+    const r = track.current!.getBoundingClientRect();
+    return Math.round(clamp(LV_MIN + (1 - (y - r.top) / r.height) * -LV_MIN, -70, -15));
+  };
+
+  const ticks = [-60, -48, -36, -24, -12, 0];
+  return (
+    <div className="gp dp">
+      <div className="gp-head">
+        <label className="check-row">
+          <input type="checkbox" checked={lv.enabled} aria-label={`Nivelador automático de ${label}`} onChange={(e) => set({ enabled: e.target.checked })} />
+          <span>Nivelador automático</span>
+        </label>
+        <Help>
+          Sube o baja el canal despacio para que suene siempre a la sonoridad objetivo (LUFS), como
+          un técnico con la mano en el fader. Solo actúa cuando la entrada pasa el umbral del
+          detector (la marca naranja del medidor de entrada): por debajo se queda quieto, así no
+          sube el ruido de sala ni un micro callado. Pon el umbral por encima de lo que marca con
+          el micro callado y por debajo de la voz.
+        </Help>
+        <span className="gp-grow" />
+        <span ref={led} className="gp-led">—</span>
+      </div>
+
+      <div className="dp-main">
+        <div className="dp-vcol">
+          <span className="dp-cap">Entrada</span>
+          <div
+            className="dp-vtrack"
+            ref={track}
+            role="slider"
+            tabIndex={0}
+            aria-label="Umbral del detector"
+            aria-valuenow={lv.detectorDb}
+            title="Arrastra: umbral del detector"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              preview({ ...lv, detectorDb: thrAt(e.clientY) });
+            }}
+            onPointerMove={(e) => e.buttons & 1 && preview({ ...lv, detectorDb: thrAt(e.clientY) })}
+            onPointerUp={(e) => commit({ ...lv, detectorDb: thrAt(e.clientY) })}
+            onKeyDown={(e) => {
+              const d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+              if (d) {
+                e.preventDefault();
+                set({ detectorDb: clamp(lv.detectorDb! + d * (e.shiftKey ? 5 : 1), -70, -15) });
+              }
+            }}
+          >
+            <div className="dp-vfill" />
+            <div className="dp-vcover" ref={inBar} />
+            <div className="dp-vidle" style={{ height: `${lvPct(lv.detectorDb!)}%` }} />
+            <div className="dp-vthr" style={{ bottom: `${lvPct(lv.detectorDb!)}%` }}>
+              <span>{lv.detectorDb}</span>
+            </div>
+          </div>
+        </div>
+        <div className="dp-vscale">
+          {ticks.map((t) => (
+            <span key={t} style={{ bottom: `${lvPct(t)}%` }}>{t}</span>
+          ))}
+        </div>
+
+        <div className="dp-center">
+          <svg viewBox="0 0 200 150" className="dp-arc" aria-hidden="true">
+            <path d={arc(100, 96, 78, -120, 120)} className="dp-arc-bg" />
+            <path d={arc(100, 96, 78, ang(-cut), 0)} className="dp-arc-cut" />
+            <path d={arc(100, 96, 78, 0, ang(up))} className="dp-arc-up" />
+            {[-scale, -scale / 2, 0, scale / 2, scale].map((d) => {
+              const [x, y] = pt(100, 96, 92, ang(d));
+              return (
+                <text key={d} x={x} y={y + 3} className="dp-arc-tick">
+                  {d > 0 ? `+${Math.round(d)}` : Math.round(d)}
+                </text>
+              );
+            })}
+            <g ref={needle}>
+              <line x1={100} y1={96} x2={100} y2={26} className="dp-needle" />
+              <circle cx={100} cy={18} r={6} className="dp-needle-dot" />
+            </g>
+            <circle cx={100} cy={96} r={4} className="dp-needle-hub" />
+            <text x={100} y={124} className="dp-arc-val" ref={gainTxt}>—</text>
+            <text x={100} y={140} className="dp-arc-cap">GANANCIA</text>
+          </svg>
+          <div className="dp-target">
+            <button type="button" className="btn btn-sm" onClick={() => set({ targetLufs: clamp(lv.targetLufs - 1, -30, -8) })} aria-label="Bajar objetivo">−</button>
+            <span className="dp-target-v">{lv.targetLufs}<small> LUFS</small></span>
+            <button type="button" className="btn btn-sm" onClick={() => set({ targetLufs: clamp(lv.targetLufs + 1, -30, -8) })} aria-label="Subir objetivo">+</button>
+            <Help>Sonoridad a la que lleva el canal. Voz para FM/streaming: −16 a −18. EBU R128 (TV): −23.</Help>
+          </div>
+          <div className="dp-chips">
+            {TARGETS.map((t) => (
+              <button key={t} type="button" className={`dp-chip ${lv.targetLufs === t ? "on" : ""}`} onClick={() => set({ targetLufs: t })}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="dp-small">Largo plazo: <b ref={ltTxt}>—</b></div>
+        </div>
+
+        <div className="dp-vcol">
+          <span className="dp-cap">Salida</span>
+          <div className="dp-vtrack dp-static">
+            <div className="dp-vfill" />
+            <div className="dp-vcover" ref={outBar} />
+            <div className="dp-vtarget" style={{ bottom: `${lvPct(lv.targetLufs)}%` }} title="Objetivo" />
+          </div>
+        </div>
+      </div>
+
+      <Slider text="Subida máx." min={0} max={18} step={1} value={up} show={(v) => `+${v} dB`}
+        help="Lo más que puede subir el canal. Con 6–9 dB recupera una voz que se aleja del micro sin disparar el ruido."
+        onPreview={(v) => preview({ ...lv, maxGainDb: v })} onCommit={(v) => commit({ ...lv, maxGainDb: v })} />
+      <Slider text="Bajada máx." min={0} max={18} step={1} value={cut} show={(v) => `−${v} dB`}
+        help="Lo más que puede bajar el canal cuando alguien habla demasiado fuerte."
+        onPreview={(v) => preview({ ...lv, maxCutDb: v })} onCommit={(v) => commit({ ...lv, maxCutDb: v })} />
+      <div className="gp-row">
+        <span className="gp-name">Velocidad <Help>Lenta (3 s): corrige como una persona, no se nota. Rápida (1 s): para entrevistas o llamadas con niveles muy distintos.</Help></span>
+        <Seg value={lv.speed ?? "slow"} onChange={(speed) => set({ speed })} options={[["slow", "Lenta", "Ventana de 3 s"], ["fast", "Rápida", "Ventana de 1 s"]]} />
+        <span />
+      </div>
+      <div className="gp-row">
+        <span className="gp-name">Sin señal <Help>Qué hace con la entrada por debajo del umbral: mantener la última ganancia (natural en una charla) o volver poco a poco a 0 dB.</Help></span>
+        <Seg value={lv.idle ?? "hold"} onChange={(idle) => set({ idle })} options={[["hold", "Mantener", "Se queda como estaba"], ["return", "Volver a 0", "Vuelve despacio a 0 dB"]]} />
+        <span />
+      </div>
+      {!isNative && <p className="hint">Los medidores en vivo solo se ven con el motor nativo.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ compresor
+
+export const COMP_DEFAULT: CompressorSettings = { enabled: false, thresholdDb: -18, ratio: 3, attackMs: 10, releaseMs: 200, makeupDb: 0 };
+const C_MIN = -60;
+const KNEE = 6;
+const curveGr = (x: number, thr: number, ratio: number) => {
+  const slope = 1 - 1 / ratio;
+  const over = x - thr;
+  if (over <= -KNEE / 2) return 0;
+  if (over >= KNEE / 2) return -slope * over;
+  const k = over + KNEE / 2;
+  return (-slope * k * k) / (2 * KNEE);
+};
+const C_PRESETS: { name: string; hint: string; v: Partial<CompressorSettings> }[] = [
+  { name: "Voz suave", hint: "Iguala sin que se note", v: { thresholdDb: -20, ratio: 2.5, attackMs: 10, releaseMs: 150, makeupDb: 3 } },
+  { name: "Locutor", hint: "Voz de radio, presente y pegada", v: { thresholdDb: -24, ratio: 4, attackMs: 5, releaseMs: 120, makeupDb: 6 } },
+  { name: "Música", hint: "Pega la mezcla sin aplastarla", v: { thresholdDb: -14, ratio: 2, attackMs: 30, releaseMs: 300, makeupDb: 1 } },
+  { name: "Limitar", hint: "Solo frena los picos", v: { thresholdDb: -6, ratio: 10, attackMs: 1, releaseMs: 80, makeupDb: 0 } },
+];
+
+/**
+ * Compresor: curva de transferencia (umbral arrastrable) con el punto de
+ * trabajo en vivo, medidor de reducción y los tiempos con deslizadores.
+ */
+export function CompressorPanel({
+  owner,
+  label,
+  store,
+  meterKey,
+  isNative,
+  onChange,
+}: {
+  owner: { compressor?: CompressorSettings };
+  label: string;
+  store: Store;
+  meterKey: string;
+  isNative: boolean;
+  onChange: (c: CompressorSettings) => void;
+}) {
+  const saved: CompressorSettings = { ...COMP_DEFAULT, ...(owner.compressor ?? {}) };
+  const { v: c, preview, commit } = useDraft(saved, onChange);
+  const set = (p: Partial<CompressorSettings>) => commit({ ...c, ...p });
+
+  const W = 170;
+  const X = (db: number) => ((clamp(db, C_MIN, 0) - C_MIN) / -C_MIN) * W;
+  const Y = (db: number) => W - ((clamp(db, C_MIN, 0) - C_MIN) / -C_MIN) * W;
+  let path = "";
+  for (let x = C_MIN; x <= 0; x += 1) path += `${x === C_MIN ? "M" : "L"}${X(x).toFixed(1)} ${Y(x + curveGr(x, c.thresholdDb, c.ratio) + c.makeupDb).toFixed(1)}`;
+
+  const dot = useRef<SVGCircleElement | null>(null);
+  const grBar = useRef<HTMLDivElement | null>(null);
+  const grHold = useRef<HTMLDivElement | null>(null);
+  const grTxt = useRef<HTMLSpanElement | null>(null);
+  const cRef = useRef(c);
+  cRef.current = c;
+  const sh = useRef({ gr: 0, hold: 0, holdAt: 0, x: -120 });
+  useMeterLoop(store, meterKey, (m) => {
+    const has = m && m.cr !== undefined;
+    const s = sh.current;
+    const gr = has ? m!.cr! : 0;
+    s.gr = gr < s.gr ? gr : s.gr + (gr - s.gr) * 0.15;
+    const now = performance.now();
+    if (s.gr <= s.hold || now - s.holdAt > 1500) {
+      s.hold = s.gr;
+      s.holdAt = now;
+    }
+    const x = has ? toDb(m!.ci!) : -120;
+    s.x = x > s.x ? x : Math.max(x, s.x - 0.9);
+    const pct = (db: number) => clamp((-db / 24) * 100, 0, 100);
+    if (grBar.current) grBar.current.style.height = `${pct(s.gr)}%`;
+    if (grHold.current) {
+      grHold.current.style.top = `${pct(s.hold)}%`;
+      grHold.current.style.opacity = s.hold < -0.5 ? "1" : "0";
+    }
+    if (grTxt.current) grTxt.current.textContent = has ? `${s.gr.toFixed(1)} dB` : "—";
+    if (dot.current) {
+      const cc = cRef.current;
+      const vis = s.x > C_MIN;
+      dot.current.style.opacity = vis ? "1" : "0";
+      if (vis) {
+        dot.current.setAttribute("cx", X(s.x).toFixed(1));
+        dot.current.setAttribute("cy", Y(s.x + (has ? s.gr : curveGr(s.x, cc.thresholdDb, cc.ratio)) + cc.makeupDb).toFixed(1));
+      }
+    }
+  });
+
+  const svg = useRef<SVGSVGElement | null>(null);
+  const thrAt = (clientX: number) => {
+    const r = svg.current!.getBoundingClientRect();
+    return Math.round(clamp(C_MIN + ((clientX - r.left) / r.width) * -C_MIN, C_MIN, 0));
+  };
+
+  return (
+    <div className="gp dp">
+      <div className="gp-head">
+        <label className="check-row">
+          <input type="checkbox" checked={c.enabled} aria-label={`Compresor de ${label}`} onChange={(e) => set({ enabled: e.target.checked })} />
+          <span>Compresor</span>
+        </label>
+        <Help>
+          Por encima del umbral, reduce la diferencia entre lo fuerte y lo flojo según el ratio
+          (4:1 = por cada 4 dB que pasan del umbral sale 1). La curva muestra la entrada (abajo) y
+          la salida (izquierda); el punto es por dónde trabaja ahora. Arrastra sobre la curva para
+          mover el umbral. Con 3–6 dB de reducción en la voz suena natural.
+        </Help>
+        <span className="gp-grow" />
+        <span className="gp-gr">GR <span ref={grTxt}>—</span></span>
+      </div>
+
+      <div className="dp-main dp-comp">
+        <svg
+          ref={svg}
+          viewBox={`0 0 ${W} ${W}`}
+          className="dp-curve"
+          role="slider"
+          tabIndex={0}
+          aria-label="Umbral del compresor"
+          aria-valuenow={c.thresholdDb}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            preview({ ...c, thresholdDb: thrAt(e.clientX) });
+          }}
+          onPointerMove={(e) => e.buttons & 1 && preview({ ...c, thresholdDb: thrAt(e.clientX) })}
+          onPointerUp={(e) => commit({ ...c, thresholdDb: thrAt(e.clientX) })}
+          onKeyDown={(e) => {
+            const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+            if (d) {
+              e.preventDefault();
+              set({ thresholdDb: clamp(c.thresholdDb + d * (e.shiftKey ? 5 : 1), C_MIN, 0) });
+            }
+          }}
+        >
+          {[-48, -36, -24, -12].map((d) => (
+            <g key={d} className="dp-grid">
+              <line x1={X(d)} y1={0} x2={X(d)} y2={W} />
+              <line x1={0} y1={Y(d)} x2={W} y2={Y(d)} />
+              <text x={X(d) + 2} y={W - 3}>{d}</text>
+            </g>
+          ))}
+          <line x1={0} y1={W} x2={W} y2={0} className="dp-unity" />
+          <rect x={X(c.thresholdDb)} y={0} width={W - X(c.thresholdDb)} height={W} className="dp-over" />
+          <line x1={X(c.thresholdDb)} y1={0} x2={X(c.thresholdDb)} y2={W} className="dp-thr-line" />
+          <text x={X(c.thresholdDb) + 3} y={12} className="dp-thr-txt">{c.thresholdDb} dB</text>
+          <path d={path} className="dp-curve-path" />
+          <circle ref={dot} r={5} className="dp-dot" style={{ opacity: 0 }} />
+        </svg>
+        <div className="dp-vcol">
+          <span className="dp-cap">Reduc.</span>
+          <div className="dp-vtrack dp-static dp-gr">
+            <div className="dp-grfill" ref={grBar} />
+            <div className="dp-grhold" ref={grHold} />
+          </div>
+        </div>
+        <div className="dp-vscale dp-grscale">
+          {[0, -6, -12, -18, -24].map((t) => (
+            <span key={t} style={{ top: `${(-t / 24) * 100}%` }}>{t}</span>
+          ))}
+        </div>
+      </div>
+
+      <div className="gp-presets">
+        {C_PRESETS.map((p) => (
+          <button key={p.name} type="button" className="btn btn-sm" title={p.hint} onClick={() => set({ ...p.v, enabled: true })}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+
+      <Slider text="Umbral" min={-60} max={0} step={1} value={c.thresholdDb} show={(v) => `${v} dB`}
+        help="A partir de qué nivel empieza a comprimir. También se arrastra sobre la curva."
+        onPreview={(v) => preview({ ...c, thresholdDb: v })} onCommit={(v) => commit({ ...c, thresholdDb: v })} />
+      <Slider text="Ratio" min={1} max={20} step={0.5} value={c.ratio} show={(v) => `${v}:1`}
+        help="Cuánto comprime lo que pasa del umbral. 2:1 suave, 4:1 voz de radio, 10:1 o más ya es limitar."
+        onPreview={(v) => preview({ ...c, ratio: v })} onCommit={(v) => commit({ ...c, ratio: v })} />
+      <Slider text="Ataque" min={0.1} max={100} step={0.1} value={c.attackMs} show={(v) => `${v.toFixed(1)} ms`}
+        help="Lo que tarda en empezar a comprimir. Corto frena los picos; más largo (10–30 ms) deja pasar la pegada de las consonantes."
+        onPreview={(v) => preview({ ...c, attackMs: v })} onCommit={(v) => commit({ ...c, attackMs: v })} />
+      <Slider text="Relajación" min={10} max={2000} step={10} value={c.releaseMs} show={(v) => `${Math.round(v)} ms`}
+        help="Lo que tarda en soltar. Muy corto hace «bombear» la señal; 100–300 ms es lo habitual en voz."
+        onPreview={(v) => preview({ ...c, releaseMs: v })} onCommit={(v) => commit({ ...c, releaseMs: v })} />
+      <Slider text="Ganancia" min={0} max={24} step={0.5} value={c.makeupDb} show={(v) => `+${v.toFixed(1)} dB`}
+        help="Recupera el volumen que quita la compresión (make-up). Ponla parecida a la reducción media."
+        onPreview={(v) => preview({ ...c, makeupDb: v })} onCommit={(v) => commit({ ...c, makeupDb: v })} />
+      {!isNative && <p className="hint">Los medidores en vivo solo se ven con el motor nativo.</p>}
+    </div>
+  );
+}

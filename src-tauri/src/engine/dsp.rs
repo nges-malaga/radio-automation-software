@@ -3,18 +3,36 @@
 
 use serde::Deserialize;
 
-/// Nivelador automatico (igual que el de la mesa web).
+/// Nivelador automatico (igual que el de la mesa web), al estilo de un
+/// «rider»: solo actua cuando la entrada pasa el umbral del detector.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LevelerCfg {
     pub enabled: bool,
     pub target_lufs: f64,
+    /// Subida maxima (dB)
     pub max_gain_db: f64,
+    /// Bajada maxima (dB); si falta, la misma que la subida
+    pub max_cut_db: Option<f64>,
+    /// Por debajo de esta sonoridad (corto plazo, LUFS) no mide ni corrige
+    pub detector_db: f64,
+    /// "slow" o "fast"
+    pub speed: String,
+    /// Con la entrada por debajo del umbral: "hold" (mantiene) o "return" (vuelve a 0 dB)
+    pub idle: String,
 }
 
 impl Default for LevelerCfg {
     fn default() -> Self {
-        LevelerCfg { enabled: false, target_lufs: -16.0, max_gain_db: 9.0 }
+        LevelerCfg {
+            enabled: false,
+            target_lufs: -16.0,
+            max_gain_db: 9.0,
+            max_cut_db: None,
+            detector_db: -40.0,
+            speed: "slow".into(),
+            idle: "hold".into(),
+        }
     }
 }
 
@@ -198,21 +216,38 @@ impl Biquad {
 }
 
 /// Nivelador como el de la mesa web: mide la sonoridad (filtro K
-/// simplificado, ventana de 3 s), mueve despacio la ganancia hacia el
-/// objetivo dentro de un margen y detras pone un limitador de pico.
-/// Con silencio la ganancia se congela.
+/// simplificado) a corto plazo (0,4 s) para decidir si hay señal y a largo
+/// plazo (3 s lento / 1 s rapido) para llevar la ganancia al objetivo, dentro
+/// de los margenes de subida y bajada; detras, un limitador de pico.
+/// Por debajo del umbral del detector no mide ni corrige: el ruido de sala o
+/// un micro callado no se suben.
 #[derive(Clone, Copy)]
 pub struct Leveler {
     target_lufs: f32,
-    max_gain_db: f32,
+    max_up: f32,
+    max_cut: f32,
+    thr_on: f32,
+    thr_off: f32,
+    lt_tau: f32,
+    up_rate: f32,
+    down_rate: f32,
+    idle_return: bool,
     hp: Biquad,
     shelf: Biquad,
+    st: f32,
     ms: f32,
     primed: bool,
+    active: bool,
     gain_db: f32,
     gain: f32,
     /// Atenuacion actual del limitador (1 = nada)
     lim: f32,
+}
+
+const ST_TAU: f32 = 0.4;
+
+fn to_lufs(ms: f32) -> f32 {
+    -0.691 + 10.0 * ms.max(1e-12).log10()
 }
 
 impl Leveler {
@@ -221,13 +256,25 @@ impl Leveler {
             return None;
         }
         let rate = 48_000.0;
+        let fast = cfg.speed == "fast";
+        let max_up = cfg.max_gain_db.clamp(0.0, 24.0) as f32;
+        let thr = cfg.detector_db.clamp(-80.0, -10.0) as f32;
         Some(Leveler {
             target_lufs: cfg.target_lufs as f32,
-            max_gain_db: cfg.max_gain_db.max(0.0) as f32,
+            max_up,
+            max_cut: cfg.max_cut_db.map(|v| v.clamp(0.0, 24.0) as f32).unwrap_or(max_up),
+            thr_on: thr,
+            thr_off: thr - 3.0,
+            lt_tau: if fast { 1.0 } else { 3.0 },
+            up_rate: if fast { 6.0 } else { 2.0 },
+            down_rate: if fast { 15.0 } else { 6.0 },
+            idle_return: cfg.idle == "return",
             hp: Biquad::highpass(rate, 38.0, 0.5),
             shelf: Biquad::highshelf(rate, 1500.0, 4.0),
+            st: 0.0,
             ms: 0.0,
             primed: false,
+            active: false,
             gain_db: 0.0,
             gain: 1.0,
             lim: 1.0,
@@ -239,13 +286,20 @@ impl Leveler {
         if let Some(p) = prev {
             self.hp.z = p.hp.z;
             self.shelf.z = p.shelf.z;
+            self.st = p.st;
             self.ms = p.ms;
             self.primed = p.primed;
-            self.gain_db = p.gain_db.clamp(-self.max_gain_db, self.max_gain_db);
+            self.active = p.active;
+            self.gain_db = p.gain_db.clamp(-self.max_cut, self.max_up);
             self.gain = p.gain;
             self.lim = p.lim;
         }
         self
+    }
+
+    /// (sonoridad corto plazo, largo plazo, ganancia dB, actuando) para la pantalla.
+    pub fn meter(&self) -> (f32, f32, f32, bool) {
+        (to_lufs(self.st), if self.primed { to_lufs(self.ms) } else { -120.0 }, self.gain_db, self.active)
     }
 
     pub fn process(&mut self, buf: &mut [f32], frames: usize) {
@@ -256,19 +310,24 @@ impl Leveler {
             sum += 0.5 * (l * l + r * r);
         }
         let inst = sum / frames.max(1) as f32;
-        let inst_lufs = -0.691 + 10.0 * inst.max(1e-12).log10();
-        if inst_lufs >= -50.0 {
-            let dt = frames as f32 / 48_000.0;
+        let dt = frames as f32 / 48_000.0;
+        self.st += (1.0 - (-dt / ST_TAU).exp()) * (inst - self.st);
+        let st_lufs = to_lufs(self.st);
+        self.active = if self.active { st_lufs >= self.thr_off } else { st_lufs >= self.thr_on };
+        if self.active {
             if !self.primed {
-                self.ms = inst;
+                self.ms = self.st;
                 self.primed = true;
             } else {
-                self.ms += (1.0 - (-dt / 3.0).exp()) * (inst - self.ms);
+                self.ms += (1.0 - (-dt / self.lt_tau).exp()) * (inst - self.ms);
             }
-            let lufs = -0.691 + 10.0 * self.ms.max(1e-12).log10();
-            let wanted = (self.target_lufs - lufs).clamp(-self.max_gain_db, self.max_gain_db);
+            let wanted = (self.target_lufs - to_lufs(self.ms)).clamp(-self.max_cut, self.max_up);
             let delta = wanted - self.gain_db;
-            self.gain_db += if delta > 0.0 { delta.min(2.0 * dt) } else { delta.max(-6.0 * dt) };
+            self.gain_db += if delta > 0.0 { delta.min(self.up_rate * dt) } else { delta.max(-self.down_rate * dt) };
+        } else if self.idle_return {
+            // Sin señal: vuelve despacio a 0 dB
+            let d = -self.gain_db;
+            self.gain_db += d.clamp(-1.5 * dt, 1.5 * dt);
         }
         // Rampa de ganancia en el bloque y limitador a -1 dBFS.
         let target = 10f32.powf(self.gain_db / 20.0);
@@ -290,6 +349,51 @@ impl Leveler {
     }
 }
 
+#[cfg(test)]
+mod leveler_tests {
+    use super::*;
+
+    fn tone(amp: f32, secs: f32, lv: &mut Leveler) -> f32 {
+        let mut out = 0.0;
+        let blocks = (secs * 48_000.0 / 480.0) as usize;
+        let mut ph = 0.0f32;
+        for _ in 0..blocks {
+            let mut b = vec![0.0f32; 960];
+            for f in b.chunks_exact_mut(2) {
+                ph += 2.0 * std::f32::consts::PI * 1000.0 / 48_000.0;
+                let v = amp * ph.sin();
+                f[0] = v;
+                f[1] = v;
+            }
+            lv.process(&mut b, 480);
+            out = lv.gain_db;
+        }
+        out
+    }
+
+    #[test]
+    fn rider_ignores_room_noise_below_detector() {
+        let cfg = LevelerCfg { enabled: true, detector_db: -40.0, ..Default::default() };
+        let mut lv = Leveler::new(&cfg).unwrap();
+        // Ruido de sala a unos -50 LUFS: no debe subirlo
+        let g = tone(0.003, 10.0, &mut lv);
+        assert!(g.abs() < 0.01, "subió el ruido {g}");
+        // Voz baja (~-26 LUFS): sube hacia el objetivo
+        let g = tone(0.05, 10.0, &mut lv);
+        assert!(g > 5.0, "no subió la voz {g}");
+        // Vuelve el silencio: mantiene
+        let held = tone(0.003, 5.0, &mut lv);
+        assert!((held - g).abs() < 0.5);
+    }
+
+    #[test]
+    fn idle_return_goes_back_to_unity() {
+        let cfg = LevelerCfg { enabled: true, idle: "return".into(), ..Default::default() };
+        let mut lv = Leveler::new(&cfg).unwrap();
+        assert!(tone(0.05, 10.0, &mut lv) > 5.0);
+        assert!(tone(0.0, 10.0, &mut lv).abs() < 0.1);
+    }
+}
 
 /// Compresor de pico con rodilla suave (6 dB), detector estereo enlazado.
 #[derive(Clone, Copy, Debug)]
@@ -301,6 +405,9 @@ pub struct Compressor {
     makeup: f32,
     /// Reduccion actual (dB, <= 0)
     gr_db: f32,
+    /// Para la pantalla: pico de entrada y maxima reduccion desde la ultima lectura
+    peak_in: f32,
+    gr_max: f32,
 }
 
 impl Compressor {
@@ -317,6 +424,8 @@ impl Compressor {
             rel: coef(cfg.release_ms),
             makeup: 10f32.powf(cfg.makeup_db.clamp(0.0, 24.0) as f32 / 20.0),
             gr_db: 0.0,
+            peak_in: 0.0,
+            gr_max: 0.0,
         })
     }
 
@@ -332,11 +441,20 @@ impl Compressor {
         self.gr_db
     }
 
+    /// (pico de entrada, maxima reduccion en dB) y reinicia ambos.
+    pub fn take_meter(&mut self) -> (f32, f32) {
+        let m = (self.peak_in, self.gr_max);
+        self.peak_in = 0.0;
+        self.gr_max = 0.0;
+        m
+    }
+
     pub fn process(&mut self, buf: &mut [f32]) {
         let knee = 6.0f32;
         let slope = 1.0 - 1.0 / self.ratio;
         for f in buf.chunks_exact_mut(2) {
             let peak = f[0].abs().max(f[1].abs()).max(1e-9);
+            self.peak_in = self.peak_in.max(peak);
             let x = 20.0 * peak.log10();
             let over = x - self.thr;
             let want = if over <= -knee / 2.0 {
@@ -349,6 +467,7 @@ impl Compressor {
             };
             let c = if want < self.gr_db { self.att } else { self.rel };
             self.gr_db = want + c * (self.gr_db - want);
+            self.gr_max = self.gr_max.min(self.gr_db);
             let g = 10f32.powf(self.gr_db / 20.0) * self.makeup;
             f[0] *= g;
             f[1] *= g;

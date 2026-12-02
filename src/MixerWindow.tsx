@@ -4,11 +4,9 @@ import { WindowControls } from "./components/WindowControls";
 import {
   ColorBar,
   InsertControls,
-  LevelerControls,
   newId,
   nextColor,
   type Device,
-  CompressorControls,
   PluginPicker,
   setVstHidden,
 } from "./components/MixerControls";
@@ -16,6 +14,7 @@ import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState } from "./bridge";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
+import { CompressorPanel, LevelerPanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
 import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
@@ -631,10 +630,10 @@ export function MixerWindow() {
         ),
       ),
     );
-    type M = { key: string; l: number; r: number; gi?: number; gg?: number; go?: boolean }[];
+    type M = (Omit<LiveMeter, "at"> & { key: string })[];
     const take = (list: M) => {
       const now = performance.now();
-      for (const m of list) meters.current.set(m.key, { l: m.l, r: m.r, at: now, gi: m.gi, gg: m.gg, go: m.go });
+      for (const { key, ...m } of list) meters.current.set(key, { ...m, at: now });
     };
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
     offs.push(listen<M>("mixer://meters", (e) => take(e.payload)));
@@ -693,10 +692,10 @@ export function MixerEmbedded({ settings, onChange }: { settings: Settings; onCh
   const { inputs, webInputs, insertInputs, outputs, detect } = useDevices(isNative);
   useEffect(() => {
     const offs: Array<Promise<() => void>> = [];
-    type M = { key: string; l: number; r: number; gi?: number; gg?: number; go?: boolean }[];
+    type M = (Omit<LiveMeter, "at"> & { key: string })[];
     const take = (list: M) => {
       const now = performance.now();
-      for (const m of list) meters.current.set(m.key, { l: m.l, r: m.r, at: now, gi: m.gi, gg: m.gg, go: m.go });
+      for (const { key, ...m } of list) meters.current.set(key, { ...m, at: now });
     };
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
     offs.push(listen<M>("mixer://meters", (e) => take(e.payload)));
@@ -1342,8 +1341,8 @@ function ChannelStrip({
         >
           {ch.compressor?.enabled ? `Comp ${ch.compressor.ratio}:1` : "Compresor"}
         </button>
-        <Pop open={pop === "comp"} onClose={close}>
-          <CompressorControls owner={ch} label={ch.name} onChange={(compressor) => onPatch({ compressor })} />
+        <Pop open={pop === "comp"} onClose={close} wide>
+          <CompressorPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
         </Pop>
         <FxSlots owner={`ch:${ch.id}`} plugins={ch.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
         {isNative && latency.show && (
@@ -1372,8 +1371,8 @@ function ChannelStrip({
             onChange={(insert) => onPatch({ insert })}
           />
         </Pop>
-        <Pop open={pop === "leveler"} onClose={close}>
-          <LevelerControls owner={ch} label={ch.name} onChange={(leveler) => onPatch({ leveler })} />
+        <Pop open={pop === "leveler"} onClose={close} wide>
+          <LevelerPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(leveler) => onPatch({ leveler })} />
         </Pop>
       </div>
 
@@ -1661,8 +1660,8 @@ function BusStrip({
         >
           {bus.compressor?.enabled ? `Comp ${bus.compressor.ratio}:1` : "Compresor"}
         </button>
-        <Pop open={pop === "comp"} onClose={close}>
-          <CompressorControls owner={bus} label={bus.name} onChange={(compressor) => onPatch({ compressor })} />
+        <Pop open={pop === "comp"} onClose={close} wide>
+          <CompressorPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
         </Pop>
         <FxSlots owner={`bus:${bus.id}`} plugins={bus.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
         {isNative && latency > 0 && (
@@ -1673,8 +1672,8 @@ function BusStrip({
         <Pop open={pop === "insert"} onClose={close}>
           <InsertControls owner={bus} label={bus.name} inputs={inputs} outputs={outputs} onChange={(insert) => onPatch({ insert })} />
         </Pop>
-        <Pop open={pop === "leveler"} onClose={close}>
-          <LevelerControls owner={bus} label={bus.name} onChange={(leveler) => onPatch({ leveler })} />
+        <Pop open={pop === "leveler"} onClose={close} wide>
+          <LevelerPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(leveler) => onPatch({ leveler })} />
         </Pop>
       </div>
       <div className="mx-section mx-grow-top">

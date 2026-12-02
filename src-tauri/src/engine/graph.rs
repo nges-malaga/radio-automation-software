@@ -6,6 +6,14 @@
 
 use serde::Deserialize;
 
+/// Lecturas de la puerta y el nivelador de una tira, para la pantalla.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct StripDyn {
+    pub gate: Option<(f32, f32, bool)>,
+    pub lv: Option<(f32, f32, f32, bool)>,
+    pub comp: Option<(f32, f32)>,
+}
+
 use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter};
 use super::vst::{Host as VstHost, PluginCfg};
 use std::sync::Arc;
@@ -686,14 +694,16 @@ impl Plan {
 
     /// Picos de cada canal y bus desde la ultima lectura (y los reinicia).
     /// Los canales con puerta de ruido llevan además (entrada, ganancia, abierta).
-    pub fn take_meters(&mut self) -> Vec<(String, f32, f32, Option<(f32, f32, bool)>)> {
+    pub fn take_meters(&mut self) -> Vec<(String, f32, f32, StripDyn)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
-            out.push((c.key.clone(), c.meter.l, c.meter.r, c.gate.as_mut().map(|g| g.take_meter())));
+            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()) };
+            out.push((c.key.clone(), c.meter.l, c.meter.r, dy));
             c.meter = Meter::default();
         }
         for b in self.buses.iter_mut() {
-            out.push((b.key.clone(), b.meter.l, b.meter.r, None));
+            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()) };
+            out.push((b.key.clone(), b.meter.l, b.meter.r, dy));
             b.meter = Meter::default();
         }
         out

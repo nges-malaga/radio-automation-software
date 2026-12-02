@@ -563,8 +563,16 @@ export interface LevelerSettings {
   enabled: boolean;
   /** Sonoridad objetivo en LUFS */
   targetLufs: number;
-  /** Maximo de subida o bajada en dB */
+  /** Maximo de subida en dB (y de bajada si no hay maxCutDb) */
   maxGainDb: number;
+  /** Maximo de bajada en dB */
+  maxCutDb?: number;
+  /** Umbral del detector (LUFS corto plazo): por debajo no actua */
+  detectorDb?: number;
+  /** Velocidad: lenta (3 s) o rapida (1 s) */
+  speed?: "slow" | "fast";
+  /** Sin señal: mantener la ganancia o volver a 0 dB */
+  idle?: "hold" | "return";
 }
 
 /**

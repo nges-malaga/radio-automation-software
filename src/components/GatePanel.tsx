@@ -4,7 +4,23 @@ import { Help } from "./Help";
 import { GATE_DEFAULT } from "./MixerControls";
 
 /** Lecturas en vivo de un canal (las del motor: picos y, con puerta, su estado). */
-export type LiveMeter = { l: number; r: number; at: number; gi?: number; gg?: number; go?: boolean };
+export type LiveMeter = {
+  l: number;
+  r: number;
+  at: number;
+  /** Puerta: pico de entrada, ganancia, abierta */
+  gi?: number;
+  gg?: number;
+  go?: boolean;
+  /** Nivelador: LUFS corto y largo plazo, ganancia dB, actuando */
+  ls?: number;
+  ll?: number;
+  lg?: number;
+  la?: boolean;
+  /** Compresor: pico de entrada y reducción dB */
+  ci?: number;
+  cr?: number;
+};
 
 const MIN_DB = -80;
 const pctOf = (db: number) => Math.max(0, Math.min(100, ((db - MIN_DB) / -MIN_DB) * 100));
