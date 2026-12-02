@@ -212,6 +212,8 @@ pub struct Settings {
     /// Margen de las tarjetas de sonido (ms): búfer de la tarjeta y colchón de
     /// las secundarias. Más = menos cortes con el equipo cargado, más retardo.
     pub audio_buffer_ms: u32,
+    /// Driver ASIO del motor nativo ("" = tarjetas de Windows, WASAPI).
+    pub audio_driver: String,
     /// Reproducir la lista automaticamente al abrir la app.
     pub auto_play_on_start: bool,
     /// Al cambiar el título o el artista de una canción, renombrar también
@@ -1153,6 +1155,7 @@ impl Default for Settings {
             fade_seconds: 6,
             fade_in_next: false,
             audio_buffer_ms: 40,
+            audio_driver: String::new(),
             auto_play_on_start: false,
             rename_files: true,
             station_mode: String::new(),

@@ -59,6 +59,9 @@ tauri-plugin-single-instance = "2"
 # Registro de rendimiento: CPU por hilo en Windows.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+# Drivers ASIO (baja latencia). Al compilar descarga el SDK de Steinberg y
+# necesita LLVM/clang (LIBCLANG_PATH) para generar los enlaces.
+cpal = { version = "0.16", features = ["asio"] }
 
 # Linux (X11): ventana a capturar por su título y pared del ratón.
 [target.'cfg(target_os = "linux")'.dependencies]

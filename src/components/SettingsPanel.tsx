@@ -21,6 +21,7 @@ import { LANGUAGE_CATALOG, languageFlag, languageName } from "../languages";
 import { IconFolder, IconPlus, IconTrash, LogoRadio } from "../icons";
 import { MixerEmbedded } from "../MixerWindow";
 import { VstSettings } from "./VstSettings";
+import { asioDrivers } from "../nativeEngine";
 import { AiTab } from "./AiTab";
 import { EventsTab } from "./EventsTab";
 import { VideoTab } from "./VideoTab";
@@ -1619,7 +1620,49 @@ function AudioBufferField({ settings: s, onChange }: { settings: Settings; onCha
           (las demás añaden su colchón) y pon todas las tarjetas a 48 kHz. Se aplica al reiniciar OmniCaster.
         </Help>
       </label>
+      <AsioField settings={s} onChange={onChange} />
     </fieldset>
+  );
+}
+
+/** Driver ASIO (motor nativo, Windows): la tarjeta reloj pasa a ser el driver. */
+function AsioField({ settings: s, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const [drivers, setDrivers] = useState<string[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    asioDrivers()
+      .then((d) => alive && setDrivers(d))
+      .catch(() => alive && setDrivers([]));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (IS_LINUX) return null;
+  const cur = s.audioDriver ?? "";
+  const list = drivers ?? [];
+  return (
+    <label className="field">
+      <span className="field-label">Controlador de audio</span>
+      <select value={cur} onChange={(e) => onChange({ ...s, audioDriver: e.target.value })}>
+        <option value="">Windows (WASAPI)</option>
+        {list.map((d) => (
+          <option key={d} value={d}>
+            ASIO: {d}
+          </option>
+        ))}
+        {cur && !list.includes(cur) && <option value={cur}>ASIO: {cur} (no encontrado)</option>}
+      </select>
+      <Help>
+        Con un driver ASIO, el motor habla directamente con la tarjeta y la latencia de los micros baja
+        a unos pocos milisegundos. El driver pasa a ser la salida «Predeterminada» de la consola, y sus
+        entradas y salidas aparecen como «ASIO: nombre» (con sus pares #2, #3…): elige en cada canal de
+        la consola la entrada ASIO de cada micro. El tamaño de búfer lo pone «Margen contra cortes»:
+        en «Baja latencia» se piden 128 muestras (2,7 ms). Mientras OmniCaster lo usa, la tarjeta queda
+        para él solo: Windows y otros programas no suenan por ella (las demás tarjetas siguen igual).
+        Con ASIO4ALL, en su panel activa solo la tarjeta que vas a usar. Se aplica al reiniciar OmniCaster.
+        {drivers !== null && list.length === 0 && " No se ha encontrado ningún driver ASIO instalado."}
+      </Help>
+    </label>
   );
 }
 

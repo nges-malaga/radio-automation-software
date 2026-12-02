@@ -185,7 +185,9 @@ impl Engine {
         if let Ok(dir) = app.path().app_data_dir() {
             vst::set_state_dir(dir.join("vst"));
             // Margen de las tarjetas (antes de abrir ninguna)
-            io::set_buffer_ms(crate::settings::read_settings_public(&dir).audio_buffer_ms);
+            let st = crate::settings::read_settings_public(&dir);
+            io::set_buffer_ms(st.audio_buffer_ms);
+            io::set_asio_driver(&st.audio_driver);
         }
         let shared = io::new_shared();
         let (ret_prod, ret_cons) = rtrb::RingBuffer::<f32>::new(ENGINE_RATE as usize * 2);
@@ -672,6 +674,12 @@ pub async fn engine_feed(state: State<'_, EngineState>, src: String, rate: u32, 
 #[tauri::command]
 pub fn engine_inputs() -> Vec<String> {
     io::list_inputs()
+}
+
+/// Drivers ASIO instalados (Ajustes › Sonido).
+#[tauri::command]
+pub async fn engine_asio_drivers() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(io::list_asio_drivers).await.unwrap_or_default()
 }
 
 #[cfg(test)]

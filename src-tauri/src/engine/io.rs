@@ -1,4 +1,8 @@
-//! Tarjetas de sonido (cpal: WASAPI en Windows).
+//! Tarjetas de sonido (cpal: WASAPI en Windows, y ASIO si se elige un driver).
+//!
+//! Con ASIO, el driver elegido pasa a ser la salida «Predeterminada» (el
+//! reloj del motor) y sus entradas van al mismo reloj, así que no necesitan
+//! colchón: la latencia queda en el búfer del driver.
 //!
 //! La salida predeterminada es el reloj del motor: su callback mezcla y
 //! reparte. Las demas tarjetas reciben su parte por anillos sin bloqueo y la
@@ -42,6 +46,8 @@ pub struct InsertReturn {
     dev_rate: u32,
     /// Colchon minimo (s)
     min_secs: f64,
+    /// Colchon de partida, al que vuelve cuando se estabiliza (s)
+    base_secs: f64,
     /// Bloques seguidos sin quedarse sin datos (para volver a encoger el colchon)
     calm: u32,
     primed: bool,
@@ -50,6 +56,11 @@ pub struct InsertReturn {
 
 impl InsertReturn {
     pub fn new(device: String, cons: Consumer<f32>, dev_rate: u32) -> Self {
+        Self::with_cushion(device, cons, dev_rate, cushion_secs())
+    }
+
+    /// Con otro colchón de partida (entradas ASIO: mismo reloj que la salida).
+    fn with_cushion(device: String, cons: Consumer<f32>, dev_rate: u32, secs: f64) -> Self {
         Self {
             device,
             cons,
@@ -57,7 +68,8 @@ impl InsertReturn {
             drift: Drift::default(),
             buf: vec![0.0; 4096 * 2],
             dev_rate,
-            min_secs: cushion_secs(),
+            min_secs: secs,
+            base_secs: secs,
             calm: 0,
             primed: false,
             active: false,
@@ -127,7 +139,7 @@ impl InsertReturn {
             self.calm += n as u32;
             if self.calm > ENGINE_RATE * 20 {
                 self.calm = 0;
-                self.min_secs = (self.min_secs / 1.5).max(cushion_secs());
+                self.min_secs = (self.min_secs / 1.5).max(self.base_secs);
             }
         }
     }
@@ -146,12 +158,14 @@ pub struct Shared {
     returns: Vec<InsertReturn>,
     /// Audio que manda el WebView (preescucha y llamadas), con su reloj
     pub apps: Vec<InsertReturn>,
+    /// Otras salidas de la tarjeta reloj (pares 3-4... de un driver ASIO)
+    master_extra: Vec<String>,
 }
 
 pub type SharedRef = Arc<Mutex<Shared>>;
 
 pub fn new_shared() -> SharedRef {
-    Arc::new(Mutex::new(Shared { core: Core::new(ENGINE_RATE), sinks: Vec::new(), stream_tap: None, ret_tap: None, insert_sinks: Vec::new(), returns: Vec::new(), apps: Vec::new() }))
+    Arc::new(Mutex::new(Shared { core: Core::new(ENGINE_RATE), sinks: Vec::new(), stream_tap: None, ret_tap: None, insert_sinks: Vec::new(), returns: Vec::new(), apps: Vec::new(), master_extra: Vec::new() }))
 }
 
 /// Candado que sobrevive a un panico en otro hilo (la radio no se para).
@@ -212,16 +226,101 @@ fn list_devices(output: bool) -> Vec<String> {
             if names.contains(&n) {
                 continue;
             }
-            let pairs = (max_channels(&d, output) / 2).clamp(1, 32);
-            names.push(n.clone());
-            // Las tarjetas multicanal (p. ej. VB-Matrix VAIO, 8 canales)
-            // ofrecen cada par de canales como una salida/entrada.
-            for k in 2..=pairs {
-                names.push(format!("{n}#{k}"));
-            }
+            push_pairs(&mut names, &n, &d, output);
+        }
+    }
+    if let Some(drv) = asio_driver() {
+        if let Some(d) = asio_device(&drv) {
+            push_pairs(&mut names, &format!("{ASIO_PREFIX}{drv}"), &d, output);
         }
     }
     names
+}
+
+/// Una tarjeta y, si es multicanal (p. ej. VB-Matrix VAIO, 8 canales), cada
+/// par de canales como una salida/entrada más.
+fn push_pairs(names: &mut Vec<String>, n: &str, d: &cpal::Device, output: bool) {
+    let pairs = (max_channels(d, output) / 2).clamp(1, 32);
+    names.push(n.to_string());
+    for k in 2..=pairs {
+        names.push(format!("{n}#{k}"));
+    }
+}
+
+// ------------------------------------------------------------ ASIO
+
+/// Las tarjetas ASIO se nombran «ASIO: <driver>» (y sus pares, «#2»...).
+pub const ASIO_PREFIX: &str = "ASIO: ";
+
+static ASIO_DRIVER: Mutex<String> = Mutex::new(String::new());
+
+/// Driver ASIO elegido en los ajustes ("" = solo WASAPI). Se lee al abrir.
+pub fn set_asio_driver(name: &str) {
+    *ASIO_DRIVER.lock().unwrap_or_else(|e| e.into_inner()) = name.trim().to_string();
+}
+
+fn asio_driver() -> Option<String> {
+    let n = ASIO_DRIVER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    (!n.is_empty()).then_some(n)
+}
+
+/// Drivers ASIO instalados (vacío fuera de Windows).
+pub fn list_asio_drivers() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        if let Ok(host) = cpal::host_from_id(cpal::HostId::Asio) {
+            if let Ok(devs) = host.devices() {
+                return devs.filter_map(|d| d.name().ok()).collect();
+            }
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn asio_device(name: &str) -> Option<cpal::Device> {
+    let host = cpal::host_from_id(cpal::HostId::Asio).ok()?;
+    host.devices().ok()?.find(|d| d.name().map(|n| n == name).unwrap_or(false))
+}
+
+#[cfg(not(windows))]
+fn asio_device(_name: &str) -> Option<cpal::Device> {
+    None
+}
+
+/// Nombre (sin el par) de la tarjeta ASIO que hace de reloj, si la hay.
+fn asio_master_name() -> Option<String> {
+    asio_driver().map(|d| format!("{ASIO_PREFIX}{d}"))
+}
+
+/// Frecuencia a la que se abre una tarjeta: las ASIO, a 48 kHz si pueden
+/// (la del motor: sin remuestrear); las demás, la suya.
+fn pick_rate(dev: &cpal::Device, output: bool, asio: bool) -> u32 {
+    let def = if output { dev.default_output_config() } else { dev.default_input_config() };
+    let def = def.map(|c| c.sample_rate().0).unwrap_or(ENGINE_RATE);
+    if !asio {
+        return def;
+    }
+    let ok = |r: cpal::SampleRate| r.0 >= ENGINE_RATE;
+    let fits = if output {
+        dev.supported_output_configs().map(|mut it| it.any(|c| ok(c.max_sample_rate()) && c.min_sample_rate().0 <= ENGINE_RATE)).unwrap_or(false)
+    } else {
+        dev.supported_input_configs().map(|mut it| it.any(|c| ok(c.max_sample_rate()) && c.min_sample_rate().0 <= ENGINE_RATE)).unwrap_or(false)
+    };
+    if fits { ENGINE_RATE } else { def }
+}
+
+/// Búfer del driver ASIO (muestras): 128 en baja latencia o el margen
+/// elegido; dentro de lo que admite el driver. Entrada y salida usan el mismo.
+fn asio_frames(range: &cpal::SupportedBufferSize, rate: u32) -> u32 {
+    let want = match BUFFER_MS.load(Ordering::Relaxed) {
+        0 => 128,
+        ms => (rate as u64 * ms as u64 / 1000) as u32,
+    };
+    match range {
+        cpal::SupportedBufferSize::Range { min, max } => want.clamp(*min, (*max).max(*min)),
+        cpal::SupportedBufferSize::Unknown => want,
+    }
 }
 
 /// Nombres de las tarjetas de salida disponibles (con sus pares de canales).
@@ -229,13 +328,23 @@ pub fn list_outputs() -> Vec<String> {
     list_devices(true)
 }
 
-fn find_output(id: &str) -> Option<cpal::Device> {
+/// Tarjeta de salida y si es ASIO. Con un driver ASIO elegido, la
+/// «Predeterminada» es ese driver.
+fn find_output(id: &str) -> Option<(cpal::Device, bool)> {
     let host = cpal::default_host();
     let (id, _, _) = parse_input(id);
     if id == DEFAULT_DEVICE {
-        return host.default_output_device();
+        if let Some(drv) = asio_driver() {
+            if let Some(d) = asio_device(&drv) {
+                return Some((d, true));
+            }
+        }
+        return host.default_output_device().map(|d| (d, false));
     }
-    host.output_devices().ok()?.find(|d| d.name().map(|n| n == id).unwrap_or(false))
+    if let Some(drv) = id.strip_prefix(ASIO_PREFIX) {
+        return asio_device(drv).map(|d| (d, true));
+    }
+    host.output_devices().ok()?.find(|d| d.name().map(|n| n == id).unwrap_or(false)).map(|d| (d, false))
 }
 
 /// Nombres de las entradas disponibles (para el retorno de los inserts).
@@ -257,13 +366,16 @@ pub fn parse_input(id: &str) -> (&str, usize, bool) {
     (name, (pair - 1) * 2, false)
 }
 
-fn find_input(id: &str) -> Option<cpal::Device> {
+fn find_input(id: &str) -> Option<(cpal::Device, bool)> {
     let host = cpal::default_host();
     let (id, _, _) = parse_input(id);
     if id == DEFAULT_DEVICE {
-        return host.default_input_device();
+        return host.default_input_device().map(|d| (d, false));
     }
-    host.input_devices().ok()?.find(|d| d.name().map(|n| n == id).unwrap_or(false))
+    if let Some(drv) = id.strip_prefix(ASIO_PREFIX) {
+        return asio_device(drv).map(|d| (d, true));
+    }
+    host.input_devices().ok()?.find(|d| d.name().map(|n| n == id).unwrap_or(false)).map(|d| (d, false))
 }
 
 /// Margen de las tarjetas (ms). Se lee al abrir cada tarjeta.
@@ -305,16 +417,18 @@ fn cushion_cap() -> f64 {
 }
 
 /// Abre una salida; `fill(buf, channels)` rellena f32 entrelazado.
-fn open_output<F>(device: &cpal::Device, fill: F, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32, usize), String>
+fn open_output<F>(device: &cpal::Device, asio: bool, fill: F, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32, usize), String>
 where
     F: FnMut(&mut [f32], usize) + Send + 'static,
 {
     let supported = device
         .default_output_config()
         .map_err(|e| format!("La tarjeta no da su formato: {e}"))?;
-    let rate = supported.sample_rate().0;
+    let rate = pick_rate(device, true, asio);
     let format = supported.sample_format();
+    let range = supported.buffer_size().clone();
     let mut config: cpal::StreamConfig = supported.into();
+    config.sample_rate = cpal::SampleRate(rate);
     let channels = config.channels.max(1) as usize;
     // Búfer de la tarjeta con margen: si el equipo va cargado y el audio se
     // retrasa un momento, la tarjeta sigue sonando con lo que tiene guardado
@@ -324,7 +438,7 @@ where
         0 => 10,
         v => v,
     };
-    config.buffer_size = cpal::BufferSize::Fixed((rate as u64 * ms as u64 / 1000) as u32);
+    config.buffer_size = cpal::BufferSize::Fixed(if asio { asio_frames(&range, rate) } else { (rate as u64 * ms as u64 / 1000) as u32 });
     // `fill` solo se puede usar una vez: se envuelve para el segundo intento.
     let fill = Arc::new(Mutex::new(fill));
     let make = |cfg: &cpal::StreamConfig| {
@@ -389,7 +503,7 @@ struct InputTap {
 
 /// Abre la tarjeta una vez y reparte cada bloque a todos sus canales: todos
 /// reciben las mismas muestras en el mismo instante (mismo retardo).
-fn open_input_taps(device: &cpal::Device, taps: Vec<InputTap>, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
+fn open_input_taps(device: &cpal::Device, asio: bool, taps: Vec<InputTap>, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
     let mut taps = taps;
     let mut scratch: Vec<f32> = Vec::with_capacity(16384);
     let firsts: Vec<(usize, bool)> = taps.iter().map(|t| (t.first, t.mono)).collect();
@@ -404,7 +518,7 @@ fn open_input_taps(device: &cpal::Device, taps: Vec<InputTap>, failed: Arc<Atomi
             }
         }
     };
-    open_input_raw(device, push, failed)
+    open_input_raw(device, asio, push, failed)
 }
 
 /// Saca de un bloque intercalado el par de canales desde `first` (o el canal
@@ -425,16 +539,22 @@ fn split_frames(data: &[f32], channels: usize, first: usize, mono: bool, out: &m
 }
 
 /// Entrada en bruto: entrega cada bloque intercalado en f32 con su número de canales.
-fn open_input_raw<P>(device: &cpal::Device, push: P, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String>
+fn open_input_raw<P>(device: &cpal::Device, asio: bool, push: P, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String>
 where
     P: FnMut(&[f32], usize) + Send + 'static,
 {
     let supported = device
         .default_input_config()
         .map_err(|e| format!("La entrada no da su formato: {e}"))?;
-    let rate = supported.sample_rate().0;
     let format = supported.sample_format();
-    let config: cpal::StreamConfig = supported.into();
+    let range = supported.buffer_size().clone();
+    let mut config: cpal::StreamConfig = supported.into();
+    // ASIO: misma frecuencia y mismo búfer que la salida del driver.
+    let rate = pick_rate(device, false, asio);
+    config.sample_rate = cpal::SampleRate(rate);
+    if asio {
+        config.buffer_size = cpal::BufferSize::Fixed(asio_frames(&range, rate));
+    }
     let stream = match format {
         SampleFormat::F32 => build_input_raw::<f32, P>(device, &config, push, failed),
         SampleFormat::I16 => build_input_raw::<i16, P>(device, &config, push, failed),
@@ -534,17 +654,37 @@ pub fn audio_load() -> f32 {
 }
 
 /// Callback de la tarjeta reloj: mezcla el motor y reparte.
+/// Otra salida de la tarjeta reloj (un par de un driver ASIO): mismo
+/// remuestreo que la principal, en paralelo.
+struct ExtraOut {
+    id: String,
+    off: usize,
+    mono: bool,
+    stretch: Stretch,
+    pending: Vec<f32>,
+}
+
 fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize) + Send + 'static {
     let mut stretch = Stretch::new();
     let ratio = ENGINE_RATE as f64 / dev_rate.max(1) as f64;
     let mut load = 0.0f64;
+    let mut extra: Vec<ExtraOut> = Vec::new();
     move |out: &mut [f32], channels: usize| {
         let started = Instant::now();
         let frames = out.len() / channels;
         let budget = frames as f64 / dev_rate.max(1) as f64;
         let _measure = scopeguard_load(started, budget, &mut load);
         let mut g = lock(&shared);
-        let Shared { core, sinks, stream_tap, ret_tap, insert_sinks, returns, apps } = &mut *g;
+        let Shared { core, sinks, stream_tap, ret_tap, insert_sinks, returns, apps, master_extra } = &mut *g;
+        if extra.len() != master_extra.len() || extra.iter().zip(master_extra.iter()).any(|(e, id)| e.id != *id) {
+            extra = master_extra
+                .iter()
+                .map(|id| {
+                    let (_, off, mono) = parse_input(id);
+                    ExtraOut { id: id.clone(), off, mono, stretch: Stretch::new(), pending: Vec::new() }
+                })
+                .collect();
+        }
         stretch.process(
             frames,
             ratio,
@@ -599,6 +739,12 @@ fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize
                             push_all(&mut sink.prod, &plan.outs[i].buf[..s]);
                         }
                     }
+                    for e in extra.iter_mut() {
+                        match plan.out_index(&e.id) {
+                            Some(i) => e.pending.extend_from_slice(&plan.outs[i].buf[..s]),
+                            None => e.pending.extend(std::iter::repeat(0.0).take(s)),
+                        }
+                    }
                     for (i, ins) in plan.inserts.iter().enumerate() {
                         let Some(blk) = plan.insert_sends.get(i) else { continue };
                         if let Some(sink) = insert_sinks.iter_mut().find(|s| s.device == ins.send_device) {
@@ -615,6 +761,34 @@ fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize
             },
             |k, l, r| put(out, channels, k, l, r),
         );
+        // Los otros pares de la tarjeta reloj, con su propio remuestreo
+        // (mismo estado que el principal: piden lo mismo que se generó).
+        for e in extra.iter_mut() {
+            let ExtraOut { off, mono, stretch, pending, .. } = e;
+            let mut pos = 0usize;
+            stretch.process(
+                frames,
+                ratio,
+                |b, n| {
+                    for _ in 0..n {
+                        let (l, r) = match (pending.get(pos * 2), pending.get(pos * 2 + 1)) {
+                            (Some(&l), Some(&r)) => (l, r),
+                            _ => (0.0, 0.0),
+                        };
+                        b.push(l);
+                        b.push(r);
+                        pos += 1;
+                    }
+                },
+                |k, l, r| put_sel(out, channels, k, *off, *mono, l, r),
+            );
+            let used = (pos * 2).min(pending.len());
+            pending.drain(..used);
+            // Nunca acumula (si el principal pidió menos de lo generado).
+            if pending.len() > ENGINE_RATE as usize {
+                pending.clear();
+            }
+        }
     }
 }
 
@@ -811,11 +985,11 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         if master.as_ref().map(|m| m.failed.load(Ordering::SeqCst)).unwrap_or(true) && Instant::now() >= master_retry {
             master = None;
             match find_output(DEFAULT_DEVICE) {
-                Some(dev) => {
+                Some((dev, asio)) => {
                     let failed = Arc::new(AtomicBool::new(false));
                     // La frecuencia real se conoce al abrir: se pide antes.
-                    let rate = dev.default_output_config().map(|c| c.sample_rate().0).unwrap_or(ENGINE_RATE);
-                    match open_output(&dev, master_fill(shared.clone(), rate), failed.clone()) {
+                    let rate = pick_rate(&dev, true, asio);
+                    match open_output(&dev, asio, master_fill(shared.clone(), rate), failed.clone()) {
                         Ok((stream, _, _)) => {
                             master = Some(Opened { _stream: stream, failed });
                             master_warned = false;
@@ -851,6 +1025,18 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         for list in desired.values_mut() {
             list.sort();
         }
+        // Los pares del driver ASIO que hace de reloj no se abren aparte (el
+        // driver solo admite una salida): los saca la propia salida principal.
+        {
+            let extra: Vec<String> = match asio_master_name() {
+                Some(m) => desired.remove(&m).unwrap_or_default().into_iter().filter(|(_, send)| !send).map(|(id, _)| id).collect(),
+                None => Vec::new(),
+            };
+            let mut g = lock(&shared);
+            if g.master_extra != extra {
+                g.master_extra = extra;
+            }
+        }
         cards.retain(|name, (o, ids)| {
             let failed = o.failed.load(Ordering::SeqCst);
             if failed {
@@ -875,14 +1061,14 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
             if cards.contains_key(name) || retry_at.get(name).map(|t| Instant::now() < *t).unwrap_or(false) {
                 continue;
             }
-            let Some(dev) = find_output(name) else {
+            let Some((dev, asio)) = find_output(name) else {
                 if !retry_at.contains_key(name) {
                     report(format!("La tarjeta «{name}» no está disponible"));
                 }
                 retry_at.insert(name.clone(), Instant::now() + Duration::from_secs(5));
                 continue;
             };
-            let rate = dev.default_output_config().map(|c| c.sample_rate().0).unwrap_or(ENGINE_RATE);
+            let rate = pick_rate(&dev, true, asio);
             let mut feeds = Vec::new();
             let mut prods = Vec::new();
             for (id, send) in ids {
@@ -892,7 +1078,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 prods.push((id.clone(), *send, prod));
             }
             let failed = Arc::new(AtomicBool::new(false));
-            match open_output(&dev, device_fill(feeds, rate), failed.clone()) {
+            match open_output(&dev, asio, device_fill(feeds, rate), failed.clone()) {
                 Ok((stream, _, channels)) => {
                     let mut g = lock(&shared);
                     for (id, send, prod) in prods {
@@ -962,7 +1148,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
             if ret_secs.contains_key(card) || ret_retry.get(card).map(|t| Instant::now() < *t).unwrap_or(false) {
                 continue;
             }
-            let Some(dev) = find_input(&ids[0]) else {
+            let Some((dev, asio)) = find_input(&ids[0]) else {
                 if !ret_retry.contains_key(card) {
                     report(format!("Entrada «{card}» no disponible"));
                 }
@@ -970,7 +1156,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 continue;
             };
             // 1 s a la frecuencia de la entrada (puede ser 96/192 kHz).
-            let rate_hint = dev.default_input_config().map(|c| c.sample_rate().0).unwrap_or(ENGINE_RATE);
+            let rate_hint = pick_rate(&dev, false, asio);
             let mut taps = Vec::with_capacity(ids.len());
             let mut cons_list = Vec::with_capacity(ids.len());
             for id in ids {
@@ -980,13 +1166,17 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 cons_list.push((id.clone(), cons));
             }
             let failed = Arc::new(AtomicBool::new(false));
-            match open_input_taps(&dev, taps, failed.clone()) {
+            match open_input_taps(&dev, asio, taps, failed.clone()) {
                 Ok((stream, rate)) => {
                     {
                         let mut g = lock(&shared);
                         g.returns.retain(|r| !ids.contains(&r.device));
+                        // Entrada del mismo driver ASIO que la salida: mismo reloj,
+                        // basta con un colchón mínimo (lo justo para un bloque).
+                        let same_clock = asio && asio_master_name().as_deref() == Some(card.as_str());
                         for (id, cons) in cons_list {
-                            g.returns.push(InsertReturn::new(id, cons, rate));
+                            let r = if same_clock { InsertReturn::with_cushion(id, cons, rate, 0.002) } else { InsertReturn::new(id, cons, rate) };
+                            g.returns.push(r);
                         }
                     }
                     ret_secs.insert(card.clone(), (Opened { _stream: stream, failed }, ids.clone()));

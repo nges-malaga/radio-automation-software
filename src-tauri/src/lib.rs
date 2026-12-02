@@ -313,6 +313,7 @@ pub fn run() {
             engine::engine_cmd,
             engine::engine_devices,
             engine::engine_inputs,
+            engine::engine_asio_drivers,
             engine::engine_feed,
             engine::vst_scan,
             engine::vst_list,

@@ -1053,6 +1053,8 @@ export interface Settings {
   fadeInNext?: boolean;
   /** Margen de las tarjetas de sonido (ms); más = menos cortes, más retardo */
   audioBufferMs?: number;
+  /** Driver ASIO del motor nativo ("" o ausente = tarjetas de Windows) */
+  audioDriver?: string;
   /** Reproducir la lista automaticamente al abrir la app */
   autoPlayOnStart: boolean;
   /** Renombrar el archivo al cambiar título o artista («Artista - Título») */

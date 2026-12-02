@@ -54,6 +54,11 @@ export function nativeInputs(): Promise<string[]> {
   return invoke<string[]>("engine_inputs");
 }
 
+/** Drivers ASIO instalados en el equipo (vacío si no hay o fuera de Windows). */
+export function asioDrivers(): Promise<string[]> {
+  return invoke<string[]>("engine_asio_drivers");
+}
+
 export class NativePlayer {
   onTick: ((current: number, total: number) => void) | null = null;
   onIndexChange: ((index: number) => void) | null = null;
