@@ -476,6 +476,9 @@ pub struct MixerChannel {
     pub agc: String,
     pub gain_db: f32,
     pub muted: bool,
+    /// Puerta de ruido (antes de la ganancia de entrada)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gate: Option<GateSettings>,
     pub leveler: LevelerSettings,
     pub compressor: CompressorSettings,
     /// Plugins VST3 (motor nativo), en orden
@@ -502,6 +505,7 @@ impl Default for MixerChannel {
             agc: "off".to_string(),
             gain_db: 0.0,
             muted: false,
+            gate: None,
             leveler: LevelerSettings::default(),
             compressor: CompressorSettings::default(),
             plugins: Vec::new(),
@@ -582,8 +586,17 @@ pub struct LevelerSettings {
     pub enabled: bool,
     /// Sonoridad objetivo (LUFS).
     pub target_lufs: f32,
-    /// Maximo de subida o bajada (dB).
+    /// Maximo de subida (dB), y de bajada si no hay max_cut_db.
     pub max_gain_db: f32,
+    /// Maximo de bajada (dB).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_cut_db: Option<f32>,
+    /// Umbral del detector (LUFS): por debajo no actua.
+    pub detector_db: f32,
+    /// "slow" o "fast"
+    pub speed: String,
+    /// Sin señal: "hold" o "return"
+    pub idle: String,
 }
 
 impl Default for LevelerSettings {
@@ -592,7 +605,51 @@ impl Default for LevelerSettings {
             enabled: false,
             target_lufs: -16.0,
             max_gain_db: 9.0,
+            max_cut_db: None,
+            detector_db: -40.0,
+            speed: "slow".to_string(),
+            idle: "hold".to_string(),
         }
+    }
+}
+
+/// Puerta de ruido de un canal (motor nativo).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GateSettings {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    pub range_db: f32,
+    pub attack_ms: f32,
+    pub hold_ms: f32,
+    pub release_ms: f32,
+}
+
+impl Default for GateSettings {
+    fn default() -> Self {
+        Self { enabled: false, threshold_db: -45.0, range_db: 30.0, attack_ms: 1.0, hold_ms: 250.0, release_ms: 300.0 }
+    }
+}
+
+#[cfg(test)]
+mod dyn_settings_tests {
+    use super::*;
+
+    #[test]
+    fn gate_and_rider_survive_saving() {
+        let json = r#"{"id":"c","gate":{"enabled":true,"thresholdDb":-38,"rangeDb":40,"attackMs":0.5,"holdMs":300,"releaseMs":400},
+            "leveler":{"enabled":true,"targetLufs":-18,"maxGainDb":6,"maxCutDb":4,"detectorDb":-35,"speed":"fast","idle":"return"}}"#;
+        let ch: MixerChannel = serde_json::from_str(json).unwrap();
+        let back = serde_json::to_value(&ch).unwrap();
+        assert_eq!(back["gate"]["thresholdDb"], -38.0);
+        assert_eq!(back["gate"]["enabled"], true);
+        assert_eq!(back["leveler"]["detectorDb"], -35.0);
+        assert_eq!(back["leveler"]["maxCutDb"], 4.0);
+        assert_eq!(back["leveler"]["speed"], "fast");
+        assert_eq!(back["leveler"]["idle"], "return");
+        // Sin puerta guardada no se inventa una
+        let ch: MixerChannel = serde_json::from_str(r#"{"id":"c"}"#).unwrap();
+        assert!(serde_json::to_value(&ch).unwrap().get("gate").is_none());
     }
 }
 
