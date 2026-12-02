@@ -42,6 +42,8 @@ pub struct InsertReturn {
     dev_rate: u32,
     /// Colchon minimo (s)
     min_secs: f64,
+    /// Bloques seguidos sin quedarse sin datos (para volver a encoger el colchon)
+    calm: u32,
     primed: bool,
     active: bool,
 }
@@ -56,6 +58,7 @@ impl InsertReturn {
             buf: vec![0.0; 4096 * 2],
             dev_rate,
             min_secs: cushion_secs(),
+            calm: 0,
             primed: false,
             active: false,
         }
@@ -66,9 +69,9 @@ impl InsertReturn {
     /// el seco (no enmudece el canal).
     fn produce(&mut self, n: usize) {
         let base = self.dev_rate.max(1) as f64 / ENGINE_RATE as f64;
-        let target = (n as f64 * base * 3.0).max(self.dev_rate.max(1) as f64 * self.min_secs);
+        let target = (n as f64 * base * block_mult()).max(self.dev_rate.max(1) as f64 * self.min_secs);
         let mut fill = self.cons.slots() as f64 / 2.0 + self.stretch.pending();
-        if fill > target * 4.0 {
+        if fill > target * trim_mult() {
             let drop = ((fill - target) as usize) * 2;
             for _ in 0..drop.min(self.cons.slots()) {
                 let _ = self.cons.pop();
@@ -115,8 +118,17 @@ impl InsertReturn {
         self.active = !starved;
         if starved {
             self.primed = false;
-            // Llega a trozos mas grandes que el colchon: se agranda (hasta 300 ms).
-            self.min_secs = (self.min_secs * 1.5).min(0.3);
+            self.calm = 0;
+            // Llega a trozos mas grandes que el colchon: se agranda (hasta un tope).
+            self.min_secs = (self.min_secs * 1.5).min(cushion_cap());
+        } else {
+            // 20 s sin cortes: se vuelve a encoger hacia el minimo (no se queda
+            // grande para siempre por un tropiezo puntual).
+            self.calm += n as u32;
+            if self.calm > ENGINE_RATE * 20 {
+                self.calm = 0;
+                self.min_secs = (self.min_secs / 1.5).max(cushion_secs());
+            }
         }
     }
 }
@@ -262,9 +274,34 @@ pub fn set_buffer_ms(ms: u32) {
     BUFFER_MS.store(ms.min(200), Ordering::Relaxed);
 }
 
+/// Margen 0 = baja latencia: la tarjeta principal al minimo de Windows y los
+/// colchones de las entradas y tarjetas secundarias lo justo.
+fn low_latency() -> bool {
+    BUFFER_MS.load(Ordering::Relaxed) == 0
+}
+
 /// Colchón mínimo de las tarjetas secundarias y retornos (s).
 fn cushion_secs() -> f64 {
-    (BUFFER_MS.load(Ordering::Relaxed) as f64 * 1.5 / 1000.0).max(0.03)
+    if low_latency() {
+        0.012
+    } else {
+        (BUFFER_MS.load(Ordering::Relaxed) as f64 * 1.5 / 1000.0).max(0.03)
+    }
+}
+
+/// Bloques del motor que se guardan como colchón.
+fn block_mult() -> f64 {
+    if low_latency() { 1.5 } else { 3.0 }
+}
+
+/// A partir de cuántas veces el colchón se tira lo que sobra.
+fn trim_mult() -> f64 {
+    if low_latency() { 2.0 } else { 4.0 }
+}
+
+/// Lo más que crece el colchón de una entrada que se queda sin datos (s).
+fn cushion_cap() -> f64 {
+    if low_latency() { 0.06 } else { 0.3 }
 }
 
 /// Abre una salida; `fill(buf, channels)` rellena f32 entrelazado.
@@ -282,10 +319,12 @@ where
     // Búfer de la tarjeta con margen: si el equipo va cargado y el audio se
     // retrasa un momento, la tarjeta sigue sonando con lo que tiene guardado
     // en vez de cortarse. Si la tarjeta no lo acepta, el de siempre.
-    let ms = BUFFER_MS.load(Ordering::Relaxed);
-    if ms > 0 {
-        config.buffer_size = cpal::BufferSize::Fixed((rate as u64 * ms as u64 / 1000) as u32);
-    }
+    // 0 = baja latencia: se piden 10 ms y Windows da su mínimo.
+    let ms = match BUFFER_MS.load(Ordering::Relaxed) {
+        0 => 10,
+        v => v,
+    };
+    config.buffer_size = cpal::BufferSize::Fixed((rate as u64 * ms as u64 / 1000) as u32);
     // `fill` solo se puede usar una vez: se envuelve para el segundo intento.
     let fill = Arc::new(Mutex::new(fill));
     let make = |cfg: &cpal::StreamConfig| {
@@ -305,11 +344,10 @@ where
     };
     let stream = match make(&config) {
         Ok(s) => Ok(s),
-        Err(_) if ms > 0 => {
+        Err(_) => {
             config.buffer_size = cpal::BufferSize::Default;
             make(&config)
         }
-        Err(e) => Err(e),
     }?;
     stream.play().map_err(|e| format!("No se pudo arrancar la tarjeta: {e}"))?;
     Ok((stream, rate, channels))
@@ -598,10 +636,10 @@ impl PairFeed {
 
     fn fill(&mut self, out: &mut [f32], channels: usize, base: f64) {
         let frames = out.len() / channels;
-        let target = (frames as f64 * base * 3.0).max(ENGINE_RATE as f64 * cushion_secs());
+        let target = (frames as f64 * base * block_mult()).max(ENGINE_RATE as f64 * cushion_secs());
         let mut fill = self.cons.slots() as f64 / 2.0 + self.stretch.pending();
         // Colchon excesivo (tarjeta recien abierta o atascada): se recorta.
-        if fill > target * 4.0 {
+        if fill > target * trim_mult() {
             let drop = ((fill - target) as usize) * 2;
             for _ in 0..drop.min(self.cons.slots()) {
                 let _ = self.cons.pop();

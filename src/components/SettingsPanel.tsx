@@ -1603,16 +1603,20 @@ function AudioBufferField({ settings: s, onChange }: { settings: Settings; onCha
           value={String(s.audioBufferMs ?? 40)}
           onChange={(e) => onChange({ ...s, audioBufferMs: Number(e.target.value) })}
         >
-          <option value="0">Mínimo (10 ms, el de Windows)</option>
+          <option value="0">Baja latencia (micros en directo)</option>
           <option value="20">20 ms</option>
           <option value="40">40 ms (recomendado)</option>
           <option value="80">80 ms (equipo muy cargado)</option>
           <option value="150">150 ms (máximo)</option>
         </select>
         <Help>
-          Sonido que la tarjeta tiene guardado por adelantado. Si el audio se entrecorta cuando el equipo va
-          cargado (vídeo, NDI, plugins), sube el margen. A cambio, lo que pasa por la consola sale un poco más tarde.
-          Se aplica al reiniciar OmniCaster.
+          Sonido que las tarjetas tienen guardado por adelantado. Más margen protege de cortes cuando el
+          equipo va cargado (vídeo, NDI, plugins), a cambio de que lo que pasa por la consola salga más tarde.
+          «Baja latencia» deja la tarjeta principal en el mínimo de Windows (unos 10 ms) y recorta al mínimo
+          el colchón de las entradas y de las otras tarjetas, para monitorizar los micros sin eco: unos
+          30–40 ms de ida y vuelta en total. Si una entrada se queda corta, su colchón crece solo y vuelve a
+          encoger cuando se estabiliza. Para menos latencia: escucha los auriculares por la tarjeta principal
+          (las demás añaden su colchón) y pon todas las tarjetas a 48 kHz. Se aplica al reiniciar OmniCaster.
         </Help>
       </label>
     </fieldset>
