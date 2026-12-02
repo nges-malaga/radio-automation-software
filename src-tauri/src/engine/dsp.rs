@@ -73,6 +73,8 @@ pub struct Gate {
     env: f32,
     gain: f32,
     open: bool,
+    /// Pico de entrada (antes de la puerta) desde la última lectura, para la interfaz
+    peak_in: f32,
 }
 
 impl Gate {
@@ -96,6 +98,7 @@ impl Gate {
             env: 0.0,
             gain: if range >= 80.0 { 0.0 } else { 10f32.powf(-range / 20.0) },
             open: false,
+            peak_in: 0.0,
         })
     }
 
@@ -114,9 +117,17 @@ impl Gate {
         self.open
     }
 
+    /// (pico de entrada, ganancia actual, abierta) y reinicia el pico.
+    pub fn take_meter(&mut self) -> (f32, f32, bool) {
+        let p = self.peak_in;
+        self.peak_in = 0.0;
+        (p, self.gain, self.open)
+    }
+
     pub fn process(&mut self, buf: &mut [f32]) {
         for f in buf.chunks_exact_mut(2) {
             let lvl = f[0].abs().max(f[1].abs());
+            self.peak_in = self.peak_in.max(lvl);
             self.env = if lvl > self.env { lvl } else { self.env * self.env_decay };
             if self.env >= self.open_lvl {
                 self.open = true;

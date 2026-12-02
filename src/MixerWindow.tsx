@@ -9,13 +9,13 @@ import {
   nextColor,
   type Device,
   CompressorControls,
-  GateControls,
   PluginPicker,
   setVstHidden,
 } from "./components/MixerControls";
 import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState } from "./bridge";
+import { GatePanel, type LiveMeter } from "./components/GatePanel";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
 import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
@@ -263,7 +263,7 @@ const SCALE_MARKS = [12, 6, 0, -5, -10, -20, -30, -40, -60];
 
 // ------------------------------------------------------------ medidores
 
-type MeterMap = Map<string, { l: number; r: number; at: number }>;
+type MeterMap = Map<string, LiveMeter>;
 
 /** Medidor estereo que se pinta solo (sin re-render de React). */
 function StereoMeter({ store, id }: { store: React.MutableRefObject<MeterMap>; id: string }) {
@@ -440,7 +440,7 @@ function PanKnob({ pan, onCommit }: { pan: number; onCommit: (pan: number) => vo
 }
 
 /** Ventanita anclada a la tira (inserts, envios, entrada/salida). */
-function Pop({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -493,7 +493,7 @@ function Pop({ open, onClose, children }: { open: boolean; onClose: () => void; 
   if (!open) return null;
   return (
     <div
-      className="mx-pop"
+      className={wide ? "mx-pop mx-pop-wide" : "mx-pop"}
       ref={ref}
       style={pos ? { position: "fixed", left: pos.left, top: pos.top, right: "auto" } : { visibility: "hidden" }}
     >
@@ -631,10 +631,10 @@ export function MixerWindow() {
         ),
       ),
     );
-    type M = { key: string; l: number; r: number }[];
+    type M = { key: string; l: number; r: number; gi?: number; gg?: number; go?: boolean }[];
     const take = (list: M) => {
       const now = performance.now();
-      for (const m of list) meters.current.set(m.key, { l: m.l, r: m.r, at: now });
+      for (const m of list) meters.current.set(m.key, { l: m.l, r: m.r, at: now, gi: m.gi, gg: m.gg, go: m.go });
     };
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
     offs.push(listen<M>("mixer://meters", (e) => take(e.payload)));
@@ -693,10 +693,10 @@ export function MixerEmbedded({ settings, onChange }: { settings: Settings; onCh
   const { inputs, webInputs, insertInputs, outputs, detect } = useDevices(isNative);
   useEffect(() => {
     const offs: Array<Promise<() => void>> = [];
-    type M = { key: string; l: number; r: number }[];
+    type M = { key: string; l: number; r: number; gi?: number; gg?: number; go?: boolean }[];
     const take = (list: M) => {
       const now = performance.now();
-      for (const m of list) meters.current.set(m.key, { l: m.l, r: m.r, at: now });
+      for (const m of list) meters.current.set(m.key, { l: m.l, r: m.r, at: now, gi: m.gi, gg: m.gg, go: m.go });
     };
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
     offs.push(listen<M>("mixer://meters", (e) => take(e.payload)));
@@ -1323,8 +1323,8 @@ function ChannelStrip({
         >
           {ch.gate?.enabled ? `Puerta ${ch.gate.thresholdDb} dB` : "Puerta"}
         </button>
-        <Pop open={pop === "gate"} onClose={close}>
-          <GateControls owner={ch} label={ch.name} onChange={(gate) => onPatch({ gate })} />
+        <Pop open={pop === "gate"} onClose={close} wide>
+          <GatePanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(gate) => onPatch({ gate })} />
         </Pop>
         <button
           type="button"

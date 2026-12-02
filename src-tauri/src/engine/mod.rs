@@ -153,6 +153,13 @@ struct StripMeter {
     key: String,
     l: f32,
     r: f32,
+    /// Puerta de ruido: pico de entrada (antes de la puerta), ganancia y si está abierta
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gi: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gg: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    go: Option<bool>,
 }
 
 fn lock_ctl(ctl: &Arc<Mutex<Ctl>>) -> std::sync::MutexGuard<'_, Ctl> {
@@ -374,7 +381,7 @@ fn control_loop(
     let mut pending_events: Vec<OutEvent> = Vec::new();
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(15));
-        let mut strips: Option<Vec<(String, f32, f32)>> = None;
+        let mut strips: Option<Vec<(String, f32, f32, Option<(f32, f32, bool)>)>> = None;
         let (events, index, playing, paused, level, db, lr, slevel, sdb, slr) = {
             let mut c = lock_ctl(&ctl);
             let Ctl { player, loader } = &mut *c;
@@ -392,7 +399,7 @@ fn control_loop(
             if meters_on.load(Ordering::Relaxed) && last_emit.elapsed() >= Duration::from_millis(33) {
                 let mut list = g.core.plan.take_meters();
                 let (l, r) = (g.core.monitor_peak_l, g.core.monitor_peak_r);
-                list.push(("master".to_string(), l, r));
+                list.push(("master".to_string(), l, r, None));
                 strips = Some(list);
             }
             drop(g);
@@ -450,7 +457,10 @@ fn control_loop(
                 stream_db_r,
             });
             if let Some(list) = strips.take() {
-                let list: Vec<StripMeter> = list.into_iter().map(|(key, l, r)| StripMeter { key, l, r }).collect();
+                let list: Vec<StripMeter> = list
+                    .into_iter()
+                    .map(|(key, l, r, g)| StripMeter { key, l, r, gi: g.map(|x| x.0), gg: g.map(|x| x.1), go: g.map(|x| x.2) })
+                    .collect();
                 let _ = app.emit("engine://meters", list);
             }
             last_emit = std::time::Instant::now();

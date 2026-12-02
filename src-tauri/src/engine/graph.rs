@@ -685,14 +685,15 @@ impl Plan {
     }
 
     /// Picos de cada canal y bus desde la ultima lectura (y los reinicia).
-    pub fn take_meters(&mut self) -> Vec<(String, f32, f32)> {
+    /// Los canales con puerta de ruido llevan además (entrada, ganancia, abierta).
+    pub fn take_meters(&mut self) -> Vec<(String, f32, f32, Option<(f32, f32, bool)>)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
-            out.push((c.key.clone(), c.meter.l, c.meter.r));
+            out.push((c.key.clone(), c.meter.l, c.meter.r, c.gate.as_mut().map(|g| g.take_meter())));
             c.meter = Meter::default();
         }
         for b in self.buses.iter_mut() {
-            out.push((b.key.clone(), b.meter.l, b.meter.r));
+            out.push((b.key.clone(), b.meter.l, b.meter.r, None));
             b.meter = Meter::default();
         }
         out
