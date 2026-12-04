@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { MAXIMIZER_DEFAULT, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
+import { MAXIMIZER_DEFAULT, VOICE_DEFAULT, type VoiceSettings, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
 import { Help } from "./Help";
 import { levelerOf } from "../leveler";
 import type { LiveMeter } from "./GatePanel";
@@ -746,6 +746,234 @@ export function MaximizerPanel({
           help="Corto (10–50 ms): más fuerte pero puede distorsionar los graves. Largo (200–500 ms): más limpio, menos nivel."
           onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
       )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ procesador de voz
+
+type Coefs = { b: [number, number, number]; a: [number, number] };
+const RATE = 48000;
+function bq(kind: "hp" | "peak", f0: number, q: number, gainDb = 0): Coefs {
+  const w = (2 * Math.PI * f0) / RATE;
+  const sn = Math.sin(w);
+  const cs = Math.cos(w);
+  const alpha = sn / (2 * q);
+  if (kind === "peak") {
+    const A = 10 ** (gainDb / 40);
+    const a0 = 1 + alpha / A;
+    return { b: [(1 + alpha * A) / a0, (-2 * cs) / a0, (1 - alpha * A) / a0], a: [(-2 * cs) / a0, (1 - alpha / A) / a0] };
+  }
+  const a0 = 1 + alpha;
+  return { b: [(1 + cs) / 2 / a0, -(1 + cs) / a0, (1 + cs) / 2 / a0], a: [(-2 * cs) / a0, (1 - alpha) / a0] };
+}
+/** Respuesta (dB) de un biquad a la frecuencia f. */
+function magDb(c: Coefs, f: number): number {
+  const w = (2 * Math.PI * f) / RATE;
+  const re = (k: number[]) => k[0] + k[1] * Math.cos(-w) + k[2] * Math.cos(-2 * w);
+  const im = (k: number[]) => k[1] * Math.sin(-w) + k[2] * Math.sin(-2 * w);
+  const num = Math.hypot(re(c.b), im(c.b));
+  const den = Math.hypot(re([1, c.a[0], c.a[1]]), im([1, c.a[0], c.a[1]]));
+  return 20 * Math.log10(Math.max(num / den, 1e-9));
+}
+function voiceCurve(v: VoiceSettings): (f: number) => number {
+  const parts: Coefs[] = [];
+  if (v.hpfHz >= 20) parts.push(bq("hp", v.hpfHz, Math.SQRT1_2), bq("hp", v.hpfHz, Math.SQRT1_2));
+  const qs = [0.9, 1.2, 0.8];
+  [
+    [v.bodyDb, v.bodyHz],
+    [v.mudDb, v.mudHz],
+    [v.presenceDb, v.presenceHz],
+  ].forEach(([db, hz], i) => {
+    if (Math.abs(db) >= 0.05) parts.push(bq("peak", hz, qs[i], db));
+  });
+  return (f) => parts.reduce((acc, c) => acc + magDb(c, f), 0);
+}
+
+type VNode = "hpf" | "body" | "mud" | "presence";
+const VNODES: { id: VNode; name: string; color: string; fMin: number; fMax: number; gMin: number; gMax: number }[] = [
+  { id: "hpf", name: "Filtro de graves", color: "#8a96a8", fMin: 40, fMax: 200, gMin: 0, gMax: 0 },
+  { id: "body", name: "Cuerpo", color: "#f39b3a", fMin: 100, fMax: 300, gMin: -6, gMax: 6 },
+  { id: "mud", name: "Barro", color: "#c86bd8", fMin: 250, fMax: 800, gMin: -10, gMax: 4 },
+  { id: "presence", name: "Presencia", color: "#3ac6b0", fMin: 2000, fMax: 8000, gMin: -4, gMax: 10 },
+];
+const V_PRESETS: { name: string; hint: string; v: Partial<VoiceSettings> }[] = [
+  { name: "Voz grave", hint: "Locutor de voz grave: menos barro, más claridad", v: { hpfHz: 80, bodyDb: 1, bodyHz: 150, mudDb: -3, mudHz: 350, presenceDb: 3, presenceHz: 3500, deess: 4 } },
+  { name: "Voz aguda", hint: "Voz aguda: algo de cuerpo y presencia suave", v: { hpfHz: 100, bodyDb: 2, bodyHz: 200, mudDb: -1, mudHz: 450, presenceDb: 2, presenceHz: 4500, deess: 5 } },
+  { name: "Locutor FM", hint: "Voz de radio, cercana y por delante", v: { hpfHz: 90, bodyDb: 2, bodyHz: 170, mudDb: -3, mudHz: 400, presenceDb: 4, presenceHz: 4000, deess: 5 } },
+  { name: "Entrevista", hint: "Invitados y micros de mesa: más limpio y entendible", v: { hpfHz: 120, bodyDb: 0, bodyHz: 180, mudDb: -2, mudHz: 500, presenceDb: 3, presenceHz: 3000, deess: 3 } },
+];
+
+/**
+ * Procesador de voz del locutor: la curva de ecualización con sus puntos
+ * arrastrables (filtro de graves, cuerpo, barro y presencia) y el de-esser.
+ */
+export function VoicePanel({
+  owner,
+  label,
+  store,
+  meterKey,
+  onChange,
+}: {
+  owner: { voice?: VoiceSettings };
+  label: string;
+  store: Store;
+  meterKey: string;
+  onChange: (v: VoiceSettings) => void;
+}) {
+  const saved: VoiceSettings = { ...VOICE_DEFAULT, ...(owner.voice ?? {}) };
+  const { v, preview, commit } = useDraft(saved, onChange);
+  const set = (p: Partial<VoiceSettings>) => commit({ ...v, ...p });
+
+  const W = 360;
+  const H = 170;
+  const F0 = 20;
+  const F1 = 20000;
+  const G = 15;
+  const X = (f: number) => (Math.log10(f / F0) / Math.log10(F1 / F0)) * W;
+  const Fx = (x: number) => F0 * 10 ** ((x / W) * Math.log10(F1 / F0));
+  const Y = (db: number) => H / 2 - (clamp(db, -G, G) / G) * (H / 2 - 6);
+  const Gy = (y: number) => ((H / 2 - y) / (H / 2 - 6)) * G;
+  const curve = voiceCurve(v);
+  let path = "";
+  for (let x = 0; x <= W; x += 3) path += `${x === 0 ? "M" : "L"}${x} ${Y(curve(Fx(x))).toFixed(1)}`;
+  const nodePos = (id: VNode): [number, number] => {
+    if (id === "hpf") return [X(Math.max(v.hpfHz, 40)), Y(curve(Math.max(v.hpfHz, 40)))];
+    if (id === "body") return [X(v.bodyHz), Y(v.bodyDb)];
+    if (id === "mud") return [X(v.mudHz), Y(v.mudDb)];
+    return [X(v.presenceHz), Y(v.presenceDb)];
+  };
+  const svg = useRef<SVGSVGElement | null>(null);
+  const drag = useRef<VNode | null>(null);
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = svg.current!.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H] as const;
+  };
+  const moveTo = (id: VNode, x: number, y: number): VoiceSettings => {
+    const n = VNODES.find((k) => k.id === id)!;
+    const f = Math.round(clamp(Fx(x), id === "hpf" ? 30 : n.fMin, n.fMax));
+    const g = Math.round(clamp(Gy(y), n.gMin, n.gMax) * 2) / 2;
+    if (id === "hpf") return { ...v, hpfHz: f < 38 ? 0 : f };
+    if (id === "body") return { ...v, bodyHz: f, bodyDb: g };
+    if (id === "mud") return { ...v, mudHz: f, mudDb: g };
+    return { ...v, presenceHz: f, presenceDb: g };
+  };
+
+  const dsBar = useRef<HTMLDivElement | null>(null);
+  const dsTxt = useRef<HTMLSpanElement | null>(null);
+  const ds = useRef(0);
+  useMeterLoop(store, meterKey, (m) => {
+    const g = m?.vd ?? 0;
+    ds.current = g < ds.current ? g : ds.current + (g - ds.current) * 0.15;
+    if (dsBar.current) dsBar.current.style.width = `${clamp((-ds.current / 12) * 100, 0, 100)}%`;
+    if (dsTxt.current) dsTxt.current.textContent = m?.vd !== undefined ? `${ds.current.toFixed(1)} dB` : "—";
+  });
+
+  const fmtHz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(1).replace(".", ",")} kHz` : `${Math.round(f)} Hz`);
+  return (
+    <div className="gp dp">
+      <div className="gp-head">
+        <label className="check-row">
+          <input type="checkbox" checked={v.enabled} aria-label={`Procesador de voz de ${label}`} onChange={(e) => set({ enabled: e.target.checked })} />
+          <span>Procesador de voz</span>
+        </label>
+        <Help>
+          Da presencia a la voz del locutor. Arrastra los puntos de la curva: el gris es el filtro de
+          graves (quita golpes y retumbe; a la izquierda del todo se apaga); naranja, el cuerpo de la voz;
+          morado, el «barro» (bajarlo quita el sonido de caja); verde, la presencia (subirla pone la voz por
+          delante). El de-esser suaviza las «s» que la presencia afila. Va después de la puerta y antes
+          del nivelador y el compresor. En canales mono se procesa una sola vez.
+        </Help>
+        <span className="gp-grow" />
+        <span className="gp-gr">De-esser <span ref={dsTxt}>—</span></span>
+      </div>
+
+      <svg
+        ref={svg}
+        viewBox={`0 0 ${W} ${H}`}
+        className="dp-eq"
+        onPointerDown={(e) => {
+          const [x, y] = local(e);
+          let best: VNode | null = null;
+          let bd = 22;
+          for (const n of VNODES) {
+            const [nx, ny] = nodePos(n.id);
+            const d = Math.hypot(nx - x, ny - y);
+            if (d < bd) {
+              bd = d;
+              best = n.id;
+            }
+          }
+          drag.current = best;
+          if (best) e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current || !(e.buttons & 1)) return;
+          const [x, y] = local(e);
+          preview(moveTo(drag.current, x, y));
+        }}
+        onPointerUp={(e) => {
+          if (!drag.current) return;
+          const [x, y] = local(e);
+          commit(moveTo(drag.current, x, y));
+          drag.current = null;
+        }}
+      >
+        {[50, 100, 200, 500, 1000, 2000, 5000, 10000].map((f) => (
+          <g key={f} className="dp-grid">
+            <line x1={X(f)} y1={0} x2={X(f)} y2={H} />
+            <text x={X(f) + 2} y={H - 3}>{f >= 1000 ? `${f / 1000}k` : f}</text>
+          </g>
+        ))}
+        {[-12, -6, 6, 12].map((d) => (
+          <g key={d} className="dp-grid">
+            <line x1={0} y1={Y(d)} x2={W} y2={Y(d)} />
+            <text x={2} y={Y(d) - 2}>{d > 0 ? `+${d}` : d}</text>
+          </g>
+        ))}
+        <line x1={0} y1={Y(0)} x2={W} y2={Y(0)} className="dp-unity" />
+        <path d={`${path}L${W} ${H}L0 ${H}Z`} className="dp-eq-fill" />
+        <path d={path} className="dp-curve-path" />
+        {VNODES.map((n) => {
+          const [x, y] = nodePos(n.id);
+          const off = n.id === "hpf" && v.hpfHz < 20;
+          return <circle key={n.id} cx={x} cy={y} r={7} fill={off ? "#3a4250" : n.color} className="dp-eq-node" />;
+        })}
+      </svg>
+      <div className="dp-eq-legend">
+        {VNODES.map((n) => {
+          const val =
+            n.id === "hpf"
+              ? v.hpfHz >= 20
+                ? fmtHz(v.hpfHz)
+                : "apagado"
+              : n.id === "body"
+                ? `${fmtDb(v.bodyDb)} dB · ${fmtHz(v.bodyHz)}`
+                : n.id === "mud"
+                  ? `${fmtDb(v.mudDb)} dB · ${fmtHz(v.mudHz)}`
+                  : `${fmtDb(v.presenceDb)} dB · ${fmtHz(v.presenceHz)}`;
+          return (
+            <span key={n.id}>
+              <i style={{ background: n.color }} /> {n.name}: <b>{val}</b>
+            </span>
+          );
+        })}
+      </div>
+
+      <div className="gp-presets">
+        {V_PRESETS.map((p) => (
+          <button key={p.name} type="button" className="btn btn-sm" title={p.hint} onClick={() => set({ ...p.v, enabled: true })}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+
+      <Slider text="De-esser" min={0} max={10} step={1} value={v.deess} show={(x) => (x === 0 ? "Apagado" : String(x))}
+        help="Cuánto suaviza las «s» y «z» (banda de 6 kHz hacia arriba). 3–5 es lo normal; súbelo si las eses pitan, sobre todo con mucha presencia o con el maximizador."
+        onPreview={(x) => preview({ ...v, deess: x })} onCommit={(x) => commit({ ...v, deess: x })} />
+      <div className="dp-ds-track" title="Reducción del de-esser (0 a −12 dB)">
+        <div className="dp-ds-fill" ref={dsBar} />
+      </div>
     </div>
   );
 }

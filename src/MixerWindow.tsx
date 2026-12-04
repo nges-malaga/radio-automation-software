@@ -14,7 +14,7 @@ import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState } from "./bridge";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
-import { CompressorPanel, LevelerPanel, MaximizerPanel } from "./components/DynPanels";
+import { CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
 import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
@@ -1137,7 +1137,7 @@ function ChannelStrip({
   onPatch: (patch: Partial<MixerChannel>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "gate" | "leveler" | "comp" | "max" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
+  const [pop, setPop] = useState<"" | "insert" | "gate" | "voice" | "leveler" | "comp" | "max" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
   const close = useCallback(() => setPop(""), []);
   const sends = ch.sends ?? [];
   const busName = (id: string) => (id === IA_SEND ? "IA" : buses.find((b) => b.id === id)?.name ?? "—");
@@ -1324,6 +1324,17 @@ function ChannelStrip({
         </button>
         <Pop open={pop === "gate"} onClose={close} wide>
           <GatePanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(gate) => onPatch({ gate })} />
+        </Pop>
+        <button
+          type="button"
+          className={`mx-slot ${ch.voice?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+          title="Procesador de voz: filtro, ecualizador y de-esser (clic para ajustar)"
+          onClick={() => setPop(pop === "voice" ? "" : "voice")}
+        >
+          {ch.voice?.enabled ? `Voz +${ch.voice.presenceDb} pres.` : "Voz"}
+        </button>
+        <Pop open={pop === "voice"} onClose={close} wide>
+          <VoicePanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} onChange={(voice) => onPatch({ voice })} />
         </Pop>
         <button
           type="button"

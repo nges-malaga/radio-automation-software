@@ -3,6 +3,7 @@ import type {
   CompressorSettings,
   InsertSettings,
   MaximizerSettings,
+  VoiceSettings,
   Settings,
   VUStereoLevel,
 } from "./types";
@@ -113,6 +114,8 @@ export class SoundMixer {
   private maxReady = false;
   private maxMeters = new Map<string, { gr: number; in: number; out: number; bands: number[] | null }>();
   private maxNodes: AudioWorkletNode[] = [];
+  private voiceReady = false;
+  private voiceMeters = new Map<string, number>();
   private meterData = new Float32Array(new ArrayBuffer(256 * 4));
   /** Faders por tira para moverlos en vivo sin rehacer la consola */
   private liveFaders = new Map<string, { gain: GainNode; open: boolean }>();
@@ -234,6 +237,14 @@ export class SoundMixer {
     this.apply(this.config);
     // El maximizador va en un AudioWorklet: hasta que carga, la consola va
     // sin él; al cargar se rehace si algún canal o bus lo tiene activo.
+    void this.ctx.audioWorklet
+      .addModule(new URL("/voice-worklet.js", window.location.href).href)
+      .then(() => {
+        this.voiceReady = true;
+        const c = this.config;
+        if ((c.mixerChannels ?? []).some((o) => o.voice?.enabled)) this.apply(c);
+      })
+      .catch(() => undefined);
     void this.ctx.audioWorklet
       .addModule(new URL("/maximizer-worklet.js", window.location.href).href)
       .then(() => {
@@ -359,6 +370,7 @@ export class SoundMixer {
     }
     this.stripMeters.clear();
     this.maxMeters.clear();
+    this.voiceMeters.clear();
     for (const n of this.maxNodes) {
       n.port.onmessage = null;
       n.port.postMessage("stop");
@@ -492,7 +504,7 @@ export class SoundMixer {
       const compIn = this.compressorFor(ch, this.maximizerFor(`ch:${ch.id}`, ch, head));
       if (lv) lv.output.connect(compIn);
       // La senal entra por el insert y el nivelador (si los hay) y luego pasa por el fader.
-      const insertEntry = insertFor(`ch:${ch.id}`, ch, lv ? lv.input : compIn);
+      const insertEntry = insertFor(`ch:${ch.id}`, ch, this.voiceFor(`ch:${ch.id}`, ch, lv ? lv.input : compIn));
       // Trim, antes de inserts y fader (el AGC solo existe en el motor nativo).
       const entry = this.ctx.createGain();
       entry.gain.value = dbToGain(ch.inputGainDb ?? 0);
@@ -623,6 +635,35 @@ export class SoundMixer {
     this.callSources.delete(id);
   }
 
+  /** Procesador de voz del canal (si esta activo y su AudioWorklet cargó):
+   *  devuelve el nodo de entrada. */
+  private voiceFor(key: string, owner: { voice?: VoiceSettings }, next: GainNode): GainNode {
+    const v = owner.voice;
+    if (!v?.enabled || !this.voiceReady) return next;
+    let node: AudioWorkletNode;
+    try {
+      node = new AudioWorkletNode(this.ctx, "omnicaster-voice", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        channelCount: 2,
+        channelCountMode: "explicit",
+        processorOptions: { ...v },
+      });
+    } catch {
+      return next;
+    }
+    this.maxNodes.push(node);
+    node.port.onmessage = (e: MessageEvent<{ ds: number }>) => {
+      this.voiceMeters.set(key, e.data.ds);
+    };
+    const input = this.ctx.createGain();
+    input.connect(node);
+    node.connect(next);
+    this.faders.push(input, node as unknown as GainNode);
+    return input;
+  }
+
   /** Maximizador del canal/bus (si esta activo y el AudioWorklet cargó):
    *  devuelve el nodo de entrada. */
   private maximizerFor(key: string, owner: { maximizer?: MaximizerSettings }, next: GainNode): GainNode {
@@ -740,8 +781,8 @@ export class SoundMixer {
   }
 
   /** Picos actuales de cada canal y bus (lineales, 0..1+). */
-  getStripMeters(): { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number; mb?: number[] }[] {
-    const out: { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number; mb?: number[] }[] = [];
+  getStripMeters(): { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number; mb?: number[]; vd?: number }[] {
+    const out: { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number; mb?: number[]; vd?: number }[] = [];
     const data = this.meterData;
     const peak = (a: AnalyserNode) => {
       a.getFloatTimeDomainData(data);
@@ -756,6 +797,8 @@ export class SoundMixer {
           ? { key, l: peak(m.l), r: peak(m.r), mi: mx.in, mo: mx.out, ma: mx.gr, ...(mx.bands ? { mb: mx.bands } : {}) }
           : { key, l: peak(m.l), r: peak(m.r) },
       );
+      const vd = this.voiceMeters.get(key);
+      if (vd !== undefined) out[out.length - 1].vd = vd;
     }
     return out;
   }

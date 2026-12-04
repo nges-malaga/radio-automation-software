@@ -15,9 +15,11 @@ pub struct StripDyn {
     pub max: Option<(f32, f32, f32)>,
     /// Multibanda: reducción de cada banda (dB)
     pub maxb: Option<[f32; 5]>,
+    /// Procesador de voz: reducción del de-esser (dB)
+    pub voice: Option<f32>,
 }
 
-use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg};
+use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg, Voice, VoiceCfg};
 use super::vst::{Host as VstHost, PluginCfg};
 use std::sync::Arc;
 
@@ -118,6 +120,8 @@ pub struct ChannelCfg {
     pub insert: InsertCfg,
     /// Puerta de ruido (lo primero, antes de la ganancia de entrada)
     pub gate: GateCfg,
+    /// Procesador de voz (filtro, EQ y de-esser), antes del nivelador
+    pub voice: VoiceCfg,
     pub leveler: LevelerCfg,
     pub compressor: CompressorCfg,
     /// Maximizador (lo ultimo de la cadena, tras los plugins)
@@ -263,6 +267,7 @@ struct Chan {
     input_gain: f32,
     agc: Option<Agc>,
     gate: Option<Gate>,
+    voice: Option<Voice>,
     leveler: Option<Leveler>,
     comp: Option<Compressor>,
     fx: Vec<Arc<VstHost>>,
@@ -620,7 +625,8 @@ impl Plan {
             let leveler = Leveler::new(&c.leveler).map(|lv| lv.carry(pc.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&c.compressor).map(|x| x.carry(pc.and_then(|y| y.comp.as_ref())));
             let max = Maximizer::new(&c.maximizer).map(|m| m.carry(pc.and_then(|y| y.max.as_ref())));
-            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
+            let voice = Voice::new(&c.voice).map(|v| v.carry(pc.and_then(|y| y.voice.as_ref())));
+            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
         }
 
         // Volumen maestro: continua desde el anterior si lo habia.
@@ -708,12 +714,12 @@ impl Plan {
     pub fn take_meters(&mut self) -> Vec<(String, f32, f32, StripDyn)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
-            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()), maxb: c.max.as_mut().and_then(|x| x.take_bands()) };
+            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()), maxb: c.max.as_mut().and_then(|x| x.take_bands()), voice: c.voice.as_mut().map(|v| v.take_meter()) };
             out.push((c.key.clone(), c.meter.l, c.meter.r, dy));
             c.meter = Meter::default();
         }
         for b in self.buses.iter_mut() {
-            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()), maxb: b.max.as_mut().and_then(|x| x.take_bands()) };
+            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()), maxb: b.max.as_mut().and_then(|x| x.take_bands()), voice: None };
             out.push((b.key.clone(), b.meter.l, b.meter.r, dy));
             b.meter = Meter::default();
         }
@@ -835,8 +841,11 @@ impl Plan {
                 src = &self.mono[..n];
             }
             // Nivelador y compresor del canal (antes del fader).
-            if (c.leveler.is_some() || c.comp.is_some() || !c.fx.is_empty() || c.max.is_some() || c.sync) && src.len() >= n {
+            if (c.voice.is_some() || c.leveler.is_some() || c.comp.is_some() || !c.fx.is_empty() || c.max.is_some() || c.sync) && src.len() >= n {
                 self.lv[..n].copy_from_slice(&src[..n]);
+                if let Some(v) = c.voice.as_mut() {
+                    v.process(&mut self.lv[..n], c.mono != 0);
+                }
                 if let Some(lv) = c.leveler.as_mut() {
                     lv.process(&mut self.lv[..n], frames);
                 }

@@ -487,6 +487,9 @@ pub struct MixerChannel {
     /// Puerta de ruido (antes de la ganancia de entrada)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gate: Option<GateSettings>,
+    /// Procesador de voz (motor nativo y web)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<serde_json::Value>,
     pub leveler: LevelerSettings,
     pub compressor: CompressorSettings,
     /// Maximizador (motor nativo)
@@ -517,6 +520,7 @@ impl Default for MixerChannel {
             gain_db: 0.0,
             muted: false,
             gate: None,
+            voice: None,
             leveler: LevelerSettings::default(),
             compressor: CompressorSettings::default(),
             maximizer: None,

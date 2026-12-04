@@ -217,6 +217,20 @@ impl Biquad {
         }
     }
 
+    /// Campana (EQ paramétrico, RBJ).
+    fn peaking(rate: f32, f0: f32, q: f32, gain_db: f32) -> Self {
+        let a = 10f32.powf(gain_db / 40.0);
+        let w = 2.0 * std::f32::consts::PI * f0 / rate;
+        let (sn, cs) = w.sin_cos();
+        let alpha = sn / (2.0 * q);
+        let a0 = 1.0 + alpha / a;
+        Biquad {
+            b: [(1.0 + alpha * a) / a0, -2.0 * cs / a0, (1.0 - alpha * a) / a0],
+            a: [-2.0 * cs / a0, (1.0 - alpha / a) / a0],
+            z: [[0.0; 2]; 2],
+        }
+    }
+
     fn allpass(rate: f32, f0: f32, q: f32) -> Self {
         let w = 2.0 * std::f32::consts::PI * f0 / rate;
         let (sn, cs) = w.sin_cos();
@@ -1002,5 +1016,207 @@ mod maximizer_tests {
             let e = orig[k * 2] * g;
             assert!((a - e).abs() < 1e-4, "{k}: {a} vs {e}");
         }
+    }
+}
+
+
+// ------------------------------------------------------------ procesador de voz
+
+/// Procesador de voz del locutor: filtro de graves, ecualizador de tres
+/// mandos (cuerpo, barro, presencia) y de-esser.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceCfg {
+    pub enabled: bool,
+    /// Filtro de graves (Hz); 0 = sin filtro
+    pub hpf_hz: f64,
+    /// Cuerpo, campana en `body_hz` (dB)
+    pub body_db: f64,
+    pub body_hz: f64,
+    /// Barro, campana en `mud_hz` (dB; normalmente negativo)
+    pub mud_db: f64,
+    pub mud_hz: f64,
+    /// Presencia, campana en `presence_hz` (dB)
+    pub presence_db: f64,
+    pub presence_hz: f64,
+    /// De-esser: 0 apagado .. 10 máximo
+    pub deess: f64,
+}
+
+impl Default for VoiceCfg {
+    fn default() -> Self {
+        VoiceCfg { enabled: false, hpf_hz: 90.0, body_db: 0.0, body_hz: 180.0, mud_db: -2.0, mud_hz: 400.0, presence_db: 3.0, presence_hz: 4000.0, deess: 4.0 }
+    }
+}
+
+/// Q de las campanas (cuerpo, barro, presencia).
+pub const VOICE_Q: [f32; 3] = [0.9, 1.2, 0.8];
+/// Banda del de-esser (Hz).
+pub const DEESS_HZ: f32 = 6000.0;
+
+#[derive(Clone)]
+pub struct Voice {
+    hpf: Option<[Biquad; 2]>,
+    eq: Vec<Biquad>,
+    ds_on: bool,
+    /// Corte en dos (Linkwitz-Riley): suman la señal sin huecos ni picos
+    ds_lo: Lr4,
+    ds_hi: Lr4,
+    ds_thr: f32,
+    ds_env: f32,
+    ds_att: f32,
+    ds_rel: f32,
+    ds_gr: f32,
+    gr_max: f32,
+}
+
+impl Voice {
+    pub fn new(cfg: &VoiceCfg) -> Option<Voice> {
+        if !cfg.enabled {
+            return None;
+        }
+        let rate = 48_000.0;
+        let q = std::f32::consts::FRAC_1_SQRT_2;
+        let hpf = (cfg.hpf_hz >= 20.0).then(|| {
+            let f = cfg.hpf_hz.clamp(20.0, 300.0) as f32;
+            [Biquad::highpass(rate, f, q), Biquad::highpass(rate, f, q)]
+        });
+        let mut eq = Vec::new();
+        for (db, hz, qq) in [(cfg.body_db, cfg.body_hz, VOICE_Q[0]), (cfg.mud_db, cfg.mud_hz, VOICE_Q[1]), (cfg.presence_db, cfg.presence_hz, VOICE_Q[2])] {
+            let db = db.clamp(-12.0, 12.0) as f32;
+            if db.abs() >= 0.05 {
+                eq.push(Biquad::peaking(rate, hz.clamp(40.0, 16_000.0) as f32, qq, db));
+            }
+        }
+        let amount = cfg.deess.clamp(0.0, 10.0) as f32;
+        let coef = |ms: f32| (-1.0 / (ms * 0.001 * rate)).exp();
+        Some(Voice {
+            hpf,
+            eq,
+            ds_on: amount > 0.0,
+            ds_lo: Lr4::low(DEESS_HZ),
+            ds_hi: Lr4::high(DEESS_HZ),
+            // Más cantidad = actúa antes (umbral más bajo de la banda de las «s»)
+            ds_thr: -12.0 - 2.5 * amount,
+            ds_env: 0.0,
+            ds_att: coef(1.0),
+            ds_rel: coef(60.0),
+            ds_gr: 0.0,
+            gr_max: 0.0,
+        })
+    }
+
+    /// Conserva filtros y envolventes al rehacer la mesa.
+    pub fn carry(mut self, prev: Option<&Voice>) -> Voice {
+        if let Some(p) = prev {
+            if let (Some(h), Some(ph)) = (self.hpf.as_mut(), p.hpf.as_ref()) {
+                h[0].z = ph[0].z;
+                h[1].z = ph[1].z;
+            }
+            if self.eq.len() == p.eq.len() {
+                for (e, pe) in self.eq.iter_mut().zip(p.eq.iter()) {
+                    e.z = pe.z;
+                }
+            }
+            self.ds_lo = p.ds_lo;
+            self.ds_hi = p.ds_hi;
+            self.ds_env = p.ds_env;
+            self.ds_gr = p.ds_gr;
+        }
+        self
+    }
+
+    /// Máxima reducción del de-esser desde la última lectura (dB, <= 0).
+    pub fn take_meter(&mut self) -> f32 {
+        let m = self.gr_max;
+        self.gr_max = 0.0;
+        m
+    }
+
+    #[inline]
+    fn chain(&mut self, ch: usize, mut x: f32) -> f32 {
+        if let Some(h) = self.hpf.as_mut() {
+            let y = h[0].tick(ch, x);
+            x = h[1].tick(ch, y);
+        }
+        for e in self.eq.iter_mut() {
+            x = e.tick(ch, x);
+        }
+        x
+    }
+
+    /// `mono`: L y R son iguales (micro): se procesa una vez y se copia.
+    pub fn process(&mut self, buf: &mut [f32], mono: bool) {
+        for f in buf.chunks_exact_mut(2) {
+            let l = self.chain(0, f[0]);
+            let r = if mono { l } else { self.chain(1, f[1]) };
+            if !self.ds_on {
+                f[0] = l;
+                f[1] = r;
+                continue;
+            }
+            // De-esser de banda partida: baja solo la parte aguda cuando las
+            // «s» pasan del umbral.
+            let ll = self.ds_lo.tick(0, l);
+            let hl = self.ds_hi.tick(0, l);
+            let (lr, hr) = if mono { (ll, hl) } else { (self.ds_lo.tick(1, r), self.ds_hi.tick(1, r)) };
+            let pk = hl.abs().max(hr.abs());
+            let co = if pk > self.ds_env { self.ds_att } else { self.ds_rel };
+            self.ds_env = pk + co * (self.ds_env - pk);
+            let lvl = 20.0 * self.ds_env.max(1e-9).log10();
+            let want = (-(lvl - self.ds_thr) * 0.75).clamp(-12.0, 0.0);
+            let c2 = if want < self.ds_gr { self.ds_att } else { self.ds_rel };
+            self.ds_gr = want + c2 * (self.ds_gr - want);
+            if self.ds_gr < self.gr_max {
+                self.gr_max = self.ds_gr;
+            }
+            let g = 10f32.powf(self.ds_gr / 20.0);
+            f[0] = ll + g * hl;
+            f[1] = if mono { f[0] } else { lr + g * hr };
+        }
+    }
+}
+
+#[cfg(test)]
+mod voice_tests {
+    use super::*;
+
+    fn level(cfg: &VoiceCfg, freq: f32, amp: f32) -> f32 {
+        let mut v = Voice::new(cfg).unwrap();
+        let (mut ei, mut eo) = (0.0f64, 0.0f64);
+        let mut buf = vec![0.0f32; 96_000];
+        for (k, f) in buf.chunks_exact_mut(2).enumerate() {
+            let x = amp * (2.0 * std::f32::consts::PI * freq * k as f32 / 48_000.0).sin();
+            f[0] = x;
+            f[1] = x;
+        }
+        let orig = buf.clone();
+        v.process(&mut buf, true);
+        for (a, b) in orig.chunks_exact(2).zip(buf.chunks_exact(2)).skip(24_000) {
+            ei += (a[0] * a[0]) as f64;
+            eo += (b[0] * b[0]) as f64;
+            assert_eq!(b[0], b[1]);
+        }
+        (10.0 * (eo / ei).log10()) as f32
+    }
+
+    #[test]
+    fn eq_shapes_the_voice() {
+        let cfg = VoiceCfg { enabled: true, deess: 0.0, ..Default::default() };
+        // Graves cortados, barro bajado, presencia subida, el resto casi igual
+        assert!(level(&cfg, 40.0, 0.1) < -6.0);
+        assert!((level(&cfg, 400.0, 0.1) - -2.0).abs() < 0.3);
+        assert!((level(&cfg, 4000.0, 0.1) - 3.0).abs() < 0.3);
+        assert!(level(&cfg, 1200.0, 0.1).abs() < 1.0);
+    }
+
+    #[test]
+    fn deesser_tames_loud_sibilance_only() {
+        let cfg = VoiceCfg { enabled: true, hpf_hz: 0.0, body_db: 0.0, mud_db: 0.0, presence_db: 0.0, deess: 8.0, ..Default::default() };
+        // «s» fuerte a 7 kHz: baja; voz a 300 Hz: no se toca
+        assert!(level(&cfg, 7000.0, 0.5) < -3.0);
+        assert!(level(&cfg, 300.0, 0.5).abs() < 0.3);
+        // «s» suave: casi no actúa
+        assert!(level(&cfg, 7000.0, 0.01) > -1.0);
     }
 }

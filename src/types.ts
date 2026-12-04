@@ -640,6 +640,8 @@ export interface MixerChannel {
   compressor?: CompressorSettings;
   /** Maximizador (motor nativo), lo último de la cadena */
   maximizer?: MaximizerSettings;
+  /** Procesador de voz (solo canales): filtro, EQ y de-esser */
+  voice?: VoiceSettings;
   plugins?: PluginSlot[];
   /** En el grupo que se sincroniza (compensación de latencia de plugins) */
   sync?: boolean;
@@ -1357,3 +1359,20 @@ export interface MaximizerSettings {
 export type MaximizerProfile = "transparente" | "radio" | "urbano" | "hablado";
 
 export const MAXIMIZER_DEFAULT: MaximizerSettings = { enabled: false, thresholdDb: -6, ceilingDb: -1, releaseMs: 100, autoRelease: true, mode: "single", profile: "radio" };
+
+/** Procesador de voz del locutor. */
+export interface VoiceSettings {
+  enabled: boolean;
+  /** Filtro de graves (Hz); 0 = sin filtro */
+  hpfHz: number;
+  bodyDb: number;
+  bodyHz: number;
+  mudDb: number;
+  mudHz: number;
+  presenceDb: number;
+  presenceHz: number;
+  /** De-esser 0..10 */
+  deess: number;
+}
+
+export const VOICE_DEFAULT: VoiceSettings = { enabled: false, hpfHz: 90, bodyDb: 0, bodyHz: 180, mudDb: -2, mudHz: 400, presenceDb: 3, presenceHz: 4000, deess: 4 };

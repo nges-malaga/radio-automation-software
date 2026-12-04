@@ -190,6 +190,9 @@ struct StripMeter {
     /// Multibanda: reducción de cada banda (dB)
     #[serde(skip_serializing_if = "Option::is_none")]
     mb: Option<[f32; 5]>,
+    /// Procesador de voz: reducción del de-esser (dB)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vd: Option<f32>,
 }
 
 fn lock_ctl(ctl: &Arc<Mutex<Ctl>>) -> std::sync::MutexGuard<'_, Ctl> {
@@ -523,7 +526,7 @@ fn control_loop(
                 let list: Vec<StripMeter> = list
                     .into_iter()
                     .map(|(key, l, r, d)| {
-                        let (g, lv, cp, mx, mb) = (d.gate, d.lv, d.comp, d.max, d.maxb);
+                        let (g, lv, cp, mx, mb, vd) = (d.gate, d.lv, d.comp, d.max, d.maxb, d.voice);
                         StripMeter {
                             key, l, r,
                             gi: g.map(|x| x.0), gg: g.map(|x| x.1), go: g.map(|x| x.2),
@@ -531,6 +534,7 @@ fn control_loop(
                             ci: cp.map(|x| x.0), cr: cp.map(|x| x.1),
                             mi: mx.map(|x| x.0), mo: mx.map(|x| x.1), ma: mx.map(|x| x.2),
                             mb,
+                            vd,
                         }
                     })
                     .collect();

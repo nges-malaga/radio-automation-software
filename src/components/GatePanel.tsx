@@ -26,6 +26,8 @@ export type LiveMeter = {
   ma?: number;
   /** Multibanda: reducción de cada banda (dB) */
   mb?: number[];
+  /** Procesador de voz: reducción del de-esser (dB) */
+  vd?: number;
 };
 
 const MIN_DB = -80;
