@@ -566,7 +566,6 @@ export function MaximizerPanel({
   label,
   store,
   meterKey,
-  isNative,
   onChange,
 }: {
   owner: { maximizer?: MaximizerSettings };
@@ -692,7 +691,6 @@ export function MaximizerPanel({
           help="Corto (10–50 ms): más fuerte pero puede distorsionar los graves. Largo (200–500 ms): más limpio, menos nivel."
           onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
       )}
-      {!isNative && <p className="hint">Solo funciona con el motor nativo.</p>}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type {
   CompressorSettings,
   InsertSettings,
+  MaximizerSettings,
   Settings,
   VUStereoLevel,
 } from "./types";
@@ -108,6 +109,10 @@ export class SoundMixer {
   private busFaders = new Map<string, AudioNode>();
   /** Medidores por tira (izquierda y derecha) para la ventana Mixer */
   private stripMeters = new Map<string, { l: AnalyserNode; r: AnalyserNode }>();
+  /** Maximizador (AudioWorklet): listo para usarse y sus últimas lecturas. */
+  private maxReady = false;
+  private maxMeters = new Map<string, { gr: number; in: number; out: number }>();
+  private maxNodes: AudioWorkletNode[] = [];
   private meterData = new Float32Array(new ArrayBuffer(256 * 4));
   /** Faders por tira para moverlos en vivo sin rehacer la consola */
   private liveFaders = new Map<string, { gain: GainNode; open: boolean }>();
@@ -227,6 +232,16 @@ export class SoundMixer {
     this.streamSplit.connect(this.streamAnalyserL, 0);
     this.streamSplit.connect(this.streamAnalyserR, 1);
     this.apply(this.config);
+    // El maximizador va en un AudioWorklet: hasta que carga, la consola va
+    // sin él; al cargar se rehace si algún canal o bus lo tiene activo.
+    void this.ctx.audioWorklet
+      .addModule(new URL("/maximizer-worklet.js", window.location.href).href)
+      .then(() => {
+        this.maxReady = true;
+        const c = this.config;
+        if ([...(c.mixerChannels ?? []), ...(c.mixerBuses ?? [])].some((o) => o.maximizer?.enabled)) this.apply(c);
+      })
+      .catch(() => undefined);
   }
 
   apply(config: Config) {
@@ -343,6 +358,12 @@ export class SoundMixer {
       m.r.disconnect();
     }
     this.stripMeters.clear();
+    this.maxMeters.clear();
+    for (const n of this.maxNodes) {
+      n.port.onmessage = null;
+      n.port.postMessage("stop");
+    }
+    this.maxNodes = [];
     this.liveFaders.clear();
     const meterFor = (key: string, node: AudioNode) => {
       const split = this.ctx.createChannelSplitter(2);
@@ -394,7 +415,7 @@ export class SoundMixer {
       this.liveFaders.set(`bus:${bus.id}`, { gain, open: !bus.muted });
       meterFor(`bus:${bus.id}`, pan.output);
       const lv = levelerFor(`bus:${bus.id}`, bus);
-      const busComp = this.compressorFor(bus, gain);
+      const busComp = this.compressorFor(bus, this.maximizerFor(`bus:${bus.id}`, bus, gain));
       if (lv) lv.output.connect(busComp);
       this.busGains.set(
         bus.id,
@@ -468,7 +489,7 @@ export class SoundMixer {
       const pan = panNode.output;
       meterFor(`ch:${ch.id}`, pan);
       const lv = levelerFor(`ch:${ch.id}`, ch);
-      const compIn = this.compressorFor(ch, head);
+      const compIn = this.compressorFor(ch, this.maximizerFor(`ch:${ch.id}`, ch, head));
       if (lv) lv.output.connect(compIn);
       // La senal entra por el insert y el nivelador (si los hay) y luego pasa por el fader.
       const insertEntry = insertFor(`ch:${ch.id}`, ch, lv ? lv.input : compIn);
@@ -602,6 +623,35 @@ export class SoundMixer {
     this.callSources.delete(id);
   }
 
+  /** Maximizador del canal/bus (si esta activo y el AudioWorklet cargó):
+   *  devuelve el nodo de entrada. */
+  private maximizerFor(key: string, owner: { maximizer?: MaximizerSettings }, next: GainNode): GainNode {
+    const m = owner.maximizer;
+    if (!m?.enabled || !this.maxReady) return next;
+    let node: AudioWorkletNode;
+    try {
+      node = new AudioWorkletNode(this.ctx, "omnicaster-maximizer", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        channelCount: 2,
+        channelCountMode: "explicit",
+        processorOptions: { thresholdDb: m.thresholdDb, ceilingDb: m.ceilingDb, releaseMs: m.releaseMs, autoRelease: m.autoRelease },
+      });
+    } catch {
+      return next;
+    }
+    this.maxNodes.push(node);
+    node.port.onmessage = (e: MessageEvent<{ gr: number; in: number; out: number }>) => {
+      this.maxMeters.set(key, e.data);
+    };
+    const input = this.ctx.createGain();
+    input.connect(node);
+    node.connect(next);
+    this.faders.push(input, node as unknown as GainNode);
+    return input;
+  }
+
   /** Compresor del canal/bus (si esta activo): devuelve el nodo de entrada. */
   private compressorFor(owner: { compressor?: CompressorSettings }, next: GainNode): GainNode {
     const c = owner.compressor;
@@ -683,8 +733,8 @@ export class SoundMixer {
   }
 
   /** Picos actuales de cada canal y bus (lineales, 0..1+). */
-  getStripMeters(): { key: string; l: number; r: number }[] {
-    const out: { key: string; l: number; r: number }[] = [];
+  getStripMeters(): { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number }[] {
+    const out: { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number }[] = [];
     const data = this.meterData;
     const peak = (a: AnalyserNode) => {
       a.getFloatTimeDomainData(data);
@@ -692,7 +742,10 @@ export class SoundMixer {
       for (let i = 0; i < data.length; i += 1) m = Math.max(m, Math.abs(data[i]));
       return m;
     };
-    for (const [key, m] of this.stripMeters) out.push({ key, l: peak(m.l), r: peak(m.r) });
+    for (const [key, m] of this.stripMeters) {
+      const mx = this.maxMeters.get(key);
+      out.push(mx ? { key, l: peak(m.l), r: peak(m.r), mi: mx.in, mo: mx.out, ma: mx.gr } : { key, l: peak(m.l), r: peak(m.r) });
+    }
     return out;
   }
 
