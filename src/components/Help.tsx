@@ -93,7 +93,25 @@ export function Help({ children }: { children: ReactNode }) {
 function HelpButton({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
+
+  // Ya pintada: si no cabe por debajo, va encima del (i); si tampoco, se
+  // ajusta a la ventana con desplazamiento. Nunca se sale de la pantalla.
+  useLayoutEffect(() => {
+    if (!open || !pos || pos.maxHeight !== undefined) return;
+    const el = pop.current;
+    const r = btn.current?.getBoundingClientRect();
+    if (!el || !r) return;
+    const h = el.offsetHeight;
+    const vh = window.innerHeight;
+    const below = vh - r.bottom - 6 - 8;
+    const above = r.top - 6 - 8;
+    if (h <= below) setPos({ ...pos, maxHeight: below });
+    else if (h <= above) setPos({ ...pos, top: r.top - 6 - h, maxHeight: above });
+    else if (above > below) setPos({ ...pos, top: 8, maxHeight: Math.max(80, r.top - 6 - 8) });
+    else setPos({ ...pos, maxHeight: Math.max(80, below) });
+  }, [open, pos]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,7 +156,18 @@ function HelpButton({ children }: { children: ReactNode }) {
       {open &&
         pos &&
         createPortal(
-          <div className="help-pop" role="note" style={{ left: pos.left, top: pos.top }}>
+          <div
+            ref={pop}
+            className="help-pop"
+            role="note"
+            style={{
+              left: pos.left,
+              top: pos.top,
+              maxHeight: pos.maxHeight,
+              overflowY: pos.maxHeight !== undefined ? "auto" : undefined,
+              visibility: pos.maxHeight === undefined ? "hidden" : undefined,
+            }}
+          >
             {Array.isArray(children)
               ? children.map((c, i) => (
                   <p key={i} className="help-par">

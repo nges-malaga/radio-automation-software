@@ -5486,3 +5486,12 @@ label .help-inline { margin-left: 6px; }
 .dp-eq-legend b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dp-ds-track { height: 6px; border-radius: 3px; background: #0b0e13; border: 1px solid #2a313d; overflow: hidden; }
 .dp-ds-fill { height: 100%; width: 0; background: linear-gradient(90deg, #f39b3a, #e5533b); }
+
+/* Botón de cerrar de los paneles de la consola */
+.mx-pop { padding-top: 30px; }
+.mx-pop-x {
+  position: absolute; top: 5px; right: 6px; width: 22px; height: 22px; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-strong);
+  background: #11151c; color: var(--text-dim); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2;
+}
+.mx-pop-x:hover { background: #e5533b; border-color: #e5533b; color: #fff; }

@@ -444,7 +444,10 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      const t = e.target as HTMLElement;
+      // Las ayudas (i) se abren fuera del panel: no lo cierran.
+      if (t.closest?.(".help-pop")) return;
+      if (!ref.current?.contains(t)) onClose();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     const t = window.setTimeout(() => document.addEventListener("mousedown", onDoc), 0);
@@ -496,6 +499,9 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
       ref={ref}
       style={pos ? { position: "fixed", left: pos.left, top: pos.top, right: "auto" } : { visibility: "hidden" }}
     >
+      <button type="button" className="mx-pop-x" aria-label="Cerrar" title="Cerrar (Esc)" onClick={onClose}>
+        ×
+      </button>
       {children}
     </div>
   );
