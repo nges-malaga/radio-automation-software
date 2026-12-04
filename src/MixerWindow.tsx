@@ -18,7 +18,7 @@ import { CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./com
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
 import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
-import { busOutputs } from "./types";
+import { busOutputs, NET_INPUT_PREFIX } from "./types";
 import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 
@@ -516,6 +516,13 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
 
 // ------------------------------------------------------------ dispositivos
 
+/** Añade las entradas de red (otros estudios) a las de la tarjeta. */
+function withNet(inputs: Device[], s: Settings | undefined, isNative: boolean): Device[] {
+  const list = isNative ? (s?.netInputs ?? []) : [];
+  if (!list.length) return inputs;
+  return [...inputs, ...list.map((n) => ({ id: NET_INPUT_PREFIX + n.id, label: `Red: ${n.name || n.id}`, kind: "audioinput" as const, channels: 2 }))];
+}
+
 function useDevices(isNative: boolean) {
   const [inputs, setInputs] = useState<Device[]>([]);
   const [outputs, setOutputs] = useState<Device[]>([]);
@@ -688,7 +695,7 @@ export function MixerWindow() {
         commit={commit}
         meters={meters}
         isNative={!!isNative}
-        inputs={inputs}
+        inputs={withNet(inputs, s, !!isNative)}
         webInputs={webInputs}
         insertInputs={insertInputs}
         outputs={outputs}
@@ -725,7 +732,7 @@ export function MixerEmbedded({ settings, onChange }: { settings: Settings; onCh
         commit={onChange}
         meters={meters}
         isNative={isNative}
-        inputs={inputs}
+        inputs={withNet(inputs, settings, isNative)}
         webInputs={webInputs}
         insertInputs={insertInputs}
         outputs={outputs}

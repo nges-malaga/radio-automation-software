@@ -1136,6 +1136,8 @@ export interface Settings {
   relayCodec?: "pcm" | "aac";
   /** Archivo de emisión: grabación continua en tramos de 30 min */
   broadcastArchive?: BroadcastArchive;
+  /** Entradas de red (estudios amigos, otras emisiones) como canales de la mesa */
+  netInputs?: NetInput[];
   /** Grabar cada directo (LIVE) con sus cambios de metadatos */
   liveRecord?: LiveRecordSettings;
   /** Comprobación de presencia durante el directo */
@@ -1332,6 +1334,21 @@ export interface StudioRelay {
   /** Título que se emite mientras manda el estudio ("" = «En directo desde el estudio») */
   title: string;
 }
+
+/** Señal de otro estudio que entra en la mesa como un canal («Red: nombre»). */
+export interface NetInput {
+  id: string;
+  name: string;
+  /** listen: espera la llamada SRT; call: llama por SRT; url: Icecast/HLS/… */
+  mode: "listen" | "call" | "url";
+  host: string;
+  port: number;
+  passphrase: string;
+  latencyMs: number;
+  url: string;
+}
+
+export const NET_INPUT_PREFIX = "net:";
 
 export const STUDIO_RELAY_DEFAULT: StudioRelay = { enabled: false, port: 9720, passphrase: "", latencyMs: 500, holdSecs: 4, fadeSecs: 2, title: "" };
 

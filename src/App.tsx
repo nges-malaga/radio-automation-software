@@ -2983,6 +2983,14 @@ export default function App() {
     [],
   );
 
+  // Entradas de red (estudios amigos): el motor las recibe y las ofrece como
+  // canales de la mesa («Red: nombre»).
+  const netKey = native ? JSON.stringify(settings.netInputs ?? []) : "";
+  useEffect(() => {
+    if (!native) return;
+    native.setNetInputs(settingsRef.current.netInputs ?? []);
+  }, [native, netKey]);
+
   // Relevo (VPS): espera la llamada SRT del estudio. Cuando llega, la lista
   // se pausa con fundido y suena el estudio; si se corta, sigue la lista.
   const relayCfg = settings.studioRelay;

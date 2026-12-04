@@ -296,6 +296,8 @@ pub struct Settings {
     pub relay_codec: String,
     /// Archivo de emisión (grabación continua en tramos de 30 min)
     pub broadcast_archive: crate::archive::ArchiveConfig,
+    /// Entradas de red (estudios amigos) como canales de la mesa
+    pub net_inputs: Vec<serde_json::Value>,
     /// Programa que esta en antena en modo LIVE.
     pub live_program_id: String,
     /// Programas preparados de antemano.
@@ -1261,6 +1263,7 @@ impl Default for Settings {
             relay_send: true,
             relay_codec: "pcm".to_string(),
             broadcast_archive: crate::archive::ArchiveConfig::default(),
+            net_inputs: Vec::new(),
             live_program_id: String::new(),
             programs: Vec::new(),
             now_playing_path: String::new(),

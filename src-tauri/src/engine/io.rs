@@ -60,7 +60,7 @@ impl InsertReturn {
     }
 
     /// Con otro colchón de partida (entradas ASIO: mismo reloj que la salida).
-    fn with_cushion(device: String, cons: Consumer<f32>, dev_rate: u32, secs: f64) -> Self {
+    pub(crate) fn with_cushion(device: String, cons: Consumer<f32>, dev_rate: u32, secs: f64) -> Self {
         Self {
             device,
             cons,
@@ -155,7 +155,7 @@ pub struct Shared {
     /// Salidas de envio de los inserts
     insert_sinks: Vec<SecSink>,
     /// Retornos de los inserts (entradas del equipo)
-    returns: Vec<InsertReturn>,
+    pub(crate) returns: Vec<InsertReturn>,
     /// Audio que manda el WebView (preescucha y llamadas), con su reloj
     pub apps: Vec<InsertReturn>,
     /// Otras salidas de la tarjeta reloj (pares 3-4... de un driver ASIO)
@@ -181,6 +181,13 @@ fn push_all(prod: &mut Producer<f32>, data: &[f32]) {
         let _ = prod.push(x);
     }
 }
+
+/// Entrada de red (otro estudio por SRT o una URL), no una tarjeta.
+pub fn is_net(id: &str) -> bool {
+    id.starts_with(NET_PREFIX)
+}
+
+pub const NET_PREFIX: &str = "net:";
 
 /// Un id de dispositivo es el nombre de la tarjeta o `nombre#N`, donde N es el
 /// par de canales (1 = canales 1-2, 2 = 3-4...). Sin sufijo es el par 1.
@@ -1192,7 +1199,8 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         // tarjeta (p. ej. L y R por separado) se desfasaban unos ms entre sí y
         // la voz, que entra por los dos, sonaba con eco (filtro peine).
         let mut by_card: Vec<(String, Vec<String>)> = Vec::new();
-        for id in wanted_returns.iter() {
+        // Las entradas de red («net:…») no son tarjetas: las lleva netin.rs.
+        for id in wanted_returns.iter().filter(|id| !is_net(id)) {
             let card = parse_input(id).0.to_string();
             match by_card.iter_mut().find(|(c, _)| *c == card) {
                 Some((_, ids)) => {
@@ -1229,7 +1237,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         {
             let open: Vec<&String> = ret_secs.values().flat_map(|c| c.ids.iter()).collect();
             let mut g = lock(&shared);
-            g.returns.retain(|r| open.contains(&&r.device));
+            g.returns.retain(|r| open.contains(&&r.device) || is_net(&r.device));
         }
         for (card, ids) in by_card.iter() {
             if ret_secs.contains_key(card) || ret_retry.get(card).map(|t| Instant::now() < *t).unwrap_or(false) {

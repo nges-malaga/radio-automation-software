@@ -216,6 +216,11 @@ export class NativePlayer {
     void this.cmd({ op: "relayStart", cfg });
   }
 
+  /** Entradas de red disponibles como canales de la mesa. */
+  setNetInputs(list: { id: string; name: string; mode: string; host: string; port: number; passphrase: string; latencyMs: number; url: string }[]) {
+    void this.cmd({ op: "netInputs", list });
+  }
+
   stopRelay() {
     void this.cmd({ op: "relayStop" });
   }

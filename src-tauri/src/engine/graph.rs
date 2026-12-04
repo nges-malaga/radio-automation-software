@@ -50,7 +50,9 @@ fn fx_of(cfgs: &[PluginCfg]) -> Vec<Arc<VstHost>> {
 /// Id de captura de una entrada: `nombre` (canales 1-2), `nombre#P` (par P) o
 /// `nombre!K` (un solo canal K, para canales en mono).
 fn input_key(name: &str, channel: u32, mono: bool) -> String {
-    if name == NONE_DEVICE {
+    // Las entradas de red llegan siempre en estéreo: el modo mono del canal
+    // (suma, izquierda, derecha) se aplica luego en la tira.
+    if name == NONE_DEVICE || super::io::is_net(name) {
         return name.to_string();
     }
     if mono && channel > 0 {

@@ -15,6 +15,7 @@ import { IconEdit, IconPlus, IconTrash } from "../icons";
 import { listVideoCaptureDevices } from "../api";
 import { MonitorThumb } from "./MonitorThumb";
 import { Help } from "./Help";
+import { NetInputsFields } from "./NetInputsFields";
 
 interface Props {
   settings: Settings;
@@ -596,6 +597,8 @@ export function StreamingTab({
       </label>
 
       <StudioRelayFields settings={settings} onChange={onChange} />
+
+      <NetInputsFields settings={settings} onChange={onChange} />
 
       <fieldset className="fieldset">
         <legend>Audio por Icecast y SRT</legend>

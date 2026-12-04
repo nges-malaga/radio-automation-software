@@ -12,6 +12,7 @@ pub mod live;
 pub mod loader;
 pub mod pcm;
 pub mod player;
+pub mod netin;
 pub mod relay;
 pub mod resamp;
 pub mod voices;
@@ -51,6 +52,8 @@ pub struct Engine {
     /// Lector del audio en directo (para pararlo)
     live_stop: Mutex<Option<Arc<AtomicBool>>>,
     relay_stop: Mutex<Option<Arc<AtomicBool>>>,
+    /// Entradas de red activas (estudios amigos): configuración y parada
+    net_inputs: Mutex<std::collections::HashMap<String, (netin::NetInCfg, Arc<AtomicBool>)>>,
     /// Anillos del audio que manda el WebView (preescucha, llamadas)
     app_feeds: Mutex<std::collections::HashMap<String, (u32, rtrb::Producer<f32>)>>,
     /// Lector del retorno a los oyentes (mix-minus)
@@ -68,6 +71,7 @@ impl Drop for Engine {
             s.store(true, Ordering::SeqCst);
         }
         self.relay_stop();
+        self.net_inputs_set(Vec::new());
         self.stop.store(true, Ordering::SeqCst);
         self.mixer_next.1.notify_all();
         if let Some(t) = self.thread.take() {
@@ -145,6 +149,8 @@ pub enum Op {
     /// Equipo de relevo: espera la señal del estudio por SRT y la pasa al aire
     RelayStart { cfg: relay::RelayCfg },
     RelayStop,
+    /// Entradas de red (otros estudios) disponibles como canal de la mesa
+    NetInputs { list: Vec<netin::NetInCfg> },
 }
 
 #[derive(Serialize, Clone)]
@@ -250,7 +256,7 @@ impl Engine {
                 }
             });
         }
-        Engine { shared, ctl, io, stop, meters, thread, app, live_stop: Mutex::new(None), relay_stop: Mutex::new(None), app_feeds: Mutex::new(Default::default()), ret_cons: Mutex::new(ret_cons), vst_used, mixer_next }
+        Engine { shared, ctl, io, stop, meters, thread, app, live_stop: Mutex::new(None), relay_stop: Mutex::new(None), net_inputs: Mutex::new(Default::default()), app_feeds: Mutex::new(Default::default()), ret_cons: Mutex::new(ret_cons), vst_used, mixer_next }
     }
 
     fn apply(&self, op: Op) {
@@ -292,6 +298,10 @@ impl Engine {
             Op::RelayStop => {
                 drop(ctl);
                 self.relay_stop();
+            }
+            Op::NetInputs { list } => {
+                drop(ctl);
+                self.net_inputs_set(list);
             }
             op => {
                 let mut g = lock(&self.shared);
@@ -407,6 +417,38 @@ impl Engine {
         }
         let (shared, app) = (self.shared.clone(), self.app.clone());
         let _ = std::thread::Builder::new().name("miradio-relay".into()).spawn(move || relay::run(ffmpeg, cfg, shared, app, stop));
+    }
+
+    /// Arranca, cambia o para las entradas de red según la lista nueva.
+    fn net_inputs_set(&self, list: Vec<netin::NetInCfg>) {
+        let Ok(mut map) = self.net_inputs.lock() else { return };
+        let keep: std::collections::HashSet<String> = list.iter().map(|c| c.id.clone()).collect();
+        map.retain(|id, (cfg, stop)| {
+            let same = keep.contains(id) && list.iter().any(|c| c == cfg);
+            if !same {
+                stop.store(true, Ordering::SeqCst);
+            }
+            same
+        });
+        let mut ffmpeg = None;
+        for cfg in list {
+            if cfg.id.is_empty() || map.contains_key(&cfg.id) {
+                continue;
+            }
+            if ffmpeg.is_none() {
+                match crate::netstream::ffmpeg_or_err(&self.app) {
+                    Ok(f) => ffmpeg = Some(f),
+                    Err(e) => {
+                        let _ = self.app.emit("engine://netin", serde_json::json!({"id": cfg.id, "state": "error", "message": e}));
+                        return;
+                    }
+                }
+            }
+            let stop = Arc::new(AtomicBool::new(false));
+            map.insert(cfg.id.clone(), (cfg.clone(), stop.clone()));
+            let (shared, app, ff) = (self.shared.clone(), self.app.clone(), ffmpeg.clone().unwrap());
+            let _ = std::thread::Builder::new().name("miradio-netin".into()).spawn(move || netin::run(ff, cfg, shared, app, stop));
+        }
     }
 
     fn relay_stop(&self) {
