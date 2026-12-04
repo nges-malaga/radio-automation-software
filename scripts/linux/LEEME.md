@@ -1,4 +1,10 @@
-# OmniCaster en Linux (modo quiosco)
+# OmniCaster en Linux
+
+- **Quiosco** (equipo del estudio con pantalla y tarjeta de sonido): abajo.
+- **VPS de relevo** (sin pantalla ni tarjeta; emite siempre y el estudio
+  toma la antena cuando llama por SRT): `instalar-vps.sh`, al final.
+
+# Modo quiosco
 
 El equipo arranca directamente en OmniCaster: sin escritorio, sin barra de
 tareas y sin nada más. Si OmniCaster se cierra o se cuelga, se vuelve a abrir.
@@ -70,3 +76,30 @@ programa que el usuario del quiosco puede ejecutar como administrador.
 
 Para recibir en el centro emisor FM la señal SRT de OmniCaster y sacarla por
 la tarjeta de sonido (o por HTTP), mira [receptor-srt/LEEME.md](receptor-srt/LEEME.md).
+
+
+# VPS de relevo
+
+Un VPS con OmniCaster que emite siempre (por ejemplo, a tu servidor HLS por
+Icecast FLAC). Cuando el estudio físico le llama por SRT, el estudio sale al
+aire por encima de la programación; si se corta, sigue la lista del VPS.
+
+Probado para Ubuntu 24.04. Con 4 núcleos y 8 GB de RAM va sobrado (OmniCaster,
+la pantalla virtual y la codificación FLAC usan menos de 1 núcleo y ~1,5 GB).
+El disco lo ocupa la música que se baje del maestro: en Ajustes › Nube elige
+«Bajar solo la de las listas y los eventos».
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-vps.sh -o instalar-vps.sh
+sudo bash instalar-vps.sh
+```
+
+Al terminar muestra la dirección (`http://IP:6080/vnc.html`) y la contraseña
+para manejar OmniCaster desde el navegador. Opciones: `VNC_PASSWORD=...`,
+`NOVNC_LOCAL=1` (solo por túnel SSH), `SCREEN=1920x1080`, `VPS_USER=radio`.
+
+Después, dentro de OmniCaster: motor «Nativo», unir al maestro como «Relevo»,
+activar Ajustes › Emisión › «Relevo: señal del estudio» (abre ese puerto UDP
+en el cortafuegos del proveedor) y crear la salida Icecast. En el estudio, una
+salida SRT en modo «llama (caller)» hacia la IP del VPS con el mismo puerto y
+clave.
