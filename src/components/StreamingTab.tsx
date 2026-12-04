@@ -1695,8 +1695,8 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
         <Help>
           Manda a StreamCore, con cada canción, la muestra exacta de esta conexión en la que empieza y en qué segundo va.
           StreamCore la sitúa en su HLS y la web/app puede llevar la letra sincronizada aunque el oyente vaya con retraso
-          o rebobine. No toca el audio. Solo con FLAC por Icecast y el motor nativo. La clave está en el panel de StreamCore
-          (Integraciones). Se aplica al reiniciar la emisión.
+          o rebobine. No toca el audio. Solo con FLAC por Icecast y el motor nativo. La clave es la de metadatos de StreamCore
+          (METADATA_TOKEN, la misma que usa RadioBOSS para los títulos). Se aplica al reiniciar la emisión.
         </Help>
       </label>
       {stream.syncMarks && (
@@ -1706,7 +1706,7 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
             <input type="text" spellCheck={false} placeholder="https://stream.ejemplo.com" value={stream.syncUrl ?? ""} onChange={(e) => onChange({ syncUrl: e.target.value.trim() })} />
           </label>
           <label className="field">
-            <span className="field-label">Clave de marcas</span>
+            <span className="field-label">Clave de metadatos</span>
             <input type="password" spellCheck={false} value={stream.syncToken ?? ""} onChange={(e) => onChange({ syncToken: e.target.value.trim() })} />
           </label>
         </div>
