@@ -74,7 +74,7 @@ import { StreamEncoder } from "./streaming";
 import { LiveBar } from "./components/LiveBar";
 import { LiveCheckModal } from "./components/LiveCheckModal";
 import { AudienceModal } from "./components/Audience";
-import { cloudGet, cloudNode } from "./cloud";
+import { cloudGet, cloudNode, type LiveState } from "./cloud";
 import { TrackEditor } from "./components/TrackEditor";
 import { Welcome } from "./components/Welcome";
 import { StudioLive } from "./components/StudioLive";
@@ -593,17 +593,32 @@ export default function App() {
   const relayOnRef = useRef(false);
   relayOnRef.current = relay?.state === "on";
   const relayPausedRef = useRef(false);
+  // Lo que cuenta el estudio por el maestro (lista, fila, qué suena): con el
+  // relevo en antena se emiten sus datos, y al caerse se sigue por donde iba.
+  const [studioLive, setStudioLive] = useState<LiveState | null>(null);
+  const studioLiveRef = useRef<LiveState | null>(null);
+  studioLiveRef.current = studioLive;
+  useEffect(() => cloudNode.subscribeLive(setStudioLive), []);
+  const studioNowId = studioLive && studioLive.row >= 0 ? studioLive.ids[studioLive.row] ?? "" : "";
   const liveTrack = useMemo<Track | null>(
     () =>
       relay?.state === "on"
-        ? {
-            ...EMPTY_TRACK,
-            id: "relay:studio",
-            title: (settings.studioRelay?.title ?? "").trim() || "En directo desde el estudio",
-            artist: settings.radioName ?? "",
-            durationSecs: 0,
-            file: "",
-          }
+        ? (() => {
+            const fixed = (settings.studioRelay?.title ?? "").trim();
+            const local = !fixed && studioNowId ? tracks.find((t) => t.id === studioNowId) : undefined;
+            // Con el título fijo puesto, ese; si no, la ficha de lo que suena en
+            // el estudio (con su portada, si está en la biblioteca de aquí).
+            if (local) return { ...local, id: "relay:studio", durationSecs: 0 };
+            const t = studioLive?.title?.trim() && !fixed ? studioLive : null;
+            return {
+              ...EMPTY_TRACK,
+              id: "relay:studio",
+              title: t ? t.title : fixed || "En directo desde el estudio",
+              artist: t ? t.artist : settings.radioName ?? "",
+              durationSecs: 0,
+              file: "",
+            };
+          })()
         : liveRun
         ? {
             ...EMPTY_TRACK,
@@ -618,7 +633,7 @@ export default function App() {
             file: "",
           }
         : null,
-    [liveRun, relay?.state, settings.studioRelay?.title, settings.radioName],
+    [liveRun, relay?.state, settings.studioRelay?.title, settings.radioName, studioNowId, studioLive?.title, studioLive?.artist, tracks],
   );
   // Tipos de medio (Ajustes › Tipos de medio) para toda la interfaz
   useEffect(() => setMediaTypes(settings.mediaTypes), [settings.mediaTypes]);
@@ -2994,7 +3009,24 @@ export default function App() {
         showToast("El estudio toma la antena");
       } else if (state === "off") {
         showToast("Se ha cortado la señal del estudio: sigue la programación");
-        if (relayPausedRef.current && playingRowRef.current >= 0) void p.next();
+        // Por donde iba el estudio: su lista y la canción siguiente a la que sonaba.
+        const sl = studioLiveRef.current;
+        const fresh = sl && sl.listId && Date.now() - sl.at < 10 * 60_000 && playlistsRef.current.some((pl) => pl.id === sl.listId);
+        if (fresh && sl) {
+          const nextRow = sl.nextPick >= 0 ? sl.nextPick : sl.row + 1;
+          const nextId = sl.ids[nextRow] ?? "";
+          if (sl.listId === activeIdRef.current) {
+            const idx = rowsRef.current.findIndex((r, k) => r.id === nextId && k >= Math.max(0, nextRow - 5));
+            const row = idx >= 0 ? idx : nextRow;
+            if (row < rowsRef.current.length) playRowRef.current(row);
+            else void p.next();
+          } else {
+            pendingPlayRef.current = { listId: sl.listId, row: nextRow };
+            setNextPick(null);
+            setPlayingRow(-1);
+            setActiveId(sl.listId);
+          }
+        } else if (relayPausedRef.current && playingRowRef.current >= 0) void p.next();
         relayPausedRef.current = false;
       } else if (state === "error" && message) {
         showToast(`Relevo del estudio: ${message}`);
@@ -4612,6 +4644,8 @@ export default function App() {
     if (workstation) return;
     const send = () => {
       if (cloudNode.status.state !== "online") return;
+      // Relevo con el estudio en antena: el que cuenta qué suena es el estudio.
+      if (relayOnRef.current) return;
       const r = rowsRef.current;
       const i = playingRowRef.current;
       const np = nextPickRef.current;
