@@ -100,6 +100,6 @@ para manejar OmniCaster desde el navegador. Opciones: `VNC_PASSWORD=...`,
 
 Después, dentro de OmniCaster: motor «Nativo», unir al maestro como «Relevo»,
 activar Ajustes › Emisión › «Relevo: señal del estudio» (abre ese puerto UDP
-en el cortafuegos del proveedor) y crear la salida Icecast. En el estudio, una
-salida SRT en modo «llama (caller)» hacia la IP del VPS con el mismo puerto y
-clave.
+en el cortafuegos del proveedor) y crear la salida Icecast. En el estudio no
+hay que configurar nada: el maestro le pasa la dirección, el puerto y la clave
+del relevo, y el estudio le manda la señal solo (Ajustes › Nube › Relevo).

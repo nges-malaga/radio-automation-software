@@ -237,6 +237,7 @@ Dentro de OmniCaster:
   3. Ajustes › Emisión › «Relevo: señal del estudio»: actívalo (puerto $SRT_PORT).
      En el proveedor del VPS, abre el puerto $SRT_PORT en UDP si tiene cortafuegos.
   4. Ajustes › Emisión: la salida Icecast (FLAC) hacia tu servidor HLS.
+  En el estudio no hay que tocar nada: el maestro le dice adónde mandar la señal.
 
 El acceso por noVNC no va cifrado: cambia la contraseña cuando quieras
 (VNC_PASSWORD=... sudo -E bash instalar-vps.sh) o usa NOVNC_LOCAL=1 y entra

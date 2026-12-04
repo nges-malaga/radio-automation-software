@@ -307,7 +307,9 @@ pub fn stream_start(
     let group = group.as_deref().unwrap_or("all");
     // "output:<id>": una sola salida (la que solo emite con programa).
     let only_output = group.strip_prefix("output:").map(|s| s.to_string());
-    let want_audio = group == "audio" || group == "all";
+    // "stream:<id>": una sola emisión de audio (p. ej. la del relevo).
+    let only_stream = group.strip_prefix("stream:").map(|s| s.to_string());
+    let want_audio = group == "audio" || group == "all" || only_stream.is_some();
     let want_rtmp = group == "video" || group == "all" || only_output.is_some();
     let want_local = group == "local";
     let want_video = want_rtmp || want_local;
@@ -381,7 +383,7 @@ pub fn stream_start(
     let ddagrab = cfg!(windows) && needs_program && !gfxcapture && has_filter(&ffmpeg, "ddagrab");
 
     if want_audio {
-    for stream in settings.streaming.icecast.iter().filter(|s| s.enabled) {
+    for stream in settings.streaming.icecast.iter().filter(|s| s.enabled && only_stream.as_ref().map(|id| *id == s.id).unwrap_or(true)) {
         requested += 1;
         let id = format!("icecast:{}", stream.id);
         let name = if stream.name.trim().is_empty() {
@@ -1569,6 +1571,9 @@ pub fn is_local_kind(kind: &str) -> bool {
 /// RTMP), "local" (salidas del estudio) y "everything" (al cerrar).
 /// Como `in_group`, pero "output:<id>" es solo esa salida de vídeo.
 fn in_group_id(id: &str, kind: &str, group: &str) -> bool {
+    if let Some(s) = group.strip_prefix("stream:") {
+        return id == format!("icecast:{s}");
+    }
     match group.strip_prefix("output:") {
         Some(out) => id == format!("video:{out}"),
         None => in_group(kind, group),
@@ -1927,8 +1932,8 @@ fn push_lossy_codec(args: &mut Vec<String>, codec: &str, bitrate: u32) {
 /// si este se desconecta, FFmpeg termina y se reinicia solo.
 fn srt_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
     let codec = stream.codec.to_ascii_lowercase();
-    if !matches!(codec.as_str(), "aac" | "mp3" | "mp2") {
-        return Err(format!("SRT admite AAC, MP3 o MP2, no {}", stream.codec));
+    if !matches!(codec.as_str(), "aac" | "mp3" | "mp2" | "pcm") {
+        return Err(format!("SRT admite PCM, AAC, MP3 o MP2, no {}", stream.codec));
     }
     let listener = stream.srt_mode.trim().eq_ignore_ascii_case("listener");
     let host = clean_host(&stream.host);
@@ -1945,9 +1950,15 @@ fn srt_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
 
     let mut args = base_input_args();
     args.push(arg("-vn"));
-    let default_bitrate = if codec == "mp2" { 256 } else { 128 };
-    push_lossy_codec(&mut args, &codec, lossy_bitrate(stream, default_bitrate));
-    let sample_rate = stream.sample_rate.clamp(8000, 48_000);
+    if codec == "pcm" {
+        // Sin pérdida: PCM de 16 bits en MPEG-TS (SMPTE 302M, ~1,5 Mbps),
+        // para enlaces entre estudios o hacia el relevo. Solo 48 kHz.
+        args.extend([arg("-c:a"), arg("s302m"), arg("-strict"), arg("-2"), arg("-sample_fmt"), arg("s16")]);
+    } else {
+        let default_bitrate = if codec == "mp2" { 256 } else { 128 };
+        push_lossy_codec(&mut args, &codec, lossy_bitrate(stream, default_bitrate));
+    }
+    let sample_rate = if codec == "pcm" { 48_000 } else { stream.sample_rate.clamp(8000, 48_000) };
     let channels = if stream.channels == 1 { 1 } else { 2 };
     args.extend([arg("-ar"), sample_rate.to_string()]);
     args.extend([arg("-ac"), channels.to_string()]);
@@ -1976,7 +1987,16 @@ fn srt_args(stream: &IcecastStream) -> Result<Vec<String>, String> {
 }
 
 fn srt_url(stream: &IcecastStream, host: &str, listener: bool) -> String {
-    let host = if listener { "0.0.0.0" } else { host };
+    // IPv6 entre corchetes (la que da el maestro puede serlo).
+    let v6;
+    let host = if listener {
+        "0.0.0.0"
+    } else if host.contains(':') && !host.starts_with('[') {
+        v6 = format!("[{host}]");
+        v6.as_str()
+    } else {
+        host
+    };
     // FFmpeg da la latencia de SRT en microsegundos.
     let latency_us = u64::from(stream.srt_latency_ms.clamp(20, 8000)) * 1000;
     format!(
@@ -2954,6 +2974,23 @@ mod tests {
         s.srt_mode = "listener".to_string();
         let args = audio_stream_args(&s).expect("argumentos");
         assert!(!args.iter().any(|a| a == "-streamid"));
+    }
+
+    #[test]
+    fn srt_pcm_is_lossless_302m() {
+        let mut s = stream();
+        s.protocol = "srt".into();
+        s.codec = "pcm".into();
+        s.sample_rate = 44_100;
+        s.host = "51.0.0.1".into();
+        s.port = 9720;
+        let args = audio_stream_args(&s).expect("argumentos");
+        assert!(args.windows(2).any(|p| p == ["-c:a", "s302m"]));
+        assert!(args.windows(2).any(|p| p == ["-ar", "48000"]));
+        assert!(!args.iter().any(|a| a == "-b:a"));
+        s.host = "2001:db8::5".into();
+        let args = audio_stream_args(&s).expect("argumentos");
+        assert!(args.last().unwrap().starts_with("srt://[2001:db8::5]:9720?mode=caller"), "{:?}", args.last());
     }
 
     #[test]

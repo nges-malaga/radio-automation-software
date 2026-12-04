@@ -65,7 +65,7 @@ import type {
   StreamMeta,
   StreamStatus,
 } from "./types";
-import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay } from "./types";
+import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID } from "./types";
 import { pickIntro } from "./intros";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
@@ -2683,6 +2683,94 @@ export default function App() {
     },
     [streamBusy, failStreaming, showToast],
   );
+
+  // Relevo publicado en el maestro (VPS): el estudio le manda la señal solo,
+  // con una emisión SRT que se crea, se ajusta y se arranca sin tocar nada.
+  const [relayOffer, setRelayOffer] = useState<RelayOffer | null>(null);
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    let alive = true;
+    void invoke<RelayOffer | null>("relay_offer")
+      .then((o) => alive && setRelayOffer(o ?? null))
+      .catch(() => undefined);
+    void listen<RelayOffer | null>("relay://offer", (e) => setRelayOffer(e.payload ?? null)).then((u) => {
+      if (alive) off = u;
+      else u();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  const relayWanted =
+    !!relayOffer && settings.relaySend !== false && !settings.studioRelay?.enabled && settings.stationMode !== "workstation";
+  const relaySendKey = relayWanted && relayOffer
+    ? JSON.stringify([relayOffer.host, relayOffer.port, relayOffer.latencyMs, relayOffer.passphrase, settings.relayCodec ?? "pcm"])
+    : "";
+  useEffect(() => {
+    if (!mixer) return;
+    const s = settingsRef.current;
+    const list = s.streaming?.icecast ?? [];
+    const cur = list.find((x) => x.id === RELAY_STREAM_ID);
+    const group = `stream:${RELAY_STREAM_ID}` as const;
+    if (!relaySendKey || !relayOffer) {
+      if (cur?.enabled) {
+        const next = { ...s, streaming: { ...s.streaming, icecast: list.map((x) => (x.id === RELAY_STREAM_ID ? { ...x, enabled: false } : x)) } };
+        setSettings(next);
+        void saveSettings(next).catch(() => undefined);
+        void stopStreaming(group)
+          .then(setStreamStatus)
+          .catch(() => undefined);
+      }
+      return;
+    }
+    const codec = s.relayCodec === "aac" ? "aac" : "pcm";
+    const stream: IcecastStream = {
+      id: RELAY_STREAM_ID,
+      name: `Relevo${relayOffer.name ? ` (${relayOffer.name})` : ""}`,
+      protocol: "srt",
+      srtMode: "caller",
+      srtLatencyMs: relayOffer.latencyMs || 500,
+      srtPassphrase: relayOffer.passphrase,
+      srtStreamId: "",
+      srtPublicHost: "",
+      srtBackupUrl: "",
+      enabled: true,
+      host: relayOffer.host,
+      port: relayOffer.port,
+      mount: "",
+      username: "",
+      password: "",
+      tls: false,
+      codec,
+      bitrateKbps: codec === "pcm" ? 0 : 256,
+      sampleRate: 48000,
+      channels: 2,
+      stationName: s.radioName || "",
+      description: "",
+      genre: "",
+      public: false,
+    };
+    const icecast = cur ? list.map((x) => (x.id === RELAY_STREAM_ID ? stream : x)) : [...list, stream];
+    const next = { ...s, streaming: { ...s.streaming, icecast } };
+    setSettings(next);
+    void saveSettings(next).catch(() => undefined);
+    void (async () => {
+      try {
+        const status = await startStreaming(next, group);
+        setStreamStatus(status);
+        if (status.needsAudio && !(playerRef.current instanceof NativePlayer) && !streamEncoderRef.current && mixerRef.current) {
+          const encoder = new StreamEncoder(mixerRef.current, failStreaming);
+          await encoder.start();
+          streamEncoderRef.current = encoder;
+        }
+        showToast(`Señal enviada al relevo${relayOffer.name ? ` «${relayOffer.name}»` : ""}`);
+      } catch (error) {
+        showToast(`Relevo: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relaySendKey, mixer]);
 
   // Salidas de vídeo «solo con programa»: con la emisión de vídeo en marcha,
   // se encienden al activar LIVE y se apagan al quitarlo, sin tocar las demás.

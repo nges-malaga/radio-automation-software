@@ -766,7 +766,7 @@ export interface VideoScreenSettings {
   cursorWall?: boolean;
 }
 
-export type IcecastCodec = "flac" | "aac" | "mp3" | "mp2";
+export type IcecastCodec = "flac" | "aac" | "mp3" | "mp2" | "pcm";
 
 /** Protocolo de una emisión de audio: Icecast (HTTP) o SRT (MPEG-TS). */
 export type AudioStreamProtocol = "icecast" | "srt";
@@ -774,7 +774,7 @@ export type AudioStreamProtocol = "icecast" | "srt";
 /** Códecs que admite cada protocolo. */
 export const STREAM_CODECS: Record<AudioStreamProtocol, IcecastCodec[]> = {
   icecast: ["flac", "aac", "mp3"],
-  srt: ["aac", "mp3", "mp2"],
+  srt: ["aac", "mp3", "mp2", "pcm"],
 };
 
 export function streamProtocol(s: Pick<IcecastStream, "protocol">): AudioStreamProtocol {
@@ -1118,6 +1118,10 @@ export interface Settings {
   liveMode: boolean;
   /** Relevo (VPS): recibir al estudio por SRT y pasarlo al aire */
   studioRelay?: StudioRelay;
+  /** Estudio: mandar la señal sola al relevo que publique el maestro (por defecto, sí) */
+  relaySend?: boolean;
+  /** Calidad de la señal hacia el relevo */
+  relayCodec?: "pcm" | "aac";
   /** Grabar cada directo (LIVE) con sus cambios de metadatos */
   liveRecord?: LiveRecordSettings;
   /** Comprobación de presencia durante el directo */
@@ -1316,3 +1320,16 @@ export interface StudioRelay {
 }
 
 export const STUDIO_RELAY_DEFAULT: StudioRelay = { enabled: false, port: 9720, passphrase: "", latencyMs: 500, holdSecs: 4, fadeSecs: 2, title: "" };
+
+/** Relevo publicado en el maestro (lo lee el estudio). */
+export interface RelayOffer {
+  host: string;
+  port: number;
+  latencyMs: number;
+  passphrase: string;
+  enabled: boolean;
+  name: string;
+}
+
+/** Id de la emisión SRT que el estudio crea solo hacia el relevo. */
+export const RELAY_STREAM_ID = "relevo-vps";

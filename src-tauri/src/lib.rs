@@ -28,6 +28,7 @@ pub mod nowplaying;
 pub mod notify;
 pub mod streaming;
 mod srtoffer;
+mod relayoffer;
 pub mod update;
 pub mod video;
 pub mod netstream;
@@ -151,6 +152,7 @@ pub fn run() {
             cloudmedia::on_startup(&data_dir);
             cloudsync::on_startup(app.handle(), &data_dir);
             srtoffer::on_startup(&data_dir);
+            relayoffer::on_startup(app.handle().clone(), &data_dir);
             if let Some(w) = app.get_webview_window("main") {
                 winstate::on_startup(&w, &data_dir);
             }
@@ -352,6 +354,7 @@ pub fn run() {
             liverec::liverec_start,
             liverec::liverec_mark,
             liverec::liverec_status,
+            relayoffer::relay_offer,
             liverec::liverec_stop,
             cloud::cloud_get,
             cloud::cloud_join,

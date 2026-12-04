@@ -42,16 +42,18 @@ const CODEC_NAME: Record<IcecastCodec, string> = {
   aac: "AAC",
   mp3: "MP3",
   mp2: "MP2 (MPEG-1 Layer II)",
+  pcm: "PCM sin pérdida (SMPTE 302M, ~1,5 Mbps)",
 };
 
 /** Bitrate por defecto de cada códec (0 = FLAC, sin bitrate). */
 function defaultBitrate(codec: IcecastCodec): number {
-  return codec === "flac" ? 0 : codec === "mp2" ? 256 : 128;
+  return codec === "flac" || codec === "pcm" ? 0 : codec === "mp2" ? 256 : 128;
 }
 
 /** «FLAC», «MP3 192 kbps»… para la lista. */
 function codecSummary(s: IcecastStream): string {
   if (s.codec === "flac") return "FLAC";
+  if (s.codec === "pcm") return "PCM sin pérdida";
   return `${s.codec.toUpperCase()} ${s.bitrateKbps || defaultBitrate(s.codec)} kbps`;
 }
 
@@ -652,9 +654,9 @@ export function StreamingTab({
                         updateStream(s.id, {
                           codec,
                           bitrateKbps:
-                            codec === "flac"
+                            codec === "flac" || codec === "pcm"
                               ? 0
-                              : s.codec === "flac" || !s.bitrateKbps
+                              : s.codec === "flac" || s.codec === "pcm" || !s.bitrateKbps
                                 ? defaultBitrate(codec)
                                 : s.bitrateKbps,
                         });
@@ -1005,7 +1007,7 @@ export function StreamingTab({
                             min={0}
                             max={1024}
                             value={s.bitrateKbps}
-                            disabled={s.codec === "flac"}
+                            disabled={s.codec === "flac" || s.codec === "pcm"}
                             onChange={(e) =>
                               updateStream(s.id, {
                                 bitrateKbps: Math.max(
@@ -1591,9 +1593,10 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
         Para el equipo de relevo (un VPS con OmniCaster que emite siempre). Espera a que el estudio
         físico le llame por SRT: en cuanto llega su señal, la lista de aquí se pausa con un fundido y
         sale al aire el estudio. Si la señal se corta más de lo indicado en «Volver a la programación»,
-        la lista sigue con la siguiente canción. En el estudio, crea una salida SRT en modo «llama
-        (caller)» hacia la dirección de este equipo, con el mismo puerto y la misma clave. Abre el puerto
-        en el cortafuegos (UDP). Solo con el motor nativo.
+        la lista sigue con la siguiente canción. En el estudio no hay que configurar nada: si este equipo
+        está unido al maestro como «Relevo», el maestro le pasa al estudio la dirección, el puerto y la
+        clave, y el estudio le manda la señal solo. Abre el puerto en el cortafuegos del proveedor
+        (UDP). Solo con el motor nativo.
       </Help>
       <label className="check-row">
         <input type="checkbox" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked, passphrase: r.passphrase || newSrtKey() })} />

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { Settings } from "../types";
 import { pickFolder } from "../api";
 import { formatBytes } from "./cloudFmt";
 import { cloudGet, cloudJoinPick, cloudLeave, cloudMediaSet, cloudMediaStatus, cloudNode, cloudSyncSet, cloudSyncStatus, cloudLocalUsage, cloudFreeSpace, cloudSetMediaDir, cloudMediaDir, type CloudStatus, type MediaStatus, type SyncStatus } from "../cloud";
 import { Help } from "./Help";
 import { newSrtKey } from "./StreamingTab";
-import type { IcecastStream } from "../types";
+import type { IcecastStream, RelayOffer } from "../types";
 
 const ROLE: Record<string, string> = {
   main: "Principal (emite)",
@@ -108,6 +110,7 @@ export function CloudTab({
         )}
         <StationMode settings={settings} onChange={onChange} />
         {j && j.node.role !== "receptor" && j.node.role !== "studio" && <SrtReceivers settings={settings} onChange={onChange} />}
+        {j && j.node.role === "main" && <RelayLink settings={settings} onChange={onChange} />}
         {j && <DataSync role={j.node.role} showToast={showToast} />}
         {j && <LocalMusic settings={settings} onChange={onChange} showToast={showToast} />}
         {j && j.node.role !== "backup" && <MediaUpload showToast={showToast} />}
@@ -519,6 +522,61 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
           Si la emisión de audio ya estaba en marcha, reiníciala para incluirla.
         </p>
       )}
+    </fieldset>
+  );
+}
+
+/**
+ * Estudio: si el maestro tiene un relevo (VPS) esperando, le manda la señal
+ * solo. Aquí solo se ve el estado y se elige la calidad.
+ */
+function RelayLink({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const [offer, setOffer] = useState<RelayOffer | null>(null);
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    let alive = true;
+    void invoke<RelayOffer | null>("relay_offer")
+      .then((o) => alive && setOffer(o ?? null))
+      .catch(() => undefined);
+    void listen<RelayOffer | null>("relay://offer", (e) => setOffer(e.payload ?? null)).then((u) => {
+      if (alive) off = u;
+      else u();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  const on = settings.relaySend !== false;
+  return (
+    <fieldset className="fieldset" style={{ marginTop: 12 }}>
+      <legend>Relevo (VPS)</legend>
+      <Help>
+        Si un equipo de relevo unido al maestro (por ejemplo, un VPS) tiene activada «Relevo: señal del
+        estudio», el maestro le dice a este estudio adónde llamar y con qué clave: la emisión SRT hacia
+        el relevo se crea y se arranca sola, sin abrir puertos aquí. Mientras llega esta señal, el relevo
+        la pone al aire; si se apaga este equipo o se corta la conexión, el relevo sigue con su
+        programación.
+      </Help>
+      <label className="check-line" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" checked={on} onChange={(e) => onChange({ ...settings, relaySend: e.target.checked })} />
+        Mandar la señal al relevo automáticamente
+      </label>
+      <p className="hint" role="status">
+        {offer
+          ? `Relevo: ${offer.name || "sin nombre"} (${offer.host}:${offer.port})${on ? " · la señal sale sola" : " · desactivado aquí"}`
+          : "El maestro no tiene ningún relevo esperando señal."}
+      </p>
+      <label className="field">
+        <span className="field-label">
+          Calidad hacia el relevo
+          <Help>PCM sin pérdida ocupa unos 1,5 Mbps de subida; AAC 256 kbps, si la conexión del estudio es justa.</Help>
+        </span>
+        <select value={settings.relayCodec ?? "pcm"} onChange={(e) => onChange({ ...settings, relayCodec: e.target.value === "aac" ? "aac" : "pcm" })}>
+          <option value="pcm">PCM sin pérdida</option>
+          <option value="aac">AAC 256 kbps</option>
+        </select>
+      </label>
     </fieldset>
   );
 }
