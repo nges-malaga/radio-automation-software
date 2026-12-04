@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { MAXIMIZER_DEFAULT, type CompressorSettings, type LevelerSettings, type MaximizerSettings } from "../types";
+import { MAXIMIZER_DEFAULT, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
 import { Help } from "./Help";
 import { levelerOf } from "../leveler";
 import type { LiveMeter } from "./GatePanel";
@@ -550,6 +550,13 @@ function VFader({
 
 const M_MIN = -48;
 const mPct = (db: number) => clamp(((db - M_MIN) / -M_MIN) * 100, 0, 100);
+const BAND_NAMES = ["Graves", "Medio-graves", "Medios", "Presencia", "Agudos"];
+const MB_PROFILES: [MaximizerProfile, string, string][] = [
+  ["transparente", "Transparente", "Limita poco cada banda: casi como el de banda única, más limpio"],
+  ["radio", "Radio", "Equilibrado, con un punto de graves y brillo"],
+  ["urbano", "Pop/Urbano", "Graves y brillo marcados, muy denso"],
+  ["hablado", "Hablado", "Voz al frente: menos graves y más presencia"],
+];
 const MX_PRESETS: { name: string; hint: string; v: Partial<MaximizerSettings> }[] = [
   { name: "Suave", hint: "Solo frena los picos y sube un poco", v: { thresholdDb: -3, ceilingDb: -1, autoRelease: true } },
   { name: "Radio", hint: "Música con presencia y nivel igualado", v: { thresholdDb: -6, ceilingDb: -1, autoRelease: true } },
@@ -583,8 +590,17 @@ export function MaximizerPanel({
   const outBar = useRef<HTMLDivElement | null>(null);
   const grBar = useRef<HTMLDivElement | null>(null);
   const grTxt = useRef<HTMLSpanElement | null>(null);
-  const sh = useRef({ i: -120, o: -120, gr: 0 });
+  const sh = useRef({ i: -120, o: -120, gr: 0, b: [0, 0, 0, 0, 0] });
+  const bandRefs = useRef<(HTMLDivElement | null)[]>([]);
   useMeterLoop(store, meterKey, (mt) => {
+    const bands = mt?.mb;
+    for (let k = 0; k < 5; k++) {
+      const v = bands?.[k] ?? 0;
+      const cur = sh.current.b[k];
+      sh.current.b[k] = v < cur ? v : cur + (v - cur) * 0.15;
+      const el = bandRefs.current[k];
+      if (el) el.style.height = `${clamp((-sh.current.b[k] / 12) * 100, 0, 100)}%`;
+    }
     const has = mt && mt.ma !== undefined;
     const st = sh.current;
     const i = has ? toDb(mt!.mi!) : -120;
@@ -618,6 +634,33 @@ export function MaximizerPanel({
         <span className="gp-gr">Atenuación <span ref={grTxt}>—</span></span>
       </div>
 
+      <div className="gp-row">
+        <span className="gp-name">
+          Tipo <Help>Banda única (como el L1): sube y frena todo a la vez; respeta el sonido de cada mezcla. Multibanda (como el L3): limita graves, medios y agudos por separado, así las canciones de distintas producciones suenan parecidas y un bombo fuerte no hunde la voz.</Help>
+        </span>
+        <Seg
+          value={m.mode === "multi" ? "multi" : "single"}
+          onChange={(mode) => set({ mode })}
+          options={[["single", "Banda única", "Como el L1"], ["multi", "Multibanda", "5 bandas, como el L3"]]}
+        />
+        <span />
+      </div>
+      {m.mode === "multi" && (
+        <div className="gp-row">
+          <span className="gp-name">
+            Perfil <Help>Cómo reparte el trabajo entre las 5 bandas (cortes en 120, 500, 2000 y 7000 Hz): cuánto limita cada una y un ligero color de ecualización.</Help>
+          </span>
+          <select value={m.profile ?? "radio"} onChange={(e) => set({ profile: e.target.value as MaximizerProfile })} title={MB_PROFILES.find((p) => p[0] === (m.profile ?? "radio"))?.[2]}>
+            {MB_PROFILES.map(([v, t, h]) => (
+              <option key={v} value={v} title={h}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <span />
+        </div>
+      )}
+
       <div className="dp-main dp-max">
         <div className="dp-vcol">
           <span className="dp-cap">Entrada</span>
@@ -647,6 +690,18 @@ export function MaximizerPanel({
             <div className="dp-grfill" ref={grBar} />
           </div>
         </div>
+        {m.mode === "multi" && (
+          <div className="dp-vcol">
+            <span className="dp-cap">Bandas</span>
+            <div className="dp-bands" title="Reducción de cada banda (0 a −12 dB)">
+              {BAND_NAMES.map((n, k) => (
+                <div key={n} className="dp-band" title={n}>
+                  <div className="dp-grfill" ref={(el) => { bandRefs.current[k] = el; }} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <VFader
           label="Techo"
           value={m.ceilingDb}

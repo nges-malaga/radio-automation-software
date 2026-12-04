@@ -654,11 +654,14 @@ pub struct MaximizerSettings {
     pub ceiling_db: f32,
     pub release_ms: f32,
     pub auto_release: bool,
+    /// "single" o "multi"
+    pub mode: String,
+    pub profile: String,
 }
 
 impl Default for MaximizerSettings {
     fn default() -> Self {
-        Self { enabled: false, threshold_db: -6.0, ceiling_db: -1.0, release_ms: 100.0, auto_release: true }
+        Self { enabled: false, threshold_db: -6.0, ceiling_db: -1.0, release_ms: 100.0, auto_release: true, mode: "single".to_string(), profile: "radio".to_string() }
     }
 }
 
@@ -699,10 +702,12 @@ mod dyn_settings_tests {
         // Sin puerta guardada no se inventa una
         let ch: MixerChannel = serde_json::from_str(r#"{"id":"c"}"#).unwrap();
         assert!(serde_json::to_value(&ch).unwrap().get("gate").is_none());
-        let ch: MixerChannel = serde_json::from_str(r#"{"id":"c","maximizer":{"enabled":true,"thresholdDb":-7,"ceilingDb":-0.5,"releaseMs":80,"autoRelease":false}}"#).unwrap();
+        let ch: MixerChannel = serde_json::from_str(r#"{"id":"c","maximizer":{"enabled":true,"thresholdDb":-7,"ceilingDb":-0.5,"releaseMs":80,"autoRelease":false,"mode":"multi","profile":"urbano"}}"#).unwrap();
         let back = serde_json::to_value(&ch).unwrap();
         assert_eq!(back["maximizer"]["thresholdDb"], -7.0);
         assert_eq!(back["maximizer"]["autoRelease"], false);
+        assert_eq!(back["maximizer"]["mode"], "multi");
+        assert_eq!(back["maximizer"]["profile"], "urbano");
     }
 }
 

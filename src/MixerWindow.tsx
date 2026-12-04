@@ -1351,7 +1351,7 @@ function ChannelStrip({
           title="Maximizador (clic para ajustar)"
           onClick={() => setPop(pop === "max" ? "" : "max")}
         >
-          {ch.maximizer?.enabled ? `Max ${ch.maximizer.thresholdDb}` : "Maximizador"}
+          {ch.maximizer?.enabled ? `${ch.maximizer.mode === "multi" ? "Multi" : "Max"} ${ch.maximizer.thresholdDb}` : "Maximizador"}
         </button>
         <Pop open={pop === "max"} onClose={close} wide>
           <MaximizerPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />
@@ -1681,7 +1681,7 @@ function BusStrip({
           title="Maximizador (clic para ajustar)"
           onClick={() => setPop(pop === "max" ? "" : "max")}
         >
-          {bus.maximizer?.enabled ? `Max ${bus.maximizer.thresholdDb}` : "Maximizador"}
+          {bus.maximizer?.enabled ? `${bus.maximizer.mode === "multi" ? "Multi" : "Max"} ${bus.maximizer.thresholdDb}` : "Maximizador"}
         </button>
         <Pop open={pop === "max"} onClose={close} wide>
           <MaximizerPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />

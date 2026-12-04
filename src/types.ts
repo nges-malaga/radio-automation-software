@@ -1348,6 +1348,12 @@ export interface MaximizerSettings {
   releaseMs: number;
   /** Relajación automática (ARC) */
   autoRelease: boolean;
+  /** Banda única (como el L1) o 5 bandas (como el L3) */
+  mode?: "single" | "multi";
+  /** Perfil del multibanda */
+  profile?: MaximizerProfile;
 }
 
-export const MAXIMIZER_DEFAULT: MaximizerSettings = { enabled: false, thresholdDb: -6, ceilingDb: -1, releaseMs: 100, autoRelease: true };
+export type MaximizerProfile = "transparente" | "radio" | "urbano" | "hablado";
+
+export const MAXIMIZER_DEFAULT: MaximizerSettings = { enabled: false, thresholdDb: -6, ceilingDb: -1, releaseMs: 100, autoRelease: true, mode: "single", profile: "radio" };

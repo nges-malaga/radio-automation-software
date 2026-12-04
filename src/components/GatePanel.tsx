@@ -24,6 +24,8 @@ export type LiveMeter = {
   mi?: number;
   mo?: number;
   ma?: number;
+  /** Multibanda: reducción de cada banda (dB) */
+  mb?: number[];
 };
 
 const MIN_DB = -80;

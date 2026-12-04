@@ -5473,3 +5473,6 @@ label .help-inline { margin-left: 6px; }
 .dp-max .dp-vtrack { height: 180px; }
 .dp-max .dp-vscale { height: 180px; }
 .dp-max .dp-vfader { width: 26px; }
+.dp-bands { display: flex; gap: 3px; height: 180px; }
+.dp-band { position: relative; width: 9px; height: 100%; border-radius: 3px; background: #0b0e13; border: 1px solid #2a313d; overflow: hidden; }
+.dp-max .dp-band .dp-grfill { left: 0; right: 0; }

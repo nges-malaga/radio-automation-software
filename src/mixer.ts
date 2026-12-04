@@ -111,7 +111,7 @@ export class SoundMixer {
   private stripMeters = new Map<string, { l: AnalyserNode; r: AnalyserNode }>();
   /** Maximizador (AudioWorklet): listo para usarse y sus últimas lecturas. */
   private maxReady = false;
-  private maxMeters = new Map<string, { gr: number; in: number; out: number }>();
+  private maxMeters = new Map<string, { gr: number; in: number; out: number; bands: number[] | null }>();
   private maxNodes: AudioWorkletNode[] = [];
   private meterData = new Float32Array(new ArrayBuffer(256 * 4));
   /** Faders por tira para moverlos en vivo sin rehacer la consola */
@@ -636,13 +636,20 @@ export class SoundMixer {
         outputChannelCount: [2],
         channelCount: 2,
         channelCountMode: "explicit",
-        processorOptions: { thresholdDb: m.thresholdDb, ceilingDb: m.ceilingDb, releaseMs: m.releaseMs, autoRelease: m.autoRelease },
+        processorOptions: {
+          thresholdDb: m.thresholdDb,
+          ceilingDb: m.ceilingDb,
+          releaseMs: m.releaseMs,
+          autoRelease: m.autoRelease,
+          mode: m.mode ?? "single",
+          profile: m.profile ?? "radio",
+        },
       });
     } catch {
       return next;
     }
     this.maxNodes.push(node);
-    node.port.onmessage = (e: MessageEvent<{ gr: number; in: number; out: number }>) => {
+    node.port.onmessage = (e: MessageEvent<{ gr: number; in: number; out: number; bands: number[] | null }>) => {
       this.maxMeters.set(key, e.data);
     };
     const input = this.ctx.createGain();
@@ -733,8 +740,8 @@ export class SoundMixer {
   }
 
   /** Picos actuales de cada canal y bus (lineales, 0..1+). */
-  getStripMeters(): { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number }[] {
-    const out: { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number }[] = [];
+  getStripMeters(): { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number; mb?: number[] }[] {
+    const out: { key: string; l: number; r: number; mi?: number; mo?: number; ma?: number; mb?: number[] }[] = [];
     const data = this.meterData;
     const peak = (a: AnalyserNode) => {
       a.getFloatTimeDomainData(data);
@@ -744,7 +751,11 @@ export class SoundMixer {
     };
     for (const [key, m] of this.stripMeters) {
       const mx = this.maxMeters.get(key);
-      out.push(mx ? { key, l: peak(m.l), r: peak(m.r), mi: mx.in, mo: mx.out, ma: mx.gr } : { key, l: peak(m.l), r: peak(m.r) });
+      out.push(
+        mx
+          ? { key, l: peak(m.l), r: peak(m.r), mi: mx.in, mo: mx.out, ma: mx.gr, ...(mx.bands ? { mb: mx.bands } : {}) }
+          : { key, l: peak(m.l), r: peak(m.r) },
+      );
     }
     return out;
   }

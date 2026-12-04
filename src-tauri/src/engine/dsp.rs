@@ -205,6 +205,30 @@ impl Biquad {
         }
     }
 
+    fn lowpass(rate: f32, f0: f32, q: f32) -> Self {
+        let w = 2.0 * std::f32::consts::PI * f0 / rate;
+        let (sn, cs) = w.sin_cos();
+        let alpha = sn / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        Biquad {
+            b: [(1.0 - cs) / 2.0 / a0, (1.0 - cs) / a0, (1.0 - cs) / 2.0 / a0],
+            a: [-2.0 * cs / a0, (1.0 - alpha) / a0],
+            z: [[0.0; 2]; 2],
+        }
+    }
+
+    fn allpass(rate: f32, f0: f32, q: f32) -> Self {
+        let w = 2.0 * std::f32::consts::PI * f0 / rate;
+        let (sn, cs) = w.sin_cos();
+        let alpha = sn / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        Biquad {
+            b: [(1.0 - alpha) / a0, -2.0 * cs / a0, (1.0 + alpha) / a0],
+            a: [-2.0 * cs / a0, (1.0 - alpha) / a0],
+            z: [[0.0; 2]; 2],
+        }
+    }
+
     #[inline]
     fn tick(&mut self, ch: usize, x: f32) -> f32 {
         let z = &mut self.z[ch];
@@ -554,11 +578,171 @@ pub struct MaximizerCfg {
     pub release_ms: f64,
     /// Relajación automática según el programa (ARC)
     pub auto_release: bool,
+    /// "single" (banda única, como el L1) o "multi" (5 bandas, como el L3)
+    pub mode: String,
+    /// Perfil del multibanda: "transparente", "radio", "urbano" o "hablado"
+    pub profile: String,
 }
 
 impl Default for MaximizerCfg {
     fn default() -> Self {
-        MaximizerCfg { enabled: false, threshold_db: -6.0, ceiling_db: -1.0, release_ms: 100.0, auto_release: true }
+        MaximizerCfg {
+            enabled: false,
+            threshold_db: -6.0,
+            ceiling_db: -1.0,
+            release_ms: 100.0,
+            auto_release: true,
+            mode: "single".into(),
+            profile: "radio".into(),
+        }
+    }
+}
+
+/// Cortes entre las 5 bandas (Hz).
+pub const MB_CROSS: [f32; 4] = [120.0, 500.0, 2000.0, 7000.0];
+
+/// Perfil del multibanda: color (dB por banda), dónde empieza a limitar cada
+/// banda respecto al techo (dB) y cuánto (ratio).
+struct MbProfile {
+    gain_db: [f32; 5],
+    offset_db: [f32; 5],
+    ratio: f32,
+}
+
+fn mb_profile(name: &str) -> MbProfile {
+    match name {
+        "transparente" => MbProfile { gain_db: [0.0; 5], offset_db: [4.0; 5], ratio: 2.5 },
+        "urbano" => MbProfile { gain_db: [2.5, 0.5, 0.0, 1.0, 1.5], offset_db: [-2.0, -1.0, -1.0, -1.0, -1.0], ratio: 5.0 },
+        "hablado" => MbProfile { gain_db: [-2.0, 0.0, 1.0, 2.0, 0.0], offset_db: [0.0, -1.0, -2.0, -2.0, 0.0], ratio: 4.0 },
+        _ => MbProfile { gain_db: [1.0, 0.0, 0.0, 1.0, 1.0], offset_db: [0.0; 5], ratio: 4.0 },
+    }
+}
+
+/// Filtro Linkwitz-Riley de 4.º orden (dos Butterworth en serie).
+#[derive(Clone, Copy)]
+struct Lr4 {
+    a: Biquad,
+    b: Biquad,
+}
+
+impl Lr4 {
+    fn low(f: f32) -> Lr4 {
+        Lr4 { a: Biquad::lowpass(48_000.0, f, std::f32::consts::FRAC_1_SQRT_2), b: Biquad::lowpass(48_000.0, f, std::f32::consts::FRAC_1_SQRT_2) }
+    }
+    fn high(f: f32) -> Lr4 {
+        Lr4 { a: Biquad::highpass(48_000.0, f, std::f32::consts::FRAC_1_SQRT_2), b: Biquad::highpass(48_000.0, f, std::f32::consts::FRAC_1_SQRT_2) }
+    }
+    #[inline]
+    fn tick(&mut self, ch: usize, x: f32) -> f32 {
+        let y = self.a.tick(ch, x);
+        self.b.tick(ch, y)
+    }
+}
+
+/// Limitador de una banda (envolvente de pico, rodilla suave).
+#[derive(Clone, Copy)]
+struct BandComp {
+    thr_db: f32,
+    slope: f32,
+    att: f32,
+    rel: f32,
+    gr_db: f32,
+    gain: f32,
+    gr_max: f32,
+}
+
+/// Las 5 bandas: se separan (con la fase igualada para que, sin limitar,
+/// sumen exactamente la señal), se limita cada una y se vuelven a sumar.
+#[derive(Clone)]
+pub struct MultiBand {
+    lp: [Lr4; 4],
+    hp: [Lr4; 4],
+    /// Igualación de fase: banda i pasa por los pasatodo de los cortes j > i
+    ap: [[Option<Biquad>; 3]; 3],
+    comp: [BandComp; 5],
+}
+
+impl MultiBand {
+    fn new(cfg: &MaximizerCfg, ceiling_db: f32) -> MultiBand {
+        let p = mb_profile(&cfg.profile);
+        let q = std::f32::consts::FRAC_1_SQRT_2;
+        let att_ms = [15.0f32, 8.0, 4.0, 2.0, 1.0];
+        let rel_ms = [400.0f32, 250.0, 150.0, 100.0, 80.0];
+        let scale = if cfg.auto_release { 1.0 } else { (cfg.release_ms as f32 / 100.0).clamp(0.2, 5.0) };
+        let coef = |ms: f32| (-1.0 / (ms.max(0.05) * 0.001 * 48_000.0)).exp();
+        let mut comp = [BandComp { thr_db: 0.0, slope: 0.0, att: 0.0, rel: 0.0, gr_db: 0.0, gain: 1.0, gr_max: 0.0 }; 5];
+        for (i, c) in comp.iter_mut().enumerate() {
+            c.thr_db = ceiling_db - 8.0 + p.offset_db[i];
+            c.slope = 1.0 - 1.0 / p.ratio;
+            c.att = coef(att_ms[i]);
+            c.rel = coef(rel_ms[i] * scale);
+            c.gain = 10f32.powf(p.gain_db[i] / 20.0);
+        }
+        let mut ap: [[Option<Biquad>; 3]; 3] = [[None; 3]; 3];
+        for (i, row) in ap.iter_mut().enumerate() {
+            for (k, slot) in row.iter_mut().enumerate() {
+                let j = i + 1 + k;
+                if j < 4 {
+                    *slot = Some(Biquad::allpass(48_000.0, MB_CROSS[j], q));
+                }
+            }
+        }
+        MultiBand { lp: MB_CROSS.map(Lr4::low), hp: MB_CROSS.map(Lr4::high), ap, comp }
+    }
+
+    /// Máxima reducción de cada banda desde la última lectura (dB, <= 0).
+    fn take_gr(&mut self) -> [f32; 5] {
+        let mut out = [0.0; 5];
+        for (o, c) in out.iter_mut().zip(self.comp.iter_mut()) {
+            *o = c.gr_max;
+            c.gr_max = 0.0;
+        }
+        out
+    }
+
+    #[inline]
+    fn tick(&mut self, x0: f32, x1: f32) -> (f32, f32) {
+        let mut bands = [[0.0f32; 2]; 5];
+        let mut rest = [x0, x1];
+        for i in 0..4 {
+            for ch in 0..2 {
+                bands[i][ch] = self.lp[i].tick(ch, rest[ch]);
+                rest[ch] = self.hp[i].tick(ch, rest[ch]);
+            }
+        }
+        bands[4] = rest;
+        for (i, row) in self.ap.iter_mut().enumerate() {
+            for ap in row.iter_mut().flatten() {
+                for ch in 0..2 {
+                    bands[i][ch] = ap.tick(ch, bands[i][ch]);
+                }
+            }
+        }
+        let (mut y0, mut y1) = (0.0, 0.0);
+        for (b, c) in bands.iter().zip(self.comp.iter_mut()) {
+            let l = b[0] * c.gain;
+            let r = b[1] * c.gain;
+            let pk = l.abs().max(r.abs()).max(1e-9);
+            let over = 20.0 * pk.log10() - c.thr_db;
+            // Rodilla suave de 6 dB
+            let want = if over <= -3.0 {
+                0.0
+            } else if over >= 3.0 {
+                -c.slope * over
+            } else {
+                let k = over + 3.0;
+                -c.slope * k * k / 12.0
+            };
+            let co = if want < c.gr_db { c.att } else { c.rel };
+            c.gr_db = want + co * (c.gr_db - want);
+            if c.gr_db < c.gr_max {
+                c.gr_max = c.gr_db;
+            }
+            let g = 10f32.powf(c.gr_db / 20.0);
+            y0 += l * g;
+            y1 += r * g;
+        }
+        (y0, y1)
     }
 }
 
@@ -589,6 +773,8 @@ pub struct Maximizer {
     peak_in: f32,
     peak_out: f32,
     gr_max: f32,
+    /// Modo multibanda (como el L3): las bandas antes del limitador final
+    multi: Option<Box<MultiBand>>,
 }
 
 impl Maximizer {
@@ -612,6 +798,7 @@ impl Maximizer {
             peak_in: 0.0,
             peak_out: 0.0,
             gr_max: 0.0,
+            multi: (cfg.mode == "multi").then(|| Box::new(MultiBand::new(cfg, cfg.ceiling_db.clamp(-12.0, 0.0) as f32))),
         })
     }
 
@@ -625,8 +812,22 @@ impl Maximizer {
             self.pos = p.pos;
             self.gain = p.gain;
             self.avg_gr = p.avg_gr;
+            // Mismo modo: se conservan los filtros y las envolventes de las bandas
+            if let (Some(m), Some(pm)) = (self.multi.as_mut(), p.multi.as_ref()) {
+                m.lp = pm.lp;
+                m.hp = pm.hp;
+                m.ap = pm.ap;
+                for (c, pc) in m.comp.iter_mut().zip(pm.comp.iter()) {
+                    c.gr_db = pc.gr_db;
+                }
+            }
         }
         self
+    }
+
+    /// Reducción de cada banda (multibanda) desde la última lectura.
+    pub fn take_bands(&mut self) -> Option<[f32; 5]> {
+        self.multi.as_mut().map(|m| m.take_gr())
     }
 
     /// (pico de entrada, pico de salida, máxima atenuación dB) y los reinicia.
@@ -644,8 +845,10 @@ impl Maximizer {
         let avg_k = 1.0 - (-1.0 / (0.5 * rate)).exp();
         for f in buf.chunks_exact_mut(2) {
             self.peak_in = self.peak_in.max(f[0].abs().max(f[1].abs()));
-            let x0 = f[0] * self.pre;
-            let x1 = f[1] * self.pre;
+            let (mut x0, mut x1) = (f[0] * self.pre, f[1] * self.pre);
+            if let Some(m) = self.multi.as_mut() {
+                (x0, x1) = m.tick(x0, x1);
+            }
             let peak = x0.abs().max(x1.abs());
             let need = if peak > self.ceil { self.ceil / peak } else { 1.0 };
             let i = self.pos;
@@ -733,6 +936,54 @@ mod maximizer_tests {
         assert!(gain_db > 4.0, "no sube la sonoridad: {gain_db:.1} dB");
         let (_, out, gr) = mx.take_meter();
         assert!(out <= ceil + 1e-6 && gr < -1.0);
+    }
+
+    #[test]
+    fn multiband_split_sums_flat() {
+        // Sin limitar (perfil transparente y señal baja), las 5 bandas
+        // suman la señal con la misma magnitud a cualquier frecuencia.
+        for &freq in &[60.0f32, 300.0, 1000.0, 4000.0, 12000.0] {
+            let cfg = MaximizerCfg { enabled: true, mode: "multi".into(), profile: "transparente".into(), ..Default::default() };
+            let mut mb = MultiBand::new(&cfg, 0.0);
+            let (mut ein, mut eout) = (0.0f64, 0.0f64);
+            for k in 0..48_000 {
+                let x = 0.01 * (2.0 * std::f32::consts::PI * freq * k as f32 / 48_000.0).sin();
+                let (y, _) = mb.tick(x, x);
+                if k > 24_000 {
+                    ein += (x * x) as f64;
+                    eout += (y * y) as f64;
+                }
+            }
+            let db = 10.0 * (eout / ein).log10();
+            assert!(db.abs() < 0.3, "{freq} Hz: {db:.2} dB");
+        }
+    }
+
+    #[test]
+    fn multiband_respects_ceiling() {
+        let cfg = MaximizerCfg { enabled: true, threshold_db: -10.0, ceiling_db: -1.0, mode: "multi".into(), ..Default::default() };
+        let mut mx = Maximizer::new(&cfg).unwrap();
+        let ceil = 10f32.powf(-1.0 / 20.0);
+        let mut max_out = 0.0f32;
+        let mut ph = [0.0f32; 3];
+        for _ in 0..200 {
+            let mut b = vec![0.0f32; 960];
+            for f in b.chunks_exact_mut(2) {
+                for (p, fr) in ph.iter_mut().zip([55.0f32, 900.0, 6000.0]) {
+                    *p += 2.0 * std::f32::consts::PI * fr / 48_000.0;
+                }
+                let v = 0.4 * ph[0].sin() + 0.3 * ph[1].sin() + 0.2 * ph[2].sin();
+                f[0] = v;
+                f[1] = v;
+            }
+            mx.process(&mut b);
+            for f in b.chunks_exact(2) {
+                max_out = max_out.max(f[0].abs());
+            }
+        }
+        assert!(max_out <= ceil + 1e-6, "{max_out}");
+        let bands = mx.take_bands().unwrap();
+        assert!(bands.iter().any(|g| *g < -1.0), "{bands:?}");
     }
 
     #[test]

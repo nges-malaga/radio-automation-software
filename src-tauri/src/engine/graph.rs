@@ -13,6 +13,8 @@ pub struct StripDyn {
     pub lv: Option<(f32, f32, f32, bool)>,
     pub comp: Option<(f32, f32)>,
     pub max: Option<(f32, f32, f32)>,
+    /// Multibanda: reducción de cada banda (dB)
+    pub maxb: Option<[f32; 5]>,
 }
 
 use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg};
@@ -706,12 +708,12 @@ impl Plan {
     pub fn take_meters(&mut self) -> Vec<(String, f32, f32, StripDyn)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
-            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()) };
+            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()), maxb: c.max.as_mut().and_then(|x| x.take_bands()) };
             out.push((c.key.clone(), c.meter.l, c.meter.r, dy));
             c.meter = Meter::default();
         }
         for b in self.buses.iter_mut() {
-            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()) };
+            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()), maxb: b.max.as_mut().and_then(|x| x.take_bands()) };
             out.push((b.key.clone(), b.meter.l, b.meter.r, dy));
             b.meter = Meter::default();
         }
