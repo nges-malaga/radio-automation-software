@@ -487,13 +487,25 @@ fn control_loop(
     let mut spare: Vec<Voice> = Vec::with_capacity(16);
     let mut last_emit = std::time::Instant::now();
     let mut pending_events: Vec<OutEvent> = Vec::new();
+    // Diagnóstico de parones de los medidores: cuánto se esperó a cada
+    // candado y hace cuánto que la tarjeta no pide audio. Va a rendimiento.log.
+    let mut last_meter = std::time::Instant::now();
+    let mut worst = (0u128, 0u128);
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(15));
         let mut strips: Option<Vec<(String, f32, f32, graph::StripDyn)>> = None;
+        if !meters_on.load(Ordering::Relaxed) {
+            last_meter = std::time::Instant::now();
+        }
         let (events, index, playing, paused, level, db, lr, slevel, sdb, slr) = {
+            let t_ctl = std::time::Instant::now();
             let mut c = lock_ctl(&ctl);
+            let w_ctl = t_ctl.elapsed().as_millis();
             let Ctl { player, loader } = &mut *c;
+            let t_sh = std::time::Instant::now();
             let mut g = lock(&shared);
+            let w_sh = t_sh.elapsed().as_millis();
+            worst = (worst.0.max(w_ctl), worst.1.max(w_sh));
             player.tick(&mut g.core.play, loader);
             // Las voces terminadas se liberan aqui, fuera del hilo de audio.
             std::mem::swap(&mut g.core.play.voices.dead, &mut spare);
@@ -509,6 +521,16 @@ fn control_loop(
                 let (l, r) = (g.core.monitor_peak_l, g.core.monitor_peak_r);
                 list.push(("master".to_string(), l, r, graph::StripDyn::default()));
                 strips = Some(list);
+                let gap = last_meter.elapsed().as_millis();
+                if gap > 300 {
+                    let card = io::clock_ms().saturating_sub(io::LAST_RENDER_MS.load(Ordering::Relaxed));
+                    crate::perflog::note(&format!(
+                        "Medidores parados {gap} ms: espera al reproductor {} ms, espera a la mezcla {} ms, la tarjeta no pide audio desde hace {card} ms",
+                        worst.0, worst.1
+                    ));
+                }
+                last_meter = std::time::Instant::now();
+                worst = (0, 0);
             }
             drop(g);
             drop(ended_live); // libera el buffer y deja que el lector termine

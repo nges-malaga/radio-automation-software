@@ -287,6 +287,12 @@ pub fn logs_open(state: tauri::State<'_, crate::AppState>) -> Result<(), String>
     c.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir la carpeta: {e}"))
 }
 
+/// Nota de la interfaz (p. ej. huecos al recibir los medidores).
+#[tauri::command]
+pub async fn perf_note(text: String) {
+    note(&text.chars().take(300).collect::<String>());
+}
+
 /// Lo último del registro (para copiarlo y mandarlo).
 #[tauri::command]
 pub async fn logs_tail(state: tauri::State<'_, crate::AppState>) -> Result<String, String> {

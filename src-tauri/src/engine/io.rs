@@ -26,6 +26,15 @@ use super::resamp::{Drift, Stretch};
 
 /// Frecuencia interna del motor (y del streaming).
 pub const ENGINE_RATE: u32 = 48000;
+
+/// Reloj común del motor (ms desde que arrancó el proceso) y última vez que
+/// la tarjeta pidió audio: sirve para saber si un parón viene de la tarjeta.
+static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+pub static LAST_RENDER_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn clock_ms() -> u64 {
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
 /// Capacidad de los anillos: 1 s de estereo.
 const RING_SAMPLES: usize = ENGINE_RATE as usize * 2;
 
@@ -732,6 +741,7 @@ fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize
     let mut extra: Vec<ExtraOut> = Vec::new();
     move |out: &mut [f32], channels: usize| {
         let started = Instant::now();
+        LAST_RENDER_MS.store(clock_ms(), std::sync::atomic::Ordering::Relaxed);
         let frames = out.len() / channels;
         let budget = frames as f64 / dev_rate.max(1) as f64;
         let _measure = scopeguard_load(started, budget, &mut load);

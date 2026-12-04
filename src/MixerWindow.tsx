@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { WindowControls } from "./components/WindowControls";
 import {
   ColorBar,
@@ -516,6 +517,19 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
 
 // ------------------------------------------------------------ dispositivos
 
+/** Si los medidores llegan con un hueco largo, se apunta en rendimiento.log
+ * (junto a la causa que anota el motor) para saber de dónde viene el parón. */
+let lastMeterAt = 0;
+let lastGapNote = 0;
+function noteGap(now: number) {
+  const gap = now - lastMeterAt;
+  lastMeterAt = now;
+  if (gap > 400 && gap < 60_000 && now - lastGapNote > 5000 && document.visibilityState === "visible") {
+    lastGapNote = now;
+    void invoke("perf_note", { text: `Ventana de la consola: medidores recibidos con un hueco de ${Math.round(gap)} ms` }).catch(() => undefined);
+  }
+}
+
 /** Añade las entradas de red (otros estudios) a las de la tarjeta. */
 function withNet(inputs: Device[], s: Settings | undefined, isNative: boolean): Device[] {
   const list = isNative ? (s?.netInputs ?? []) : [];
@@ -653,6 +667,7 @@ export function MixerWindow() {
     type M = (Omit<LiveMeter, "at"> & { key: string })[];
     const take = (list: M) => {
       const now = performance.now();
+      noteGap(now);
       for (const { key, ...m } of list) meters.current.set(key, { ...m, at: now });
     };
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
@@ -715,6 +730,7 @@ export function MixerEmbedded({ settings, onChange }: { settings: Settings; onCh
     type M = (Omit<LiveMeter, "at"> & { key: string })[];
     const take = (list: M) => {
       const now = performance.now();
+      noteGap(now);
       for (const { key, ...m } of list) meters.current.set(key, { ...m, at: now });
     };
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
