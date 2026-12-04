@@ -62,6 +62,8 @@ windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_
 # Drivers ASIO (baja latencia). Al compilar descarga el SDK de Steinberg y
 # necesita LLVM/clang (LIBCLANG_PATH) para generar los enlaces.
 cpal = { version = "0.16", features = ["asio"] }
+# Lista de drivers ASIO del registro (sin cargarlos).
+asio-sys = "0.2"
 
 # Linux (X11): ventana a capturar por su título y pared del ratón.
 [target.'cfg(target_os = "linux")'.dependencies]

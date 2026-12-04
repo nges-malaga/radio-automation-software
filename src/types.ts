@@ -1116,6 +1116,8 @@ export interface Settings {
   defaultBlockId: string;
   /** Modo LIVE: la barra auxiliar sustituye los metadatos por los del programa */
   liveMode: boolean;
+  /** Relevo (VPS): recibir al estudio por SRT y pasarlo al aire */
+  studioRelay?: StudioRelay;
   /** Grabar cada directo (LIVE) con sus cambios de metadatos */
   liveRecord?: LiveRecordSettings;
   /** Comprobación de presencia durante el directo */
@@ -1297,3 +1299,20 @@ export function eventSchedules(event: StationEvent): ScheduleBlock[] {
     },
   ];
 }
+
+/** Toma de antena del estudio en un equipo de relevo (VPS). */
+export interface StudioRelay {
+  enabled: boolean;
+  /** Puerto SRT en el que espera la llamada del estudio */
+  port: number;
+  /** Clave SRT (10–64 caracteres), la misma que en la salida del estudio */
+  passphrase: string;
+  latencyMs: number;
+  /** Segundos sin señal antes de volver a la programación */
+  holdSecs: number;
+  fadeSecs: number;
+  /** Título que se emite mientras manda el estudio ("" = «En directo desde el estudio») */
+  title: string;
+}
+
+export const STUDIO_RELAY_DEFAULT: StudioRelay = { enabled: false, port: 9720, passphrase: "", latencyMs: 500, holdSecs: 4, fadeSecs: 2, title: "" };

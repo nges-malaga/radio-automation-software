@@ -59,6 +59,9 @@ export function asioDrivers(): Promise<string[]> {
   return invoke<string[]>("engine_asio_drivers");
 }
 
+/** Estado del relevo: escuchando, el estudio en antena, cortado, error, parado. */
+export type RelayState = "waiting" | "on" | "off" | "error" | "stopped";
+
 export class NativePlayer {
   onTick: ((current: number, total: number) => void) | null = null;
   onIndexChange: ((index: number) => void) | null = null;
@@ -80,6 +83,9 @@ export class NativePlayer {
       this.unlistenLive = await listen<{ state: string; message: string }>("engine://live", (e) => {
         if (e.payload.state === "error") this.liveOn = false;
         this.onLive?.(e.payload.state, e.payload.message);
+      });
+      this.unlistenRelay = await listen<{ state: string; message: string }>("engine://relay", (e) => {
+        this.onRelay?.(e.payload.state as RelayState, e.payload.message);
       });
       await inOrder(() => invoke("engine_start"));
     })().catch((error) => {
@@ -200,6 +206,20 @@ export class NativePlayer {
     return this.liveOn;
   }
 
+  // ------------------------------------------------------------ relevo (VPS)
+
+  private unlistenRelay: (() => void) | null = null;
+  onRelay: ((state: RelayState, message: string) => void) | null = null;
+
+  /** Espera la llamada SRT del estudio y la pasa al aire cuando llega. */
+  startRelay(cfg: { port: number; passphrase: string; latencyMs: number; holdSecs: number; fade: number }) {
+    void this.cmd({ op: "relayStart", cfg });
+  }
+
+  stopRelay() {
+    void this.cmd({ op: "relayStop" });
+  }
+
   dispose() {
     this.disposed = true;
     this.onTick = null;
@@ -210,6 +230,9 @@ export class NativePlayer {
     this.unlisten = null;
     this.unlistenLive?.();
     this.unlistenLive = null;
+    this.unlistenRelay?.();
+    this.unlistenRelay = null;
+    this.onRelay = null;
     for (const w of this.waiters.splice(0)) w(this.state);
     void inOrder(() => invoke("engine_stop")).catch(() => undefined);
   }

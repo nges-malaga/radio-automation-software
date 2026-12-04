@@ -101,7 +101,7 @@ import { ChatPanel } from "./components/ChatPanel";
 import { VideoSwitcher } from "./components/VideoSwitcher";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { NativeAppFeed } from "./nativeFeed";
-import { NativePlayer } from "./nativeEngine";
+import { NativePlayer, type RelayState } from "./nativeEngine";
 import {
   closeNowPlayingOut,
   closeVideoOut,
@@ -588,9 +588,23 @@ export default function App() {
   const [liveRun, setLiveRun] = useState<LiveRun | null>(null);
   const liveRunRef = useRef<LiveRun | null>(null);
   liveRunRef.current = liveRun;
+  // ---- relevo: el estudio físico toma la antena (equipo de relevo / VPS) ----
+  const [relay, setRelay] = useState<{ state: RelayState; since: number; message: string } | null>(null);
+  const relayOnRef = useRef(false);
+  relayOnRef.current = relay?.state === "on";
+  const relayPausedRef = useRef(false);
   const liveTrack = useMemo<Track | null>(
     () =>
-      liveRun
+      relay?.state === "on"
+        ? {
+            ...EMPTY_TRACK,
+            id: "relay:studio",
+            title: (settings.studioRelay?.title ?? "").trim() || "En directo desde el estudio",
+            artist: settings.radioName ?? "",
+            durationSecs: 0,
+            file: "",
+          }
+        : liveRun
         ? {
             ...EMPTY_TRACK,
             id: `live:${liveRun.eventId}`,
@@ -604,7 +618,7 @@ export default function App() {
             file: "",
           }
         : null,
-    [liveRun],
+    [liveRun, relay?.state, settings.studioRelay?.title, settings.radioName],
   );
   // Tipos de medio (Ajustes › Tipos de medio) para toda la interfaz
   useEffect(() => setMediaTypes(settings.mediaTypes), [settings.mediaTypes]);
@@ -2818,6 +2832,50 @@ export default function App() {
     [],
   );
 
+  // Relevo (VPS): espera la llamada SRT del estudio. Cuando llega, la lista
+  // se pausa con fundido y suena el estudio; si se corta, sigue la lista.
+  const relayCfg = settings.studioRelay;
+  const relayKey =
+    relayCfg?.enabled && settings.stationMode !== "workstation"
+      ? JSON.stringify([relayCfg.port, relayCfg.passphrase, relayCfg.latencyMs, relayCfg.holdSecs, relayCfg.fadeSecs])
+      : "";
+  useEffect(() => {
+    const p = native;
+    if (!p || !relayKey) {
+      setRelay(null);
+      return;
+    }
+    const r = settingsRef.current.studioRelay!;
+    const fade = Math.max(0, r.fadeSecs ?? 2);
+    p.onRelay = (state, message) => {
+      if (state === "on") {
+        // Manda el estudio: fuera eventos de internet y pausa la lista.
+        if (liveRunRef.current) endLiveEvent(false);
+        if (playingRowRef.current >= 0 && !pausedNowRef.current) {
+          relayPausedRef.current = true;
+          p.fadePause(fade);
+        }
+        showToast("El estudio toma la antena");
+      } else if (state === "off") {
+        showToast("Se ha cortado la señal del estudio: sigue la programación");
+        if (relayPausedRef.current && playingRowRef.current >= 0) void p.next();
+        relayPausedRef.current = false;
+      } else if (state === "error" && message) {
+        showToast(`Relevo del estudio: ${message}`);
+      }
+      setRelay((prev) => ({ state, since: state === prev?.state ? prev.since : Date.now(), message }));
+    };
+    p.startRelay({ port: r.port, passphrase: r.passphrase, latencyMs: r.latencyMs, holdSecs: r.holdSecs, fade });
+    return () => {
+      p.onRelay = null;
+      p.stopRelay();
+      if (relayPausedRef.current && playingRowRef.current >= 0) void p.next();
+      relayPausedRef.current = false;
+      setRelay(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [native, relayKey]);
+
   // Programacion de las emisiones de internet: entran y salen a su hora.
   useEffect(() => {
     const check = () => {
@@ -2831,7 +2889,7 @@ export default function App() {
         else if (Date.now() >= run.endsAt || (ev && !ev.enabled)) endLiveEvent(true);
         return;
       }
-      if (!s.eventsEnabled || s.liveMode || s.stationMode === "workstation") return;
+      if (!s.eventsEnabled || s.liveMode || s.stationMode === "workstation" || relayOnRef.current) return;
       for (const ev of s.events) {
         if (!ev.enabled || ev.kind !== "stream" || !(ev.streamUrl ?? "").trim()) continue;
         const w = streamWindow(ev, now);
@@ -2866,6 +2924,10 @@ export default function App() {
         return;
       }
       if (event.kind === "stream") {
+        if (relayOnRef.current) {
+          showToast("El estudio está en antena: la emisión de internet no entra");
+          return;
+        }
         if (liveRunRef.current) {
           showToast("Ya hay una emisión de internet en directo");
           return;
@@ -5210,6 +5272,13 @@ export default function App() {
             title: "Reproductor y lista",
             content: (
               <div className="workspace-center">
+                {relay?.state === "on" && (
+                  <div className="call-chip live-chip" role="status">
+                    <span className="live-dot live-on" aria-hidden="true" />
+                    EN ANTENA DESDE EL ESTUDIO · desde las{" "}
+                    {new Date(relay.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </div>
+                )}
                 {liveRun && (
                   <div className="call-chip live-chip" role="status">
                     <span className="live-dot live-on" aria-hidden="true" />

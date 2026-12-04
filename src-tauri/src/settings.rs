@@ -288,6 +288,8 @@ pub struct Settings {
     /// Modo LIVE: la barra auxiliar muestra el programa seleccionado y sus
     /// metadatos sustituyen a los de la cancion.
     pub live_mode: bool,
+    /// Relevo: recibir al estudio físico por SRT y pasarlo al aire
+    pub studio_relay: StudioRelay,
     /// Programa que esta en antena en modo LIVE.
     pub live_program_id: String,
     /// Programas preparados de antemano.
@@ -612,6 +614,26 @@ impl Default for LevelerSettings {
             speed: "slow".to_string(),
             idle: "hold".to_string(),
         }
+    }
+}
+
+/// Toma de antena del estudio en un equipo de relevo (VPS).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StudioRelay {
+    pub enabled: bool,
+    pub port: u16,
+    pub passphrase: String,
+    pub latency_ms: u32,
+    pub hold_secs: f64,
+    pub fade_secs: f64,
+    /// Título que se emite mientras manda el estudio
+    pub title: String,
+}
+
+impl Default for StudioRelay {
+    fn default() -> Self {
+        Self { enabled: false, port: 9720, passphrase: String::new(), latency_ms: 500, hold_secs: 4.0, fade_secs: 2.0, title: String::new() }
     }
 }
 
@@ -1191,6 +1213,7 @@ impl Default for Settings {
             auto_blocks: Vec::new(),
             default_block_id: String::new(),
             live_mode: false,
+            studio_relay: StudioRelay::default(),
             live_program_id: String::new(),
             programs: Vec::new(),
             now_playing_path: String::new(),

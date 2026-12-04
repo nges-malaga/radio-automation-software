@@ -10,7 +10,7 @@ import type {
   VideoOutput,
   VideoOutputKind,
 } from "../types";
-import { icecastStats, STREAM_CODECS, streamProtocol, type AudioStreamProtocol, type IcecastStats } from "../types";
+import { icecastStats, STREAM_CODECS, STUDIO_RELAY_DEFAULT, type StudioRelay, streamProtocol, type AudioStreamProtocol, type IcecastStats } from "../types";
 import { IconEdit, IconPlus, IconTrash } from "../icons";
 import { listVideoCaptureDevices } from "../api";
 import { MonitorThumb } from "./MonitorThumb";
@@ -592,6 +592,8 @@ export function StreamingTab({
         />
         <span>Emitir el audio al iniciar OmniCaster (el vídeo nunca arranca solo)</span>
       </label>
+
+      <StudioRelayFields settings={settings} onChange={onChange} />
 
       <fieldset className="fieldset">
         <legend>Audio por Icecast y SRT</legend>
@@ -1570,6 +1572,93 @@ function StatsFields({ stream, onChange }: { stream: IcecastStream; onChange: (s
         Se leen primero las estadísticas públicas del servidor y, si no las da, las de administración con
         el usuario y la contraseña de admin de Icecast (no la de emisión). Montaje vacío = el de esta emisión.
       </Help>
+    </fieldset>
+  );
+}
+
+/**
+ * Relevo (VPS): espera la llamada SRT del estudio físico; mientras llega, el
+ * estudio va al aire por encima de la programación de este equipo.
+ */
+function StudioRelayFields({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const r: StudioRelay = { ...STUDIO_RELAY_DEFAULT, ...(settings.studioRelay ?? {}) };
+  const set = (patch: Partial<StudioRelay>) => onChange({ ...settings, studioRelay: { ...r, ...patch } });
+  const keyBad = r.passphrase !== "" && (r.passphrase.length < 10 || r.passphrase.length > 64);
+  return (
+    <fieldset className="fieldset">
+      <legend>Relevo: señal del estudio</legend>
+      <Help>
+        Para el equipo de relevo (un VPS con OmniCaster que emite siempre). Espera a que el estudio
+        físico le llame por SRT: en cuanto llega su señal, la lista de aquí se pausa con un fundido y
+        sale al aire el estudio. Si la señal se corta más de lo indicado en «Volver a la programación»,
+        la lista sigue con la siguiente canción. En el estudio, crea una salida SRT en modo «llama
+        (caller)» hacia la dirección de este equipo, con el mismo puerto y la misma clave. Abre el puerto
+        en el cortafuegos (UDP). Solo con el motor nativo.
+      </Help>
+      <label className="check-row">
+        <input type="checkbox" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked, passphrase: r.passphrase || newSrtKey() })} />
+        <span>Recibir al estudio y pasarlo al aire cuando llame</span>
+      </label>
+      {r.enabled && (
+        <div className="grid2">
+          <label className="field">
+            <span className="field-label">Puerto SRT (UDP)</span>
+            <input type="number" min={1024} max={65535} value={r.port} onChange={(e) => set({ port: Number(e.target.value) || 9720 })} />
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Clave de cifrado <Help>La misma que en la salida SRT del estudio (10–64 caracteres). Vacía = sin cifrar (no recomendado).</Help>
+            </span>
+            <span style={{ display: "flex", gap: 6 }}>
+              <input type="text" spellCheck={false} value={r.passphrase} onChange={(e) => set({ passphrase: e.target.value.trim() })} style={{ flex: 1 }} />
+              <button type="button" className="btn btn-sm" onClick={() => set({ passphrase: newSrtKey() })} title="Generar otra clave">
+                Otra
+              </button>
+            </span>
+            {keyBad && <span className="hint">La clave tiene que tener entre 10 y 64 caracteres.</span>}
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Latencia SRT <Help>Margen para recuperar paquetes perdidos. Con fibra, 300–500 ms; con conexiones malas, 1000 ms o más. Tiene que ser igual o mayor que la del estudio.</Help>
+            </span>
+            <select value={r.latencyMs} onChange={(e) => set({ latencyMs: Number(e.target.value) })}>
+              {[200, 300, 500, 800, 1000, 2000].map((v) => (
+                <option key={v} value={v}>
+                  {v} ms
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Volver a la programación <Help>Segundos sin recibir nada del estudio antes de que siga la lista de aquí. Corto: el silencio en antena dura poco; largo: un micro-corte de la red no hace saltar la lista.</Help>
+            </span>
+            <select value={r.holdSecs} onChange={(e) => set({ holdSecs: Number(e.target.value) })}>
+              {[2, 4, 6, 10, 20].map((v) => (
+                <option key={v} value={v}>
+                  tras {v} s sin señal
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Fundido</span>
+            <select value={r.fadeSecs} onChange={(e) => set({ fadeSecs: Number(e.target.value) })}>
+              {[0.5, 1, 2, 3, 5].map((v) => (
+                <option key={v} value={v}>
+                  {String(v).replace(".", ",")} s
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Título mientras suena el estudio <Help>Lo que se emite como «ahora suena» mientras manda el estudio. Vacío: «En directo desde el estudio».</Help>
+            </span>
+            <input type="text" value={r.title} placeholder="En directo desde el estudio" onChange={(e) => set({ title: e.target.value })} />
+          </label>
+        </div>
+      )}
     </fieldset>
   );
 }

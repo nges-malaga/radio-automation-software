@@ -264,28 +264,52 @@ fn asio_driver() -> Option<String> {
     (!n.is_empty()).then_some(n)
 }
 
-/// Drivers ASIO instalados (vacío fuera de Windows).
+/// Drivers ASIO instalados (vacío fuera de Windows). Se leen del registro
+/// sin cargarlos: cargar un driver ASIO descarga el que esté sonando.
 pub fn list_asio_drivers() -> Vec<String> {
     #[cfg(windows)]
     {
-        if let Ok(host) = cpal::host_from_id(cpal::HostId::Asio) {
-            if let Ok(devs) = host.devices() {
-                return devs.filter_map(|d| d.name().ok()).collect();
-            }
-        }
+        return asio_sys::Asio::new().driver_names();
     }
+    #[allow(unreachable_code)]
     Vec::new()
 }
 
+/// El driver ASIO se carga UNA vez y se reutiliza para todo (listar, salida y
+/// entrada). Cada `Host` ASIO nuevo vuelve a cargar el driver, y el SDK de
+/// Steinberg descarga el que estaba sonando: se caía todo al tocar la consola.
+/// Además entrada y salida tienen que salir del mismo `Device` para compartir
+/// los búferes del driver.
+#[cfg(windows)]
+static ASIO_DEV: Mutex<Option<(String, cpal::Device)>> = Mutex::new(None);
+
 #[cfg(windows)]
 fn asio_device(name: &str) -> Option<cpal::Device> {
+    let mut g = ASIO_DEV.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((n, d)) = g.as_ref() {
+        if n == name {
+            return Some(d.clone());
+        }
+    }
+    *g = None;
     let host = cpal::host_from_id(cpal::HostId::Asio).ok()?;
-    host.devices().ok()?.find(|d| d.name().map(|n| n == name).unwrap_or(false))
+    let dev = host.devices().ok()?.find(|d| d.name().map(|n| n == name).unwrap_or(false))?;
+    *g = Some((name.to_string(), dev.clone()));
+    Some(dev)
 }
 
 #[cfg(not(windows))]
 fn asio_device(_name: &str) -> Option<cpal::Device> {
     None
+}
+
+/// Olvida el driver cargado (tras un fallo: se vuelve a cargar de cero
+/// cuando se hayan cerrado sus conexiones).
+fn asio_reset() {
+    #[cfg(windows)]
+    {
+        *ASIO_DEV.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 /// Nombre (sin el par) de la tarjeta ASIO que hace de reloj, si la hay.
@@ -313,9 +337,13 @@ fn pick_rate(dev: &cpal::Device, output: bool, asio: bool) -> u32 {
 /// Búfer del driver ASIO (muestras): 128 en baja latencia o el margen
 /// elegido; dentro de lo que admite el driver. Entrada y salida usan el mismo.
 fn asio_frames(range: &cpal::SupportedBufferSize, rate: u32) -> u32 {
+    let _ = rate;
     let want = match BUFFER_MS.load(Ordering::Relaxed) {
         0 => 128,
-        ms => (rate as u64 * ms as u64 / 1000) as u32,
+        1..=20 => 256,
+        21..=40 => 512,
+        41..=80 => 1024,
+        _ => 2048,
     };
     match range {
         cpal::SupportedBufferSize::Range { min, max } => want.clamp(*min, (*max).max(*min)),
@@ -503,22 +531,48 @@ struct InputTap {
 
 /// Abre la tarjeta una vez y reparte cada bloque a todos sus canales: todos
 /// reciben las mismas muestras en el mismo instante (mismo retardo).
-fn open_input_taps(device: &cpal::Device, asio: bool, taps: Vec<InputTap>, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
-    let mut taps = taps;
+/// Los canales se pueden cambiar sin cerrar la conexión (`taps` compartido):
+/// con ASIO, reabrir una entrada con la salida en marcha tumba el driver.
+fn open_input_taps(device: &cpal::Device, asio: bool, taps: Arc<Mutex<Vec<InputTap>>>, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
     let mut scratch: Vec<f32> = Vec::with_capacity(16384);
-    let firsts: Vec<(usize, bool)> = taps.iter().map(|t| (t.first, t.mono)).collect();
     // Un solo callback: extrae cada canal con la misma rutina que build_input.
     let push = move |frames: &[f32], channels: usize| {
-        for (i, &(first, mono)) in firsts.iter().enumerate() {
+        // Si el hilo de tarjetas está cambiando los canales, se pierde un bloque.
+        let Ok(mut taps) = taps.try_lock() else { return };
+        for t in taps.iter_mut() {
             scratch.clear();
-            split_frames(frames, channels, first, mono, &mut scratch);
-            let prod = &mut taps[i].prod;
+            split_frames(frames, channels, t.first, t.mono, &mut scratch);
             for &v in scratch.iter() {
-                let _ = prod.push(v);
+                let _ = t.prod.push(v);
             }
         }
     };
     open_input_raw(device, asio, push, failed)
+}
+
+/// Una tarjeta de entrada abierta.
+struct InCard {
+    opened: Opened,
+    ids: Vec<String>,
+    taps: Arc<Mutex<Vec<InputTap>>>,
+    rate: u32,
+    /// Driver ASIO que hace de reloj (mismo reloj que la salida)
+    same_clock: bool,
+}
+
+/// Anillos nuevos para `ids` y sus lectores para el motor.
+fn make_taps(ids: &[String], rate: u32, same_clock: bool) -> (Vec<InputTap>, Vec<InsertReturn>) {
+    let mut taps = Vec::with_capacity(ids.len());
+    let mut rets = Vec::with_capacity(ids.len());
+    for id in ids {
+        let (prod, cons) = RingBuffer::<f32>::new((rate as usize).saturating_mul(2).max(8192));
+        let (_, first, mono) = parse_input(id);
+        taps.push(InputTap { first, mono, prod });
+        // Entrada del mismo driver ASIO que la salida: mismo reloj, basta con
+        // un colchón mínimo (lo justo para un bloque).
+        rets.push(if same_clock { InsertReturn::with_cushion(id.clone(), cons, rate, 0.002) } else { InsertReturn::new(id.clone(), cons, rate) });
+    }
+    (taps, rets)
 }
 
 /// Saca de un bloque intercalado el par de canales desde `first` (o el canal
@@ -975,15 +1029,36 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
     let mut wanted_sends: Vec<String> = Vec::new();
     let mut wanted_returns: Vec<String> = Vec::new();
-    // Tarjeta de entrada -> (conexión, ids que lleva)
-    let mut ret_secs: HashMap<String, (Opened, Vec<String>)> = HashMap::new();
+    // Tarjeta de entrada -> conexión y canales que lleva
+    let mut ret_secs: HashMap<String, InCard> = HashMap::new();
     let mut ret_retry: HashMap<String, Instant> = HashMap::new();
     let mut master_warned = false;
 
     loop {
+        // Con ASIO, entrada y salida son el mismo driver: si cae una, se
+        // reabren las dos (el driver se descarga y se vuelve a cargar).
+        if ret_secs.values().any(|c| c.same_clock && c.opened.failed.load(Ordering::SeqCst)) {
+            if let Some(m) = master.as_ref() {
+                m.failed.store(true, Ordering::SeqCst);
+            }
+        }
         // Tarjeta reloj
         if master.as_ref().map(|m| m.failed.load(Ordering::SeqCst)).unwrap_or(true) && Instant::now() >= master_retry {
+            let was_open = master.is_some();
             master = None;
+            let clock_inputs: Vec<String> = ret_secs.iter().filter(|(_, c)| c.same_clock).map(|(k, _)| k.clone()).collect();
+            if !clock_inputs.is_empty() {
+                let mut g = lock(&shared);
+                for k in &clock_inputs {
+                    if let Some(c) = ret_secs.remove(k) {
+                        g.returns.retain(|r| !c.ids.contains(&r.device));
+                    }
+                }
+            }
+            // ASIO caído: se descarga el driver para cargarlo limpio.
+            if was_open && asio_driver().is_some() {
+                asio_reset();
+            }
             match find_output(DEFAULT_DEVICE) {
                 Some((dev, asio)) => {
                     let failed = Arc::new(AtomicBool::new(false));
@@ -1131,16 +1206,28 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         for (_, ids) in by_card.iter_mut() {
             ids.sort();
         }
-        ret_secs.retain(|card, (o, ids)| {
-            let failed = o.failed.load(Ordering::SeqCst);
-            let keep = !failed && by_card.iter().any(|(c, want)| c == card && want == ids);
+        ret_secs.retain(|card, c| {
+            let failed = c.opened.failed.load(Ordering::SeqCst);
             if failed {
                 ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(3));
             }
-            keep
+            !failed && by_card.iter().any(|(k, _)| k == card)
         });
+        // Otros canales de una tarjeta ya abierta: se cambian sin reabrirla.
+        for (card, want) in by_card.iter() {
+            let Some(c) = ret_secs.get_mut(card) else { continue };
+            if &c.ids == want {
+                continue;
+            }
+            let (taps, rets) = make_taps(want, c.rate, c.same_clock);
+            *c.taps.lock().unwrap_or_else(|e| e.into_inner()) = taps;
+            let mut g = lock(&shared);
+            g.returns.retain(|r| !c.ids.contains(&r.device) && !want.contains(&r.device));
+            g.returns.extend(rets);
+            c.ids = want.clone();
+        }
         {
-            let open: Vec<&String> = ret_secs.values().flat_map(|(_, ids)| ids.iter()).collect();
+            let open: Vec<&String> = ret_secs.values().flat_map(|c| c.ids.iter()).collect();
             let mut g = lock(&shared);
             g.returns.retain(|r| open.contains(&&r.device));
         }
@@ -1155,31 +1242,28 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(5));
                 continue;
             };
-            // 1 s a la frecuencia de la entrada (puede ser 96/192 kHz).
-            let rate_hint = pick_rate(&dev, false, asio);
-            let mut taps = Vec::with_capacity(ids.len());
-            let mut cons_list = Vec::with_capacity(ids.len());
-            for id in ids {
-                let (prod, cons) = RingBuffer::<f32>::new((rate_hint as usize).saturating_mul(2).max(8192));
-                let (_, first, mono) = parse_input(id);
-                taps.push(InputTap { first, mono, prod });
-                cons_list.push((id.clone(), cons));
-            }
+            // La frecuencia con la que se abrirá (puede ser 96/192 kHz).
+            let rate = pick_rate(&dev, false, asio);
+            let same_clock = asio && master.is_some() && asio_master_name().as_deref() == Some(card.as_str());
+            let (taps, rets) = make_taps(ids, rate, same_clock);
+            let taps = Arc::new(Mutex::new(taps));
             let failed = Arc::new(AtomicBool::new(false));
-            match open_input_taps(&dev, asio, taps, failed.clone()) {
-                Ok((stream, rate)) => {
+            match open_input_taps(&dev, asio, taps.clone(), failed.clone()) {
+                Ok((stream, real)) => {
+                    // Si el driver no aceptó la frecuencia pedida, anillos nuevos a la suya.
+                    let rets = if real != rate {
+                        let (t, r) = make_taps(ids, real, same_clock);
+                        *taps.lock().unwrap_or_else(|e| e.into_inner()) = t;
+                        r
+                    } else {
+                        rets
+                    };
                     {
                         let mut g = lock(&shared);
                         g.returns.retain(|r| !ids.contains(&r.device));
-                        // Entrada del mismo driver ASIO que la salida: mismo reloj,
-                        // basta con un colchón mínimo (lo justo para un bloque).
-                        let same_clock = asio && asio_master_name().as_deref() == Some(card.as_str());
-                        for (id, cons) in cons_list {
-                            let r = if same_clock { InsertReturn::with_cushion(id, cons, rate, 0.002) } else { InsertReturn::new(id, cons, rate) };
-                            g.returns.push(r);
-                        }
+                        g.returns.extend(rets);
                     }
-                    ret_secs.insert(card.clone(), (Opened { _stream: stream, failed }, ids.clone()));
+                    ret_secs.insert(card.clone(), InCard { opened: Opened { _stream: stream, failed }, ids: ids.clone(), taps, rate: real, same_clock });
                     ret_retry.remove(card);
                 }
                 Err(e) => {

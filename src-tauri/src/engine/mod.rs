@@ -12,6 +12,7 @@ pub mod live;
 pub mod loader;
 pub mod pcm;
 pub mod player;
+pub mod relay;
 pub mod resamp;
 pub mod voices;
 
@@ -49,6 +50,7 @@ pub struct Engine {
     app: AppHandle,
     /// Lector del audio en directo (para pararlo)
     live_stop: Mutex<Option<Arc<AtomicBool>>>,
+    relay_stop: Mutex<Option<Arc<AtomicBool>>>,
     /// Anillos del audio que manda el WebView (preescucha, llamadas)
     app_feeds: Mutex<std::collections::HashMap<String, (u32, rtrb::Producer<f32>)>>,
     /// Lector del retorno a los oyentes (mix-minus)
@@ -65,6 +67,7 @@ impl Drop for Engine {
         if let Some(s) = self.live_stop.lock().ok().and_then(|mut g| g.take()) {
             s.store(true, Ordering::SeqCst);
         }
+        self.relay_stop();
         self.stop.store(true, Ordering::SeqCst);
         self.mixer_next.1.notify_all();
         if let Some(t) = self.thread.take() {
@@ -139,6 +142,9 @@ pub enum Op {
     LiveStart { url: String, fade_in: f64 },
     /// Termina el directo con fundido de salida
     LiveStop { fade_out: f64 },
+    /// Equipo de relevo: espera la señal del estudio por SRT y la pasa al aire
+    RelayStart { cfg: relay::RelayCfg },
+    RelayStop,
 }
 
 #[derive(Serialize, Clone)]
@@ -231,7 +237,7 @@ impl Engine {
                 }
             });
         }
-        Engine { shared, ctl, io, stop, meters, thread, app, live_stop: Mutex::new(None), app_feeds: Mutex::new(Default::default()), ret_cons: Mutex::new(ret_cons), vst_used, mixer_next }
+        Engine { shared, ctl, io, stop, meters, thread, app, live_stop: Mutex::new(None), relay_stop: Mutex::new(None), app_feeds: Mutex::new(Default::default()), ret_cons: Mutex::new(ret_cons), vst_used, mixer_next }
     }
 
     fn apply(&self, op: Op) {
@@ -265,6 +271,14 @@ impl Engine {
             Op::LiveStop { fade_out } => {
                 drop(ctl);
                 self.live_stop(fade_out);
+            }
+            Op::RelayStart { cfg } => {
+                drop(ctl);
+                self.relay_start(cfg);
+            }
+            Op::RelayStop => {
+                drop(ctl);
+                self.relay_stop();
             }
             op => {
                 let mut g = lock(&self.shared);
@@ -363,6 +377,29 @@ impl Engine {
                 let _ = app.emit("engine://live", LiveEvent { state: "error", message });
             }
         });
+    }
+
+    fn relay_start(&self, cfg: relay::RelayCfg) {
+        self.relay_stop();
+        let ffmpeg = match crate::netstream::ffmpeg_or_err(&self.app) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = self.app.emit("engine://relay", LiveEvent { state: "error", message: e });
+                return;
+            }
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        if let Ok(mut g) = self.relay_stop.lock() {
+            *g = Some(stop.clone());
+        }
+        let (shared, app) = (self.shared.clone(), self.app.clone());
+        let _ = std::thread::Builder::new().name("miradio-relay".into()).spawn(move || relay::run(ffmpeg, cfg, shared, app, stop));
+    }
+
+    fn relay_stop(&self) {
+        if let Some(s) = self.relay_stop.lock().ok().and_then(|mut g| g.take()) {
+            s.store(true, Ordering::SeqCst);
+        }
     }
 
     fn live_stop(&self, fade_out: f64) {
