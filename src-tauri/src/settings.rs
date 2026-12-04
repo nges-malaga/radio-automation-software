@@ -1099,12 +1099,21 @@ pub struct IcecastStream {
     /// Estadísticas de oyentes (la interfaz lo gestiona; aquí solo se guarda)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<serde_json::Value>,
+    /// Marcas de sincronía hacia StreamCore (solo FLAC por Icecast)
+    pub sync_marks: bool,
+    /// Dirección de StreamCore (https://…), sin /api
+    pub sync_url: String,
+    /// Clave de marcas de StreamCore (Panel › Integraciones)
+    pub sync_token: String,
 }
 
 impl Default for IcecastStream {
     fn default() -> Self {
         Self {
             stats: None,
+            sync_marks: false,
+            sync_url: String::new(),
+            sync_token: String::new(),
             id: String::new(),
             protocol: "icecast".to_string(),
             srt_mode: "caller".to_string(),

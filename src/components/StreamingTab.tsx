@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type {
   VideoAudioSource,
   IcecastCodec,
@@ -1080,6 +1081,9 @@ export function StreamingTab({
                         />
                       </label>
                       <StatsFields stream={s} onChange={(stats) => updateStream(s.id, { stats, statsUrl: undefined })} />
+                      {s.codec === "flac" && (
+                        <SyncMarksFields stream={s} onChange={(p) => updateStream(s.id, p)} />
+                      )}
                     </div>
 
                     <div className="stream-checks">
@@ -1666,5 +1670,48 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
         </div>
       )}
     </fieldset>
+  );
+}
+
+/** Marcas de sincronía para StreamCore: la app sabe en qué punto exacto del
+ * HLS empieza cada canción (letras sincronizadas sin adivinar). */
+function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange: (p: Partial<IcecastStream>) => void }) {
+  const [st, setSt] = useState<[boolean, string] | null>(null);
+  useEffect(() => {
+    if (!stream.syncMarks) return;
+    const read = () =>
+      void invoke<Record<string, [boolean, string]>>("syncmarks_status")
+        .then((m) => setSt(m[`icecast:${stream.id}`] ?? null))
+        .catch(() => undefined);
+    read();
+    const t = window.setInterval(read, 3000);
+    return () => window.clearInterval(t);
+  }, [stream.syncMarks, stream.id]);
+  return (
+    <div className="field stream-wide">
+      <label className="check-field">
+        <input type="checkbox" checked={!!stream.syncMarks} onChange={(e) => onChange({ syncMarks: e.target.checked })} />
+        Marcas de sincronía para StreamCore{" "}
+        <Help>
+          Manda a StreamCore, con cada canción, la muestra exacta de esta conexión en la que empieza y en qué segundo va.
+          StreamCore la sitúa en su HLS y la web/app puede llevar la letra sincronizada aunque el oyente vaya con retraso
+          o rebobine. No toca el audio. Solo con FLAC por Icecast y el motor nativo. La clave está en el panel de StreamCore
+          (Integraciones). Se aplica al reiniciar la emisión.
+        </Help>
+      </label>
+      {stream.syncMarks && (
+        <div className="grid2" style={{ marginTop: 6 }}>
+          <label className="field">
+            <span className="field-label">Dirección de StreamCore</span>
+            <input type="text" spellCheck={false} placeholder="https://stream.ejemplo.com" value={stream.syncUrl ?? ""} onChange={(e) => onChange({ syncUrl: e.target.value.trim() })} />
+          </label>
+          <label className="field">
+            <span className="field-label">Clave de marcas</span>
+            <input type="password" spellCheck={false} value={stream.syncToken ?? ""} onChange={(e) => onChange({ syncToken: e.target.value.trim() })} />
+          </label>
+        </div>
+      )}
+      {stream.syncMarks && st && <span className="hint" style={{ color: st[0] ? undefined : "#e74c3c" }}>{st[1]}</span>}
+    </div>
   );
 }

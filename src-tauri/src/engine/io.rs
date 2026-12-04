@@ -182,13 +182,14 @@ pub fn lock(shared: &SharedRef) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn push_all(prod: &mut Producer<f32>, data: &[f32]) {
+fn push_all(prod: &mut Producer<f32>, data: &[f32]) -> bool {
     if prod.slots() < data.len() {
-        return; // nadie consume (tarjeta parada): se descarta
+        return false; // nadie consume (tarjeta parada): se descarta
     }
     for &x in data {
         let _ = prod.push(x);
     }
+    true
 }
 
 /// Entrada de red (otro estudio por SRT o una URL), no una tarjeta.
@@ -756,6 +757,7 @@ fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize
                 })
                 .collect();
         }
+        let mut tap_pushed = 0u64;
         stretch.process(
             frames,
             ratio,
@@ -826,12 +828,17 @@ fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize
                         push_all(tap, &plan.ret[..s]);
                     }
                     if let Some(tap) = stream_tap.as_mut() {
-                        push_all(tap, &plan.program[..s]);
+                        if push_all(tap, &plan.program[..s]) {
+                            tap_pushed += m as u64;
+                        }
                     }
                 });
             },
             |k, l, r| put(out, channels, k, l, r),
         );
+        // Cuenta del tap de emisión para las marcas de sincronía.
+        super::marks::TAP_WRITTEN.fetch_add(tap_pushed, std::sync::atomic::Ordering::Relaxed);
+        super::marks::TAP_AT_FRAME.store(core.play.now, std::sync::atomic::Ordering::Relaxed);
         // Los otros pares de la tarjeta reloj, con su propio remuestreo
         // (mismo estado que el principal: piden lo mismo que se generó).
         for e in extra.iter_mut() {
@@ -970,6 +977,7 @@ impl Io {
 
         // Streaming: anillo + hilo que convierte y envia cada 20 ms.
         let (prod, mut cons) = RingBuffer::<f32>::new(RING_SAMPLES * 2);
+        super::marks::reset();
         lock(&shared).stream_tap = Some(prod);
         let feeder_stop = Arc::new(AtomicBool::new(false));
         let stop = feeder_stop.clone();
@@ -978,6 +986,8 @@ impl Io {
             .spawn(move || {
                 crate::rt::boost_thread();
                 let mut bytes: Vec<u8> = Vec::with_capacity(16384);
+                // Muestras (no frames) leídas del tap: el frame es la mitad.
+                let mut tap_read = 0u64;
                 // Cadencia fija por reloj (no `sleep` encadenado): en Windows
                 // el sleep de 20 ms puede durar 31 ms y el audio sale a ráfagas.
                 let step = Duration::from_millis(20);
@@ -991,7 +1001,9 @@ impl Io {
                     }
                     next += step;
                     bytes.clear();
+                    super::marks::CHUNK_TAP.store(tap_read / 2, Ordering::SeqCst);
                     while let Ok(v) = cons.pop() {
+                        tap_read += 1;
                         let s = (v.clamp(-1.0, 1.0) * if v < 0.0 { 32768.0 } else { 32767.0 }) as i16;
                         bytes.extend_from_slice(&s.to_le_bytes());
                     }

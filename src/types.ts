@@ -829,6 +829,12 @@ export interface IcecastStream {
   statsUrl?: string;
   /** De dónde se leen los oyentes de esta emisión */
   stats?: IcecastStats;
+  /** Marcas de sincronía hacia StreamCore (solo FLAC por Icecast) */
+  syncMarks?: boolean;
+  /** Dirección de StreamCore (https://…) */
+  syncUrl?: string;
+  /** Clave de marcas de StreamCore */
+  syncToken?: string;
 }
 
 /** Estadísticas de oyentes de una emisión (como en RadioBOSS). */

@@ -49,6 +49,7 @@ pub struct TrackInfo {
     pub id: String,
     pub file: String,
     pub title: String,
+    pub artist: String,
     pub trim_start: f64,
     pub trim_end: Option<f64>,
     pub trim_manual: bool,
@@ -408,6 +409,17 @@ impl Player {
     }
 
     // ------------------------------------------------------------ internals
+
+    /// Lo que suena ahora para las marcas de sincronía:
+    /// (id, título, artista, segundo del archivo, duración).
+    pub fn now_playing(&self, core: &PlayCore) -> Option<(String, String, String, f64, f64)> {
+        let d = self.deck?;
+        if self.index < 0 || core.now < d.start_at {
+            return None;
+        }
+        let t = self.playlist.get(self.index as usize)?;
+        Some((t.id.clone(), t.title.clone(), t.artist.clone(), self.deck_pos(&d, core), d.duration))
+    }
 
     fn deck_pos(&self, d: &Deck, core: &PlayCore) -> f64 {
         if core.now <= d.start_at {

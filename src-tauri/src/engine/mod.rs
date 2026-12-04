@@ -10,6 +10,7 @@ pub mod graph;
 pub mod io;
 pub mod live;
 pub mod loader;
+pub mod marks;
 pub mod pcm;
 pub mod player;
 pub mod netin;
@@ -491,6 +492,8 @@ fn control_loop(
     // candado y hace cuánto que la tarjeta no pide audio. Va a rendimiento.log.
     let mut last_meter = std::time::Instant::now();
     let mut worst = (0u128, 0u128);
+    let mut marker = marks::Marker::default();
+    let mut mark_tick = 0u32;
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(15));
         let mut strips: Option<Vec<(String, f32, f32, graph::StripDyn)>> = None;
@@ -516,6 +519,12 @@ fn control_loop(
             let (slevel, sdb) = g.core.stream_level();
             let slr = g.core.stream_level_lr();
             let playing = player.is_playing(&g.core.play);
+            mark_tick += 1;
+            if mark_tick >= 6 {
+                mark_tick = 0;
+                let np = if playing { player.now_playing(&g.core.play) } else { None };
+                marker.tick(g.core.play.now, g.core.play.rate as f64, np);
+            }
             if meters_on.load(Ordering::Relaxed) && last_emit.elapsed() >= Duration::from_millis(33) {
                 let mut list = g.core.plan.take_meters();
                 let (l, r) = (g.core.monitor_peak_l, g.core.monitor_peak_r);

@@ -153,6 +153,8 @@ struct StreamProcess {
     /// SRT en modo listener: puede pasar horas esperando a que llame un
     /// receptor sin avanzar, y eso no es estar colgado.
     waits_for_caller: bool,
+    /// Marcas de sincronía hacia StreamCore (salidas FLAC con ello activado)
+    sync: Option<Arc<crate::syncmarks::SyncOut>>,
 }
 
 impl StreamProcess {
@@ -393,6 +395,8 @@ pub fn stream_start(
         };
         let output_id = id.clone();
         let output_name = name.clone();
+        let sync_on = !is_srt(stream) && stream.codec.eq_ignore_ascii_case("flac") && stream.sync_marks;
+        crate::syncmarks::configure(&id, if sync_on { &stream.sync_url } else { "" }, &stream.sync_token);
         // SRT también va como "icecast" (el grupo de audio), solo cambia la salida.
         match audio_stream_args(stream) {
             Ok(args) => {
@@ -1217,7 +1221,7 @@ fn spawn_process_ex(
     inner: &mut EngineInner,
     shared: &Arc<Mutex<EngineInner>>,
     ffmpeg: &Path,
-    args: Vec<String>,
+    mut args: Vec<String>,
     id: String,
     name: String,
     kind: &str,
@@ -1233,6 +1237,8 @@ fn spawn_process_ex(
         None => None,
     };
     let listener_flag = srt_listener_args(&args);
+    // Cada arranque es una conexión nueva (las marcas cuentan desde cero).
+    let sync = if wants_audio { crate::syncmarks::attach(&id, &mut args) } else { None };
     let mut command = Command::new(ffmpeg);
     command
         // Avance por stderr: el supervisor ve si FFmpeg se queda colgado.
@@ -1409,6 +1415,7 @@ fn spawn_process_ex(
         warned_full: false,
         lost_bytes: 0,
         waits_for_caller,
+        sync,
     });
     if supervise_new {
         let shared = shared.clone();
@@ -2936,6 +2943,9 @@ mod tests {
             genre: "Variado".to_string(),
             stats_url: String::new(),
             stats: None,
+            sync_marks: false,
+            sync_url: String::new(),
+            sync_token: String::new(),
         }
     }
 
@@ -3275,6 +3285,8 @@ fn push_pcm(shared: &Arc<Mutex<EngineInner>>, data: &[u8]) -> Result<(), String>
         .lock()
         .map_err(|_| "El motor de emisión no responde".to_string())?;
     let mut error = None;
+    let chunk_tap = crate::engine::marks::CHUNK_TAP.load(Ordering::SeqCst);
+    let frames = (data.len() / 4) as u64;
     for process in inner.processes.iter_mut() {
         if !process.alive || !process.wants_audio {
             continue;
@@ -3285,7 +3297,12 @@ fn push_pcm(shared: &Arc<Mutex<EngineInner>>, data: &[u8]) -> Result<(), String>
             _ => Err(TrySendError::Disconnected(Vec::new())),
         };
         match result {
-            Ok(()) => process.warned_full = false,
+            Ok(()) => {
+                process.warned_full = false;
+                if let Some(sy) = process.sync.as_ref() {
+                    crate::syncmarks::on_chunk(sy, chunk_tap, frames);
+                }
+            }
             Err(TrySendError::Full(_)) => {
                 // El encoder no da abasto (procesador al límite o subida
                 // lenta): se descarta este trozo para no frenar el audio. Se

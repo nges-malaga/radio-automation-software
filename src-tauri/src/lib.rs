@@ -7,6 +7,7 @@ pub mod platforms;
 pub mod aidj;
 pub mod aienrich;
 pub mod perflog;
+pub mod syncmarks;
 pub mod hls;
 mod winstate;
 pub mod analysis;
@@ -322,6 +323,7 @@ pub fn run() {
             engine::netin::netin_status,
             engine::engine_probe,
             perflog::perf_note,
+            syncmarks::syncmarks_status,
             engine::engine_feed,
             engine::vst_scan,
             engine::vst_list,
