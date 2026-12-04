@@ -20,6 +20,10 @@ export type LiveMeter = {
   /** Compresor: pico de entrada y reducción dB */
   ci?: number;
   cr?: number;
+  /** Maximizador: pico de entrada, pico de salida, atenuación dB */
+  mi?: number;
+  mo?: number;
+  ma?: number;
 };
 
 const MIN_DB = -80;

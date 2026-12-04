@@ -180,6 +180,13 @@ struct StripMeter {
     ci: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cr: Option<f32>,
+    /// Maximizador: pico de entrada, pico de salida y atenuación (dB)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mi: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mo: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ma: Option<f32>,
 }
 
 fn lock_ctl(ctl: &Arc<Mutex<Ctl>>) -> std::sync::MutexGuard<'_, Ctl> {
@@ -513,12 +520,13 @@ fn control_loop(
                 let list: Vec<StripMeter> = list
                     .into_iter()
                     .map(|(key, l, r, d)| {
-                        let (g, lv, cp) = (d.gate, d.lv, d.comp);
+                        let (g, lv, cp, mx) = (d.gate, d.lv, d.comp, d.max);
                         StripMeter {
                             key, l, r,
                             gi: g.map(|x| x.0), gg: g.map(|x| x.1), go: g.map(|x| x.2),
                             ls: lv.map(|x| x.0), ll: lv.map(|x| x.1), lg: lv.map(|x| x.2), la: lv.map(|x| x.3),
                             ci: cp.map(|x| x.0), cr: cp.map(|x| x.1),
+                            mi: mx.map(|x| x.0), mo: mx.map(|x| x.1), ma: mx.map(|x| x.2),
                         }
                     })
                     .collect();

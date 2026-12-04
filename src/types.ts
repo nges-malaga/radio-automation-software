@@ -638,6 +638,8 @@ export interface MixerChannel {
   muted: boolean;
   leveler?: LevelerSettings;
   compressor?: CompressorSettings;
+  /** Maximizador (motor nativo), lo último de la cadena */
+  maximizer?: MaximizerSettings;
   plugins?: PluginSlot[];
   /** En el grupo que se sincroniza (compensación de latencia de plugins) */
   sync?: boolean;
@@ -661,6 +663,8 @@ export interface MixerBus {
   muted: boolean;
   leveler?: LevelerSettings;
   compressor?: CompressorSettings;
+  /** Maximizador (motor nativo), lo último de la cadena */
+  maximizer?: MaximizerSettings;
   plugins?: PluginSlot[];
   insert?: InsertSettings;
   pan?: number;
@@ -1333,3 +1337,17 @@ export interface RelayOffer {
 
 /** Id de la emisión SRT que el estudio crea solo hacia el relevo. */
 export const RELAY_STREAM_ID = "relevo-vps";
+
+/** Maximizador (como el L1): empuja la señal hasta el techo sin pasarlo nunca. */
+export interface MaximizerSettings {
+  enabled: boolean;
+  /** Umbral (dB, <= 0): cuánto se empuja */
+  thresholdDb: number;
+  /** Techo de salida (dBFS) */
+  ceilingDb: number;
+  releaseMs: number;
+  /** Relajación automática (ARC) */
+  autoRelease: boolean;
+}
+
+export const MAXIMIZER_DEFAULT: MaximizerSettings = { enabled: false, thresholdDb: -6, ceilingDb: -1, releaseMs: 100, autoRelease: true };

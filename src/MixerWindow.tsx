@@ -14,7 +14,7 @@ import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState } from "./bridge";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
-import { CompressorPanel, LevelerPanel } from "./components/DynPanels";
+import { CompressorPanel, LevelerPanel, MaximizerPanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
 import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
@@ -1137,7 +1137,7 @@ function ChannelStrip({
   onPatch: (patch: Partial<MixerChannel>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "gate" | "leveler" | "comp" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
+  const [pop, setPop] = useState<"" | "insert" | "gate" | "leveler" | "comp" | "max" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
   const close = useCallback(() => setPop(""), []);
   const sends = ch.sends ?? [];
   const busName = (id: string) => (id === IA_SEND ? "IA" : buses.find((b) => b.id === id)?.name ?? "—");
@@ -1345,6 +1345,17 @@ function ChannelStrip({
           <CompressorPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
         </Pop>
         <FxSlots owner={`ch:${ch.id}`} plugins={ch.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
+        <button
+          type="button"
+          className={`mx-slot ${ch.maximizer?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+          title="Maximizador (clic para ajustar)"
+          onClick={() => setPop(pop === "max" ? "" : "max")}
+        >
+          {ch.maximizer?.enabled ? `Max ${ch.maximizer.thresholdDb}` : "Maximizador"}
+        </button>
+        <Pop open={pop === "max"} onClose={close} wide>
+          <MaximizerPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />
+        </Pop>
         {isNative && latency.show && (
           <div className={`mx-lat mx-lat-${latency.level}`} title={`${latency.why}${latency.wait > 0 ? `\nSincronizado: espera ${ms(latency.wait)} para ir a la par del más lento.` : ""}`}>
             <span className="mx-lat-val">
@@ -1598,7 +1609,7 @@ function BusStrip({
   onPatch: (patch: Partial<MixerBus>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "vst" | "io">("");
+  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "max" | "vst" | "io">("");
   const close = useCallback(() => setPop(""), []);
   const out = bus.outputDeviceId || "default";
   const extras = bus.extraOutputIds ?? [];
@@ -1664,6 +1675,17 @@ function BusStrip({
           <CompressorPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
         </Pop>
         <FxSlots owner={`bus:${bus.id}`} plugins={bus.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
+        <button
+          type="button"
+          className={`mx-slot ${bus.maximizer?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+          title="Maximizador (clic para ajustar)"
+          onClick={() => setPop(pop === "max" ? "" : "max")}
+        >
+          {bus.maximizer?.enabled ? `Max ${bus.maximizer.thresholdDb}` : "Maximizador"}
+        </button>
+        <Pop open={pop === "max"} onClose={close} wide>
+          <MaximizerPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />
+        </Pop>
         {isNative && latency > 0 && (
           <div className="mx-lat mx-lat-libre" title="Latencia de los plugins de este bus: retrasa por igual todo lo que pasa por él.">
             <span className="mx-lat-val">{ms(latency)}</span>

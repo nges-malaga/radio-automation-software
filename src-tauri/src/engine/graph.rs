@@ -12,9 +12,10 @@ pub struct StripDyn {
     pub gate: Option<(f32, f32, bool)>,
     pub lv: Option<(f32, f32, f32, bool)>,
     pub comp: Option<(f32, f32)>,
+    pub max: Option<(f32, f32, f32)>,
 }
 
-use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter};
+use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg};
 use super::vst::{Host as VstHost, PluginCfg};
 use std::sync::Arc;
 
@@ -117,6 +118,8 @@ pub struct ChannelCfg {
     pub gate: GateCfg,
     pub leveler: LevelerCfg,
     pub compressor: CompressorCfg,
+    /// Maximizador (lo ultimo de la cadena, tras los plugins)
+    pub maximizer: MaximizerCfg,
     /// Plugins VST3 (en orden, despues del compresor)
     pub plugins: Vec<PluginCfg>,
     /// En el grupo que se sincroniza: se retrasa para igualar la latencia
@@ -146,6 +149,8 @@ pub struct BusCfg {
     pub insert: InsertCfg,
     pub leveler: LevelerCfg,
     pub compressor: CompressorCfg,
+    /// Maximizador (lo ultimo de la cadena, tras los plugins)
+    pub maximizer: MaximizerCfg,
     /// Plugins VST3 (en orden, despues del compresor)
     pub plugins: Vec<PluginCfg>,
 }
@@ -259,6 +264,7 @@ struct Chan {
     leveler: Option<Leveler>,
     comp: Option<Compressor>,
     fx: Vec<Arc<VstHost>>,
+    max: Option<Maximizer>,
     /// Indice en `Plan::inserts`, si el canal tiene insert
     insert: Option<usize>,
     sync: bool,
@@ -313,6 +319,7 @@ struct Bus {
     leveler: Option<Leveler>,
     comp: Option<Compressor>,
     fx: Vec<Arc<VstHost>>,
+    max: Option<Maximizer>,
 }
 
 /// Balance estereo: -1 todo a la izquierda, 1 a la derecha.
@@ -533,7 +540,8 @@ impl Plan {
             let pb = prev.and_then(|p| p.buses.iter().find(|x| x.key == key));
             let leveler = Leveler::new(&b.leveler).map(|lv| lv.carry(pb.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&b.compressor).map(|c| c.carry(pb.and_then(|x| x.comp.as_ref())));
-            buses.push(Bus { gl, gr, key, out, buf: buf(), meter: Meter::default(), pan: b.pan, open: !b.muted, insert, leveler, comp, fx: fx_of(&b.plugins) });
+            let max = Maximizer::new(&b.maximizer).map(|m| m.carry(pb.and_then(|x| x.max.as_ref())));
+            buses.push(Bus { gl, gr, key, out, buf: buf(), meter: Meter::default(), pan: b.pan, open: !b.muted, insert, leveler, comp, fx: fx_of(&b.plugins), max });
         }
         let bus_ids: Vec<&str> = cfg.mixer_buses.iter().map(|b| b.id.as_str()).collect();
 
@@ -609,7 +617,8 @@ impl Plan {
             let gate = Gate::new(&c.gate).map(|g| g.carry(pc.and_then(|x| x.gate.as_ref())));
             let leveler = Leveler::new(&c.leveler).map(|lv| lv.carry(pc.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&c.compressor).map(|x| x.carry(pc.and_then(|y| y.comp.as_ref())));
-            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, leveler, comp, fx: fx_of(&c.plugins), mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
+            let max = Maximizer::new(&c.maximizer).map(|m| m.carry(pc.and_then(|y| y.max.as_ref())));
+            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
         }
 
         // Volumen maestro: continua desde el anterior si lo habia.
@@ -697,12 +706,12 @@ impl Plan {
     pub fn take_meters(&mut self) -> Vec<(String, f32, f32, StripDyn)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
-            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()) };
+            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()) };
             out.push((c.key.clone(), c.meter.l, c.meter.r, dy));
             c.meter = Meter::default();
         }
         for b in self.buses.iter_mut() {
-            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()) };
+            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()) };
             out.push((b.key.clone(), b.meter.l, b.meter.r, dy));
             b.meter = Meter::default();
         }
@@ -824,7 +833,7 @@ impl Plan {
                 src = &self.mono[..n];
             }
             // Nivelador y compresor del canal (antes del fader).
-            if (c.leveler.is_some() || c.comp.is_some() || !c.fx.is_empty() || c.sync) && src.len() >= n {
+            if (c.leveler.is_some() || c.comp.is_some() || !c.fx.is_empty() || c.max.is_some() || c.sync) && src.len() >= n {
                 self.lv[..n].copy_from_slice(&src[..n]);
                 if let Some(lv) = c.leveler.as_mut() {
                     lv.process(&mut self.lv[..n], frames);
@@ -834,6 +843,9 @@ impl Plan {
                 }
                 for fx in &c.fx {
                     fx.process(&mut self.lv[..n], frames);
+                }
+                if let Some(mx) = c.max.as_mut() {
+                    mx.process(&mut self.lv[..n]);
                 }
                 // Grupo sincronizado: espera lo que le falta para ir a la par del mas lento.
                 if c.sync {
@@ -907,6 +919,9 @@ impl Plan {
             }
             for fx in &b.fx {
                 fx.process(&mut b.buf[..n], frames);
+            }
+            if let Some(mx) = b.max.as_mut() {
+                mx.process(&mut b.buf[..n]);
             }
             let gl = b.gl.gains(frames);
             let gr = b.gr.gains(frames);

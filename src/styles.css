@@ -5463,3 +5463,13 @@ label .help-inline { margin-left: 6px; }
 .dp-grscale { height: 190px; margin-top: 15px; }
 .dp-grfill { position: absolute; left: 5px; right: 5px; top: 0; height: 0; background: linear-gradient(180deg, #f39b3a, #e5533b); }
 .dp-grhold { position: absolute; left: 0; right: 0; height: 2px; background: #fff; opacity: 0; }
+
+/* ---- Maximizador ---- */
+.dp-max { justify-content: center; gap: 10px; }
+.dp-vfader { cursor: ns-resize; background: #0b0e13; }
+.dp-vf-fill { position: absolute; left: 7px; right: 7px; bottom: 0; background: linear-gradient(0deg, #2a3a55, #3d6aa8); border-radius: 3px; }
+.dp-vf-thumb { position: absolute; left: -2px; right: -2px; height: 10px; margin-bottom: -5px; border-radius: 3px; background: linear-gradient(180deg, #f2f5fa, #b9c2cf); box-shadow: 0 1px 3px #000a; }
+.dp-vf-val { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: #ffd35c; }
+.dp-max .dp-vtrack { height: 180px; }
+.dp-max .dp-vscale { height: 180px; }
+.dp-max .dp-vfader { width: 26px; }

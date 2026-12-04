@@ -537,3 +537,219 @@ mod gate_tests {
         assert!(Gate::new(&GateCfg::default()).is_none());
     }
 }
+
+// ------------------------------------------------------------ maximizador
+
+/// Maximizador (como el L1 de Waves): sube la señal hasta el umbral y la
+/// limita «de ladrillo» con anticipación, sin pasar nunca del techo.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MaximizerCfg {
+    pub enabled: bool,
+    /// Umbral (dB, <= 0): cuánto se empuja la señal contra el techo
+    pub threshold_db: f64,
+    /// Techo de salida (dBFS)
+    pub ceiling_db: f64,
+    /// Relajación (ms)
+    pub release_ms: f64,
+    /// Relajación automática según el programa (ARC)
+    pub auto_release: bool,
+}
+
+impl Default for MaximizerCfg {
+    fn default() -> Self {
+        MaximizerCfg { enabled: false, threshold_db: -6.0, ceiling_db: -1.0, release_ms: 100.0, auto_release: true }
+    }
+}
+
+/// Muestras de anticipación (1,3 ms a 48 kHz): lo que tarda en bajar antes del pico.
+pub const MAX_LOOKAHEAD: usize = 64;
+
+/// Limitador con anticipación: la ganancia necesaria en cada muestra
+/// (techo / pico) se toma como el mínimo de una ventana de `MAX_LOOKAHEAD`,
+/// se suaviza con una media de la misma ventana y se aplica a la señal
+/// retrasada: así baja en rampa antes del pico y nunca lo deja pasar. La
+/// subida es exponencial (relajación), más corta tras picos sueltos y más
+/// larga con limitación continuada si va en automático.
+#[derive(Clone)]
+pub struct Maximizer {
+    pre: f32,
+    ceil: f32,
+    release_ms: f32,
+    auto: bool,
+    delay: Vec<f32>,
+    need: Vec<f32>,
+    mins: Vec<f32>,
+    mins_sum: f64,
+    pos: usize,
+    gain: f32,
+    /// Atenuación media (dB, para la relajación automática)
+    avg_gr: f32,
+    // Pantalla
+    peak_in: f32,
+    peak_out: f32,
+    gr_max: f32,
+}
+
+impl Maximizer {
+    pub fn new(cfg: &MaximizerCfg) -> Option<Maximizer> {
+        if !cfg.enabled {
+            return None;
+        }
+        let l = MAX_LOOKAHEAD;
+        Some(Maximizer {
+            pre: 10f32.powf(-(cfg.threshold_db.clamp(-30.0, 0.0) as f32) / 20.0),
+            ceil: 10f32.powf(cfg.ceiling_db.clamp(-12.0, 0.0) as f32 / 20.0),
+            release_ms: cfg.release_ms.clamp(1.0, 2000.0) as f32,
+            auto: cfg.auto_release,
+            delay: vec![0.0; l * 2],
+            need: vec![1.0; l],
+            mins: vec![1.0; l],
+            mins_sum: l as f64,
+            pos: 0,
+            gain: 1.0,
+            avg_gr: 0.0,
+            peak_in: 0.0,
+            peak_out: 0.0,
+            gr_max: 0.0,
+        })
+    }
+
+    /// Conserva el estado (sin cortes) al rehacer la mesa.
+    pub fn carry(mut self, prev: Option<&Maximizer>) -> Maximizer {
+        if let Some(p) = prev {
+            self.delay.copy_from_slice(&p.delay);
+            self.need.copy_from_slice(&p.need);
+            self.mins.copy_from_slice(&p.mins);
+            self.mins_sum = p.mins_sum;
+            self.pos = p.pos;
+            self.gain = p.gain;
+            self.avg_gr = p.avg_gr;
+        }
+        self
+    }
+
+    /// (pico de entrada, pico de salida, máxima atenuación dB) y los reinicia.
+    pub fn take_meter(&mut self) -> (f32, f32, f32) {
+        let m = (self.peak_in, self.peak_out, self.gr_max);
+        self.peak_in = 0.0;
+        self.peak_out = 0.0;
+        self.gr_max = 0.0;
+        m
+    }
+
+    pub fn process(&mut self, buf: &mut [f32]) {
+        let l = MAX_LOOKAHEAD;
+        let rate = 48_000.0f32;
+        let avg_k = 1.0 - (-1.0 / (0.5 * rate)).exp();
+        for f in buf.chunks_exact_mut(2) {
+            self.peak_in = self.peak_in.max(f[0].abs().max(f[1].abs()));
+            let x0 = f[0] * self.pre;
+            let x1 = f[1] * self.pre;
+            let peak = x0.abs().max(x1.abs());
+            let need = if peak > self.ceil { self.ceil / peak } else { 1.0 };
+            let i = self.pos;
+            // Ventana: mínimo de lo que hará falta en las próximas L muestras.
+            self.need[i] = need;
+            let mut m = 1.0f32;
+            for &v in &self.need {
+                m = m.min(v);
+            }
+            self.mins_sum += (m - self.mins[i]) as f64;
+            self.mins[i] = m;
+            let target = (self.mins_sum / l as f64) as f32;
+            // Bajar ya (la media hace la rampa); subir con la relajación.
+            if target < self.gain {
+                self.gain = target;
+            } else {
+                let rel = if self.auto {
+                    // Picos sueltos sueltan rápido; limitación continua, despacio.
+                    30.0 + 570.0 * (self.avg_gr / 6.0).clamp(0.0, 1.0)
+                } else {
+                    self.release_ms
+                };
+                let k = 1.0 - (-1.0 / (rel * 0.001 * rate)).exp();
+                self.gain += (target - self.gain) * k;
+            }
+            // Sale la muestra de hace L-1 (alineada con su ganancia).
+            let rd = (i + 1) % l;
+            let y0 = self.delay[rd * 2] * self.gain;
+            let y1 = self.delay[rd * 2 + 1] * self.gain;
+            self.delay[i * 2] = x0;
+            self.delay[i * 2 + 1] = x1;
+            self.pos = (i + 1) % l;
+            // Red de seguridad: nada por encima del techo.
+            let o0 = y0.clamp(-self.ceil, self.ceil);
+            let o1 = y1.clamp(-self.ceil, self.ceil);
+            f[0] = o0;
+            f[1] = o1;
+            let gr_db = 20.0 * self.gain.max(1e-6).log10();
+            self.avg_gr += (-gr_db - self.avg_gr) * avg_k;
+            self.gr_max = self.gr_max.min(gr_db);
+            self.peak_out = self.peak_out.max(o0.abs().max(o1.abs()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod maximizer_tests {
+    use super::*;
+
+    #[test]
+    fn never_exceeds_ceiling_and_raises_loudness() {
+        let cfg = MaximizerCfg { enabled: true, threshold_db: -8.0, ceiling_db: -1.0, ..Default::default() };
+        let mut mx = Maximizer::new(&cfg).unwrap();
+        let ceil = 10f32.powf(-1.0 / 20.0);
+        let mut ph = 0.0f32;
+        let (mut rms_in, mut rms_out, mut n) = (0.0f64, 0.0f64, 0usize);
+        let mut max_out = 0.0f32;
+        for block in 0..400 {
+            let mut b = vec![0.0f32; 960];
+            for (k, f) in b.chunks_exact_mut(2).enumerate() {
+                ph += 2.0 * std::f32::consts::PI * 220.0 / 48_000.0;
+                // Música con golpes: seno a -12 dBFS y un pico a 0 dBFS de vez en cuando
+                let hit = if (block * 480 + k) % 48_000 < 30 { 1.0 } else { 0.25 };
+                let v = hit * ph.sin();
+                f[0] = v;
+                f[1] = v;
+            }
+            if block > 5 {
+                for f in b.chunks_exact(2) {
+                    rms_in += (f[0] * f[0]) as f64;
+                }
+            }
+            mx.process(&mut b);
+            if block > 5 {
+                for f in b.chunks_exact(2) {
+                    max_out = max_out.max(f[0].abs());
+                    rms_out += (f[0] * f[0]) as f64;
+                    n += 1;
+                }
+            }
+        }
+        assert!(max_out <= ceil + 1e-6, "pasa del techo: {max_out}");
+        let gain_db = 10.0 * (rms_out / rms_in).log10();
+        let _ = n;
+        assert!(gain_db > 4.0, "no sube la sonoridad: {gain_db:.1} dB");
+        let (_, out, gr) = mx.take_meter();
+        assert!(out <= ceil + 1e-6 && gr < -1.0);
+    }
+
+    #[test]
+    fn transparent_below_threshold() {
+        let cfg = MaximizerCfg { enabled: true, threshold_db: -3.0, ceiling_db: -0.1, ..Default::default() };
+        let mut mx = Maximizer::new(&cfg).unwrap();
+        let mut b: Vec<f32> = (0..960).map(|i| 0.1 * ((i / 2) as f32 * 0.05).sin()).collect();
+        let orig = b.clone();
+        mx.process(&mut b);
+        mx.process(&mut b.clone());
+        // Retrasada L-1 muestras y subida 3 dB, sin limitar
+        let g = 10f32.powf(3.0 / 20.0);
+        let d = MAX_LOOKAHEAD - 1;
+        for k in 0..100 {
+            let a = b[(d + k) * 2];
+            let e = orig[k * 2] * g;
+            assert!((a - e).abs() < 1e-4, "{k}: {a} vs {e}");
+        }
+    }
+}

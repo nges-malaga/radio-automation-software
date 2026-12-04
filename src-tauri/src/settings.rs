@@ -489,6 +489,9 @@ pub struct MixerChannel {
     pub gate: Option<GateSettings>,
     pub leveler: LevelerSettings,
     pub compressor: CompressorSettings,
+    /// Maximizador (motor nativo)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximizer: Option<MaximizerSettings>,
     /// Plugins VST3 (motor nativo), en orden
     pub plugins: Vec<PluginSlot>,
     /// En el grupo que se sincroniza (compensación de latencia de plugins)
@@ -516,6 +519,7 @@ impl Default for MixerChannel {
             gate: None,
             leveler: LevelerSettings::default(),
             compressor: CompressorSettings::default(),
+            maximizer: None,
             plugins: Vec::new(),
             sync: false,
             insert: InsertSettings::default(),
@@ -641,6 +645,23 @@ impl Default for StudioRelay {
     }
 }
 
+/// Maximizador (como el L1): umbral, techo, relajación y ARC.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MaximizerSettings {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    pub ceiling_db: f32,
+    pub release_ms: f32,
+    pub auto_release: bool,
+}
+
+impl Default for MaximizerSettings {
+    fn default() -> Self {
+        Self { enabled: false, threshold_db: -6.0, ceiling_db: -1.0, release_ms: 100.0, auto_release: true }
+    }
+}
+
 /// Puerta de ruido de un canal (motor nativo).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
@@ -678,6 +699,10 @@ mod dyn_settings_tests {
         // Sin puerta guardada no se inventa una
         let ch: MixerChannel = serde_json::from_str(r#"{"id":"c"}"#).unwrap();
         assert!(serde_json::to_value(&ch).unwrap().get("gate").is_none());
+        let ch: MixerChannel = serde_json::from_str(r#"{"id":"c","maximizer":{"enabled":true,"thresholdDb":-7,"ceilingDb":-0.5,"releaseMs":80,"autoRelease":false}}"#).unwrap();
+        let back = serde_json::to_value(&ch).unwrap();
+        assert_eq!(back["maximizer"]["thresholdDb"], -7.0);
+        assert_eq!(back["maximizer"]["autoRelease"], false);
     }
 }
 
@@ -692,6 +717,9 @@ pub struct MixerBus {
     pub muted: bool,
     pub leveler: LevelerSettings,
     pub compressor: CompressorSettings,
+    /// Maximizador (motor nativo)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximizer: Option<MaximizerSettings>,
     /// Plugins VST3 (motor nativo), en orden
     pub plugins: Vec<PluginSlot>,
     pub insert: InsertSettings,
@@ -713,6 +741,7 @@ impl Default for MixerBus {
             muted: false,
             leveler: LevelerSettings::default(),
             compressor: CompressorSettings::default(),
+            maximizer: None,
             plugins: Vec::new(),
             insert: InsertSettings::default(),
             pan: 0.0,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import type { CompressorSettings, LevelerSettings } from "../types";
+import { MAXIMIZER_DEFAULT, type CompressorSettings, type LevelerSettings, type MaximizerSettings } from "../types";
 import { Help } from "./Help";
 import { levelerOf } from "../leveler";
 import type { LiveMeter } from "./GatePanel";
@@ -481,6 +481,218 @@ export function CompressorPanel({
         help="Recupera el volumen que quita la compresión (make-up). Ponla parecida a la reducción media."
         onPreview={(v) => preview({ ...c, makeupDb: v })} onCommit={(v) => commit({ ...c, makeupDb: v })} />
       {!isNative && <p className="hint">Los medidores en vivo solo se ven con el motor nativo.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ maximizador
+
+/** Deslizador vertical (arrastrar o flechas) con su valor debajo. */
+function VFader({
+  label,
+  value,
+  min,
+  max,
+  step,
+  fmt,
+  onPreview,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  fmt: (v: number) => string;
+  onPreview: (v: number) => void;
+  onCommit: (v: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const pct = ((value - min) / (max - min)) * 100;
+  const at = (y: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    const v = min + (1 - (y - r.top) / r.height) * (max - min);
+    return clamp(Math.round(v / step) * step, min, max);
+  };
+  return (
+    <div className="dp-vcol">
+      <span className="dp-cap">{label}</span>
+      <div
+        className="dp-vtrack dp-vfader"
+        ref={ref}
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          onPreview(at(e.clientY));
+        }}
+        onPointerMove={(e) => e.buttons & 1 && onPreview(at(e.clientY))}
+        onPointerUp={(e) => onCommit(at(e.clientY))}
+        onKeyDown={(e) => {
+          const d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+          if (d) {
+            e.preventDefault();
+            onCommit(clamp(Math.round((value + d * step * (e.shiftKey ? 10 : 1)) / step) * step, min, max));
+          }
+        }}
+      >
+        <div className="dp-vf-fill" style={{ height: `${pct}%` }} />
+        <div className="dp-vf-thumb" style={{ bottom: `${pct}%` }} />
+      </div>
+      <span className="dp-vf-val">{fmt(value)}</span>
+    </div>
+  );
+}
+
+const M_MIN = -48;
+const mPct = (db: number) => clamp(((db - M_MIN) / -M_MIN) * 100, 0, 100);
+const MX_PRESETS: { name: string; hint: string; v: Partial<MaximizerSettings> }[] = [
+  { name: "Suave", hint: "Solo frena los picos y sube un poco", v: { thresholdDb: -3, ceilingDb: -1, autoRelease: true } },
+  { name: "Radio", hint: "Música con presencia y nivel igualado", v: { thresholdDb: -6, ceilingDb: -1, autoRelease: true } },
+  { name: "Fuerte", hint: "Muy densa (se nota en la dinámica)", v: { thresholdDb: -10, ceilingDb: -1, autoRelease: true } },
+  { name: "Streaming", hint: "Techo más bajo para que el MP3/AAC no sature", v: { thresholdDb: -6, ceilingDb: -1.5, autoRelease: true } },
+];
+
+/**
+ * Maximizador (como el L1): umbral y techo como faders, con la entrada, la
+ * atenuación y la salida en vivo; relajación manual o automática (ARC).
+ */
+export function MaximizerPanel({
+  owner,
+  label,
+  store,
+  meterKey,
+  isNative,
+  onChange,
+}: {
+  owner: { maximizer?: MaximizerSettings };
+  label: string;
+  store: Store;
+  meterKey: string;
+  isNative: boolean;
+  onChange: (m: MaximizerSettings) => void;
+}) {
+  const saved: MaximizerSettings = { ...MAXIMIZER_DEFAULT, ...(owner.maximizer ?? {}) };
+  const { v: m, preview, commit } = useDraft(saved, onChange);
+  const set = (p: Partial<MaximizerSettings>) => commit({ ...m, ...p });
+
+  const inBar = useRef<HTMLDivElement | null>(null);
+  const outBar = useRef<HTMLDivElement | null>(null);
+  const grBar = useRef<HTMLDivElement | null>(null);
+  const grTxt = useRef<HTMLSpanElement | null>(null);
+  const sh = useRef({ i: -120, o: -120, gr: 0 });
+  useMeterLoop(store, meterKey, (mt) => {
+    const has = mt && mt.ma !== undefined;
+    const st = sh.current;
+    const i = has ? toDb(mt!.mi!) : -120;
+    const o = has ? toDb(mt!.mo!) : -120;
+    const gr = has ? mt!.ma! : 0;
+    st.i = i > st.i ? i : Math.max(i, st.i - 0.9);
+    st.o = o > st.o ? o : Math.max(o, st.o - 0.9);
+    st.gr = gr < st.gr ? gr : st.gr + (gr - st.gr) * 0.15;
+    if (inBar.current) inBar.current.style.height = `${100 - mPct(st.i)}%`;
+    if (outBar.current) outBar.current.style.height = `${100 - mPct(st.o)}%`;
+    if (grBar.current) grBar.current.style.height = `${clamp((-st.gr / 24) * 100, 0, 100)}%`;
+    if (grTxt.current) grTxt.current.textContent = has ? `${st.gr.toFixed(1)} dB` : "—";
+  });
+
+  const ticks = [-48, -36, -24, -12, -6, 0];
+  return (
+    <div className="gp dp">
+      <div className="gp-head">
+        <label className="check-row">
+          <input type="checkbox" checked={m.enabled} aria-label={`Maximizador de ${label}`} onChange={(e) => set({ enabled: e.target.checked })} />
+          <span>Maximizador</span>
+        </label>
+        <Help>
+          Limitador de ladrillo con anticipación, como el L1: sube la señal tanto como bajes el umbral y
+          la frena antes de cada pico para que nunca pase del techo. Así las canciones suenan con más
+          fuerza y parecidas entre sí. Va lo último de la cadena (tras compresor y plugins). Con −6 dB de
+          umbral la atenuación suele moverse entre 2 y 6 dB; si pasa de 8–10 dB a menudo, se nota en la
+          dinámica. El techo a −1 dB (o −1,5 dB si emites en MP3/AAC) evita que el códec sature.
+        </Help>
+        <span className="gp-grow" />
+        <span className="gp-gr">Atenuación <span ref={grTxt}>—</span></span>
+      </div>
+
+      <div className="dp-main dp-max">
+        <div className="dp-vcol">
+          <span className="dp-cap">Entrada</span>
+          <div className="dp-vtrack dp-static">
+            <div className="dp-vfill" />
+            <div className="dp-vcover" ref={inBar} />
+          </div>
+        </div>
+        <div className="dp-vscale">
+          {ticks.map((t) => (
+            <span key={t} style={{ bottom: `${mPct(t)}%` }}>{t}</span>
+          ))}
+        </div>
+        <VFader
+          label="Umbral"
+          value={m.thresholdDb}
+          min={-30}
+          max={0}
+          step={0.1}
+          fmt={(v) => `${v.toFixed(1)} dB`}
+          onPreview={(v) => preview({ ...m, thresholdDb: v })}
+          onCommit={(v) => commit({ ...m, thresholdDb: v })}
+        />
+        <div className="dp-vcol">
+          <span className="dp-cap">Atenuación</span>
+          <div className="dp-vtrack dp-static dp-gr">
+            <div className="dp-grfill" ref={grBar} />
+          </div>
+        </div>
+        <VFader
+          label="Techo"
+          value={m.ceilingDb}
+          min={-6}
+          max={0}
+          step={0.1}
+          fmt={(v) => `${v.toFixed(1)} dB`}
+          onPreview={(v) => preview({ ...m, ceilingDb: v })}
+          onCommit={(v) => commit({ ...m, ceilingDb: v })}
+        />
+        <div className="dp-vcol">
+          <span className="dp-cap">Salida</span>
+          <div className="dp-vtrack dp-static">
+            <div className="dp-vfill" />
+            <div className="dp-vcover" ref={outBar} />
+            <div className="dp-vtarget" style={{ bottom: `${mPct(m.ceilingDb)}%` }} title="Techo" />
+          </div>
+        </div>
+      </div>
+
+      <div className="gp-presets">
+        {MX_PRESETS.map((p) => (
+          <button key={p.name} type="button" className="btn btn-sm" title={p.hint} onClick={() => set({ ...p.v, enabled: true })}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="gp-row">
+        <span className="gp-name">
+          Relajación <Help>Lo que tarda en soltar tras un pico. Automática (ARC): rápida tras golpes sueltos y lenta cuando limita sin parar, que es lo que menos se nota.</Help>
+        </span>
+        <Seg
+          value={m.autoRelease ? "auto" : "manual"}
+          onChange={(v) => set({ autoRelease: v === "auto" })}
+          options={[["auto", "Automática (ARC)", "Según el programa"], ["manual", "Manual", "La que pongas abajo"]]}
+        />
+        <span />
+      </div>
+      {!m.autoRelease && (
+        <Slider text="Tiempo" min={1} max={1000} step={1} value={m.releaseMs} show={(v) => `${Math.round(v)} ms`}
+          help="Corto (10–50 ms): más fuerte pero puede distorsionar los graves. Largo (200–500 ms): más limpio, menos nivel."
+          onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
+      )}
+      {!isNative && <p className="hint">Solo funciona con el motor nativo.</p>}
     </div>
   );
 }
