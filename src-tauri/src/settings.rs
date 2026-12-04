@@ -294,6 +294,8 @@ pub struct Settings {
     pub relay_send: bool,
     /// Calidad hacia el relevo: "pcm" (sin pérdida) o "aac"
     pub relay_codec: String,
+    /// Archivo de emisión (grabación continua en tramos de 30 min)
+    pub broadcast_archive: crate::archive::ArchiveConfig,
     /// Programa que esta en antena en modo LIVE.
     pub live_program_id: String,
     /// Programas preparados de antemano.
@@ -1258,6 +1260,7 @@ impl Default for Settings {
             studio_relay: StudioRelay::default(),
             relay_send: true,
             relay_codec: "pcm".to_string(),
+            broadcast_archive: crate::archive::ArchiveConfig::default(),
             live_program_id: String::new(),
             programs: Vec::new(),
             now_playing_path: String::new(),

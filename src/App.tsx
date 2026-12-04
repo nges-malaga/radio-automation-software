@@ -65,7 +65,7 @@ import type {
   StreamMeta,
   StreamStatus,
 } from "./types";
-import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID } from "./types";
+import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
@@ -126,7 +126,7 @@ import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { Normalizer } from "./components/Normalizer";
 import type { NormalizerApi, NormalizerStatus } from "./components/Normalizer";
 import { IconGear, IconList, IconWave, LogoRadio } from "./icons";
-import { isLatest, isRandom, logPick, pickLatest, pickRandom, randomPool, relaxedText } from "./eventPick";
+import { isArchive, isLatest, isRandom, logPick, pickLatest, pickRandom, randomPool, relaxedText } from "./eventPick";
 
 const CAMPAIGN_GRACE_MS = 15 * 60 * 1000;
 const EVENT_GRACE_MS = 15 * 60 * 1000;
@@ -327,7 +327,7 @@ function mobileAgendaPatch(kind: string, p: Record<string, unknown>, blocks: Blo
       if (fails) out.sourceKind = "library";
     }
     if (typeof p.streamUrl === "string") out.streamUrl = p.streamUrl.trim().slice(0, 500);
-    if (p.trackMode === "random" || p.trackMode === "fixed" || p.trackMode === "latest") out.trackMode = p.trackMode;
+    if (p.trackMode === "random" || p.trackMode === "fixed" || p.trackMode === "latest" || p.trackMode === "archive") out.trackMode = p.trackMode;
     if (typeof p.clearList === "boolean") out.clearList = p.clearList;
     if (p.fadeSecs !== undefined) out.fadeSecs = Math.max(0, Math.min(30, Math.round(Number(p.fadeSecs) || 0)));
     if (typeof p.trackId === "string") out.trackId = p.trackId.trim().slice(0, 80);
@@ -1232,6 +1232,54 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(t);
   }, [recSecs === null]);
+  // Archivo de emisión: graba siempre lo que sale al aire (motor nativo:
+  // siempre llega el audio; motor web: hace falta el capturador de emisión).
+  const archiveCfg = { ...BROADCAST_ARCHIVE_DEFAULT, ...(settings.broadcastArchive ?? {}) };
+  const archiveKey = JSON.stringify(archiveCfg);
+  useEffect(() => {
+    const cfg = JSON.parse(archiveKey);
+    const apply = () =>
+      void invoke("archive_apply", { config: cfg }).catch((e) => {
+        if (cfg.enabled) showToast(`Archivo de emisión: ${String(e)}`);
+      });
+    apply();
+    // Si FFmpeg se cae, se vuelve a arrancar solo.
+    const t = cfg.enabled ? window.setInterval(apply, 30_000) : 0;
+    return () => window.clearInterval(t);
+  }, [archiveKey, showToast]);
+  useEffect(() => {
+    if (!archiveCfg.enabled || !mixer) return;
+    // Se comprueba cada poco: si se para la emisión, el capturador también.
+    const ensure = () => {
+      if (playerRef.current instanceof NativePlayer || streamEncoderRef.current) return;
+      const encoder = new StreamEncoder(mixer, () => undefined);
+      streamEncoderRef.current = encoder;
+      void encoder.start().catch(() => {
+        if (streamEncoderRef.current === encoder) streamEncoderRef.current = null;
+      });
+    };
+    ensure();
+    const t = window.setInterval(ensure, 10_000);
+    return () => window.clearInterval(t);
+  }, [archiveCfg.enabled, mixer]);
+  const archiveMeta = useMemo(
+    () =>
+      liveProgram
+        ? { title: liveProgram.name ?? "", artist: liveProgram.subtitle ?? "", album: liveProgram.album ?? "", genre: liveProgram.genre ?? "", cover: liveProgram.cover ?? "" }
+        : {
+            title: nowPlayingTrack?.title ?? "",
+            artist: nowPlayingTrack?.artist ?? "",
+            album: nowPlayingTrack?.album ?? "",
+            genre: nowPlayingTrack?.genre ?? "",
+            cover: nowPlayingTrack?.cover ?? "",
+          },
+    [liveProgram, nowPlayingTrack],
+  );
+  const archiveMetaKey = JSON.stringify(archiveMeta);
+  useEffect(() => {
+    if (!archiveCfg.enabled) return;
+    void invoke("archive_mark", { meta: JSON.parse(archiveMetaKey) }).catch(() => undefined);
+  }, [archiveMetaKey, archiveCfg.enabled]);
   const nowPlayingErrorRef = useRef("");
 
   const nowPlayingCoverUrl = useMemo(() => {
@@ -3037,6 +3085,36 @@ export default function App() {
         return;
       }
 
+      if (isArchive(event)) {
+        // Repetición: se une la franja del archivo de emisión (con sus
+        // tramos) en una pista de la biblioteca y se inserta como cualquier otra.
+        const from = event.archiveFrom ?? "08:00";
+        const [hh, mm] = from.split(":").map((x) => Number(x) || 0);
+        const day = new Date();
+        day.setDate(day.getDate() - Math.max(0, event.archiveDaysAgo ?? 0));
+        day.setHours(hh, mm, 0, 0);
+        const mins = Math.max(1, Math.min(720, event.archiveMins ?? 60));
+        const config = { ...BROADCAST_ARCHIVE_DEFAULT, ...(settingsRef.current.broadcastArchive ?? {}) };
+        showToast(`Evento «${event.name}»: preparando la repetición de las ${from}…`);
+        void (async () => {
+          try {
+            const done = await invoke<{ trackId: string; secs: number; chapters: number }>("archive_replay", {
+              config,
+              startMs: day.getTime(),
+              mins,
+              name: event.name,
+            });
+            const list = await listTracks();
+            tracksRef.current = list;
+            setTracks(list);
+            launchEventRef.current?.({ ...event, trackMode: "fixed", trackId: done.trackId });
+          } catch (e) {
+            showToast(`Evento «${event.name}»: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        })();
+        return;
+      }
+
       const playing = playingRowRef.current;
       const currentId = playing >= 0 ? rowsRef.current[playing]?.id ?? "" : "";
       let trackId = event.trackId;
@@ -3108,6 +3186,8 @@ export default function App() {
     },
     [showToast, startLiveEvent],
   );
+  const launchEventRef = useRef<typeof launchEvent | null>(null);
+  launchEventRef.current = launchEvent;
 
   const chooseMusicFolder = useCallback(async () => {
     try {
@@ -3421,6 +3501,8 @@ export default function App() {
         if (!event.enabled || event.kind !== "insert") continue;
         if (isRandom(event)) {
           if (randomPool(event, tracksRef.current).length === 0) continue;
+        } else if (isArchive(event)) {
+          // La pista se prepara al dispararse (repetición del archivo)
         } else if (!event.trackId || !byId.has(event.trackId) || byId.get(event.trackId)?.disabled) continue;
         let latest: { at: number; key: string; slot: string } | null = null;
         for (const block of eventSchedules(event)) {
@@ -3467,6 +3549,10 @@ export default function App() {
       const nowPick = Date.now();
       for (const fire of fires) {
         firedKeys.set(fire.event.id, fire.key);
+        if (isArchive(fire.event)) {
+          launchEventRef.current?.(fire.event);
+          continue;
+        }
         let trackId = fire.event.trackId;
         if (isLatest(fire.event)) {
           const latest = pickLatest(fire.event, tracksRef.current);

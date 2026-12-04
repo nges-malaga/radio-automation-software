@@ -488,7 +488,13 @@ export interface StationEvent {
   meta?: StreamMeta;
   /** insert: "fixed" = una pista concreta; "random" = una al azar de sourceKind/sourceId;
    *  "latest" = la más reciente de sourceKind/sourceId (p. ej. el último directo grabado) */
-  trackMode?: "fixed" | "random" | "latest";
+  trackMode?: "fixed" | "random" | "latest" | "archive";
+  /** archive: cuántos días atrás (0 = hoy, 1 = ayer) */
+  archiveDaysAgo?: number;
+  /** archive: desde qué hora se repite, HH:MM */
+  archiveFrom?: string;
+  /** archive: cuántos minutos se repiten */
+  archiveMins?: number;
   /** auto: al asignar la fuente se limpia la lista (quedándose solo con lo que suena) */
   clearList?: boolean;
   /** random: no repetir la misma pista a la misma hora durante tantos días (0 = sin regla) */
@@ -1128,6 +1134,8 @@ export interface Settings {
   relaySend?: boolean;
   /** Calidad de la señal hacia el relevo */
   relayCodec?: "pcm" | "aac";
+  /** Archivo de emisión: grabación continua en tramos de 30 min */
+  broadcastArchive?: BroadcastArchive;
   /** Grabar cada directo (LIVE) con sus cambios de metadatos */
   liveRecord?: LiveRecordSettings;
   /** Comprobación de presencia durante el directo */
@@ -1376,3 +1384,16 @@ export interface VoiceSettings {
 }
 
 export const VOICE_DEFAULT: VoiceSettings = { enabled: false, hpfHz: 90, bodyDb: 0, bodyHz: 180, mudDb: -2, mudHz: 400, presenceDb: 3, presenceHz: 4000, deess: 4 };
+
+/** Archivo de emisión (lo que sale al aire, en tramos de 30 min). */
+export interface BroadcastArchive {
+  enabled: boolean;
+  /** Carpeta ("" = «Archivo de emisión» dentro de la música) */
+  folder: string;
+  /** Horas que se conservan */
+  hours: number;
+  codec: "aac" | "flac";
+  bitrateKbps: number;
+}
+
+export const BROADCAST_ARCHIVE_DEFAULT: BroadcastArchive = { enabled: false, folder: "", hours: 24, codec: "aac", bitrateKbps: 192 };

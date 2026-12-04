@@ -43,6 +43,7 @@ pub mod vstpkg;
 pub mod monitor;
 mod whisper;
 mod liverec;
+mod archive;
 mod gpumon;
 mod cloud;
 mod cloudmedia;
@@ -64,6 +65,7 @@ async fn prepare_for_update(app: tauri::AppHandle) {
 /// (FFmpeg), VNC, el ratón y el sonido. Los plugins se quedan cargados.
 pub(crate) fn prepare_shutdown(app: &tauri::AppHandle) {
     liverec::shutdown();
+    archive::shutdown();
     cursor::release();
     remote::shutdown();
     if let Some(st) = app.try_state::<streaming::StreamingState>() {
@@ -153,6 +155,7 @@ pub fn run() {
             cloudsync::on_startup(app.handle(), &data_dir);
             srtoffer::on_startup(&data_dir);
             relayoffer::on_startup(app.handle().clone(), &data_dir);
+            archive::on_startup();
             if let Some(w) = app.get_webview_window("main") {
                 winstate::on_startup(&w, &data_dir);
             }
@@ -354,6 +357,10 @@ pub fn run() {
             liverec::liverec_start,
             liverec::liverec_mark,
             liverec::liverec_status,
+            archive::archive_apply,
+            archive::archive_mark,
+            archive::archive_status,
+            archive::archive_replay,
             relayoffer::relay_offer,
             liverec::liverec_stop,
             cloud::cloud_get,
@@ -386,6 +393,7 @@ pub fn run() {
                     let ff = streaming::find_ffmpeg(_app);
                     let _ = liverec::stop_now(&st.data_dir, ff.as_deref());
                 }
+                archive::shutdown();
                 cursor::release();
                 remote::shutdown();
                 if let Some(st) = _app.try_state::<streaming::StreamingState>() {

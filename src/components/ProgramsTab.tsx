@@ -1,3 +1,4 @@
+import { ArchiveFields } from "./ArchiveFields";
 import { useRef, useState } from "react";
 import { deleteProgramCover, importProgramCover, pickAnyFolder, pickImageFile, trackUrl } from "../api";
 import { IconChevron, IconNote, IconPlus, IconTrash } from "../icons";
@@ -205,6 +206,8 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
           </label>
         </div>
       </fieldset>
+
+      <ArchiveFields settings={settings} onChange={onChange} />
 
       <fieldset className="fieldset">
         <legend>Grabar los directos</legend>

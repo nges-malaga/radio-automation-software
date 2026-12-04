@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { eventToCampaign, eventToCampaignBlocker } from "../convertSchedule";
-import { DEFAULT_AIR_MINS, DEFAULT_EVENT_DAYS, DEFAULT_SLOT_DAYS, isLatest, isPooled, pickLatest, randomPool } from "../eventPick";
+import { DEFAULT_AIR_MINS, DEFAULT_EVENT_DAYS, DEFAULT_SLOT_DAYS, isArchive, isLatest, isPooled, pickLatest, randomPool } from "../eventPick";
 import type {
   Block,
   Settings,
@@ -125,6 +125,14 @@ function eventMeta(event: StationEvent, blocks: Block[], byId: Map<string, Track
         ? `Internet: ${event.meta.title}${event.meta.artist ? ` · ${event.meta.artist}` : ""}`
         : "Internet sin título",
       hostOf(event.streamUrl ?? ""),
+    ];
+  }
+  if (isArchive(event)) {
+    const ago = event.archiveDaysAgo ?? 0;
+    return [
+      `A las ${timesText(event)}`,
+      daysText(event),
+      `Repetición: ${ago === 0 ? "hoy" : ago === 1 ? "ayer" : `hace ${ago} días`} desde las ${event.archiveFrom ?? "08:00"} (${event.archiveMins ?? 60} min)`,
     ];
   }
   const track = byId.get(event.trackId);
@@ -346,6 +354,15 @@ export function EventsTab({
           setError("La espera máxima debe estar entre 0 y 3600 segundos.");
           return;
         }
+      } else if (isArchive(draft)) {
+        if (!/^\d{1,2}:\d{2}$/.test(draft.archiveFrom ?? "")) {
+          setError("Indica desde qué hora se repite (HH:MM).");
+          return;
+        }
+        if (!draft.archiveMins || draft.archiveMins < 1 || draft.archiveMins > 720) {
+          setError("La repetición tiene que durar entre 1 y 720 minutos.");
+          return;
+        }
       } else {
         if (!byId.has(draft.trackId)) {
           setError("Elige el sonido que se insertará.");
@@ -465,7 +482,7 @@ export function EventsTab({
           {settings.events.map((event) => {
             const random = isPooled(event);
             const missingTrack =
-              event.kind === "insert" && !random && !!event.trackId && !byId.has(event.trackId);
+              event.kind === "insert" && !random && !isArchive(event) && !!event.trackId && !byId.has(event.trackId);
             const missingBlock =
               (event.kind === "auto" || random) &&
               event.sourceKind === "block" &&
@@ -612,9 +629,20 @@ function EventEditor({
     if (draft.kind === "auto") setKind("insert");
   };
 
-  const setSource = (value: "track" | "random" | "latest" | "url") => {
+  const setSource = (value: "track" | "random" | "latest" | "url" | "archive") => {
     const block = eventSchedules(draft)[0];
     const first = block?.start || block?.times?.[0] || draft.start || "06:00";
+    if (value === "archive") {
+      set({
+        kind: "insert",
+        trackMode: "archive",
+        times: draft.times?.length ? draft.times : [draft.start],
+        archiveDaysAgo: draft.archiveDaysAgo ?? 0,
+        archiveFrom: draft.archiveFrom ?? "08:00",
+        archiveMins: draft.archiveMins ?? 60,
+      });
+      return;
+    }
     if (value === "random" || value === "latest") {
       set({
         kind: "insert",
@@ -707,13 +735,14 @@ function EventEditor({
           <label className="field">
             <span className="field-label">Fuente del audio</span>
             <select
-              value={draft.kind === "stream" ? "url" : isLatest(draft) ? "latest" : random ? "random" : "track"}
-              onChange={(e) => setSource(e.target.value as "track" | "random" | "latest" | "url")}
+              value={draft.kind === "stream" ? "url" : isArchive(draft) ? "archive" : isLatest(draft) ? "latest" : random ? "random" : "track"}
+              onChange={(e) => setSource(e.target.value as "track" | "random" | "latest" | "url" | "archive")}
             >
               <option value="track">Pista de la biblioteca</option>
               <option value="random">Pista aleatoria</option>
               <option value="latest">La más reciente de una lista</option>
               <option value="url">Audio de internet</option>
+              <option value="archive">Repetición del archivo de emisión</option>
             </select>
           </label>
         )}
@@ -881,7 +910,50 @@ function EventEditor({
         <RandomFields draft={draft} set={set} blocks={blocks} pool={pool} byId={byId} />
       )}
 
-      {draft.kind === "insert" && !random && (
+      {isArchive(draft) && (
+        <fieldset className="fieldset">
+          <legend>Qué se repite</legend>
+          <Help>
+            Se repite lo que salió al aire en esa franja, sacado del archivo de emisión (Ajustes › Programas ›
+            Archivo de emisión). Al emitirse se ve lo mismo que en su momento: cada canción o sección con sus datos y
+            portada. Tiene que estar grabado y dentro de las horas que se conservan; el tramo que se está grabando
+            todavía no se puede repetir.
+          </Help>
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Día</span>
+              <select value={draft.archiveDaysAgo ?? 0} onChange={(e) => set({ archiveDaysAgo: Number(e.target.value) })}>
+                <option value={0}>El mismo día</option>
+                <option value={1}>El día anterior</option>
+                {[2, 3, 4, 5, 6, 7].map((d) => (
+                  <option key={d} value={d}>
+                    Hace {d} días
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Desde las</span>
+              <input type="time" value={draft.archiveFrom ?? "08:00"} onChange={(e) => set({ archiveFrom: e.target.value })} />
+            </label>
+            <label className="field">
+              <span className="field-label">Duración</span>
+              <span className="field-unit">
+                <input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={draft.archiveMins ?? 60}
+                  onChange={(e) => set({ archiveMins: Math.max(1, Math.min(720, Math.round(Number(e.target.value) || 60))) })}
+                />
+                min
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      )}
+
+      {draft.kind === "insert" && !random && !isArchive(draft) && (
         <fieldset className="fieldset">
           <legend>Pista de la biblioteca</legend>
           <div className="camp-spots">

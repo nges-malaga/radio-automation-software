@@ -3269,6 +3269,7 @@ impl StreamingSink {
 
 fn push_pcm(shared: &Arc<Mutex<EngineInner>>, data: &[u8]) -> Result<(), String> {
     crate::liverec::feed(data);
+    crate::archive::feed(data);
     crate::aidj::feed(data);
     let mut inner = shared
         .lock()

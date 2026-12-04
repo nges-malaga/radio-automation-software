@@ -28,6 +28,11 @@ export function isLatest(event: StationEvent): boolean {
   return event.kind === "insert" && event.trackMode === "latest";
 }
 
+/** Repite una franja del archivo de emisión. */
+export function isArchive(event: StationEvent): boolean {
+  return event.kind === "insert" && event.trackMode === "archive";
+}
+
 /** La pista sale de una fuente (al azar o la más reciente), no es fija. */
 export function isPooled(event: StationEvent): boolean {
   return isRandom(event) || isLatest(event);
