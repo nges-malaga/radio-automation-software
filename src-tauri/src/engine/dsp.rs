@@ -1041,11 +1041,14 @@ pub struct VoiceCfg {
     pub presence_hz: f64,
     /// De-esser: 0 apagado .. 10 máximo
     pub deess: f64,
+    /// «Igualar micros»: corrección medida que se suma al estilo
+    /// (cuerpo, barro, presencia en dB; de-esser en puntos)
+    pub match_db: Vec<f64>,
 }
 
 impl Default for VoiceCfg {
     fn default() -> Self {
-        VoiceCfg { enabled: false, hpf_hz: 90.0, body_db: 0.0, body_hz: 180.0, mud_db: -2.0, mud_hz: 400.0, presence_db: 3.0, presence_hz: 4000.0, deess: 4.0 }
+        VoiceCfg { enabled: false, hpf_hz: 90.0, body_db: 0.0, body_hz: 180.0, mud_db: -2.0, mud_hz: 400.0, presence_db: 3.0, presence_hz: 4000.0, deess: 4.0, match_db: Vec::new() }
     }
 }
 
@@ -1082,13 +1085,14 @@ impl Voice {
             [Biquad::highpass(rate, f, q), Biquad::highpass(rate, f, q)]
         });
         let mut eq = Vec::new();
-        for (db, hz, qq) in [(cfg.body_db, cfg.body_hz, VOICE_Q[0]), (cfg.mud_db, cfg.mud_hz, VOICE_Q[1]), (cfg.presence_db, cfg.presence_hz, VOICE_Q[2])] {
+        let m = |i: usize| cfg.match_db.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-9.0, 9.0);
+        for (db, hz, qq) in [(cfg.body_db + m(0), cfg.body_hz, VOICE_Q[0]), (cfg.mud_db + m(1), cfg.mud_hz, VOICE_Q[1]), (cfg.presence_db + m(2), cfg.presence_hz, VOICE_Q[2])] {
             let db = db.clamp(-12.0, 12.0) as f32;
             if db.abs() >= 0.05 {
                 eq.push(Biquad::peaking(rate, hz.clamp(40.0, 16_000.0) as f32, qq, db));
             }
         }
-        let amount = cfg.deess.clamp(0.0, 10.0) as f32;
+        let amount = (cfg.deess + m(3)).clamp(0.0, 10.0) as f32;
         let coef = |ms: f32| (-1.0 / (ms * 0.001 * rate)).exp();
         Some(Voice {
             hpf,
@@ -1218,5 +1222,138 @@ mod voice_tests {
         assert!(level(&cfg, 300.0, 0.5).abs() < 0.3);
         // «s» suave: casi no actúa
         assert!(level(&cfg, 7000.0, 0.01) > -1.0);
+    }
+}
+
+// ------------------------------------------------------------ igualar micros
+
+/// Bandas que se miden de la voz (Hz): cuerpo, barro, presencia y sibilancia.
+/// Coinciden con las campanas del procesador de voz.
+pub const PROBE_BANDS: [(f32, f32); 4] = [(120.0, 300.0), (300.0, 700.0), (2000.0, 5000.0), (5500.0, 9000.0)];
+
+/// Analizador para «Igualar micros»: mientras el locutor habla mide la
+/// sonoridad (filtro K, solo los trozos con voz) y cuánta energía tiene en
+/// cada banda respecto al total. Trozos de 100 ms; hasta 2 minutos.
+#[derive(Clone)]
+pub struct VoiceProbe {
+    k: [Biquad; 2],
+    bands: [[Biquad; 4]; 4],
+    acc_k: f64,
+    acc_all: f64,
+    acc_b: [f64; 4],
+    n: usize,
+    block: usize,
+    /// (sonoridad del trozo en LUFS, energía total, energía por banda)
+    blocks: Vec<(f32, f64, [f64; 4])>,
+}
+
+/// Resultado de la medida de un micro.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeResult {
+    /// Sonoridad de la voz (LUFS, solo con voz)
+    pub lufs: f32,
+    /// Segundos con voz medidos
+    pub speech_secs: f32,
+    /// Energía de cada banda respecto al total (dB): cuerpo, barro, presencia, sibilancia
+    pub bands: [f32; 4],
+}
+
+impl VoiceProbe {
+    pub fn new(rate: f32) -> VoiceProbe {
+        let bp = |lo: f32, hi: f32| [Biquad::highpass(rate, lo, 0.707), Biquad::highpass(rate, lo, 0.707), Biquad::lowpass(rate, hi, 0.707), Biquad::lowpass(rate, hi, 0.707)];
+        VoiceProbe {
+            k: [Biquad::highshelf(rate, 1500.0, 4.0), Biquad::highpass(rate, 38.0, 0.5)],
+            bands: [bp(PROBE_BANDS[0].0, PROBE_BANDS[0].1), bp(PROBE_BANDS[1].0, PROBE_BANDS[1].1), bp(PROBE_BANDS[2].0, PROBE_BANDS[2].1), bp(PROBE_BANDS[3].0, PROBE_BANDS[3].1)],
+            acc_k: 0.0,
+            acc_all: 0.0,
+            acc_b: [0.0; 4],
+            n: 0,
+            block: (rate / 10.0) as usize,
+            blocks: Vec::with_capacity(1200),
+        }
+    }
+
+    /// Audio estéreo entrelazado; se mide la suma (el micro es mono).
+    pub fn process(&mut self, buf: &[f32]) {
+        for fr in buf.chunks_exact(2) {
+            let x = (fr[0] + fr[1]) * 0.5;
+            let k0 = self.k[0].tick(0, x);
+            let kx = self.k[1].tick(0, k0);
+            self.acc_k += (kx * kx) as f64;
+            self.acc_all += (x * x) as f64;
+            for (b, f) in self.bands.iter_mut().enumerate() {
+                let mut y = x;
+                for q in f.iter_mut() {
+                    y = q.tick(0, y);
+                }
+                self.acc_b[b] += (y * y) as f64;
+            }
+            self.n += 1;
+            if self.n >= self.block {
+                if self.blocks.len() < self.blocks.capacity() {
+                    let ms = self.acc_k / self.n as f64;
+                    let lufs = (-0.691 + 10.0 * ms.max(1e-12).log10()) as f32;
+                    self.blocks.push((lufs, self.acc_all, self.acc_b));
+                }
+                self.acc_k = 0.0;
+                self.acc_all = 0.0;
+                self.acc_b = [0.0; 4];
+                self.n = 0;
+            }
+        }
+    }
+
+    /// Con voz: trozos por encima de −50 LUFS y a menos de 20 LU del más
+    /// fuerte (las pausas y el ruido de sala no cuentan).
+    pub fn result(&self) -> Option<ProbeResult> {
+        let top = self.blocks.iter().map(|b| b.0).fold(f32::MIN, f32::max);
+        let speech: Vec<&(f32, f64, [f64; 4])> = self.blocks.iter().filter(|b| b.0 > -50.0 && b.0 > top - 20.0).collect();
+        if speech.len() < 20 {
+            return None;
+        }
+        let mean = speech.iter().map(|b| 10f64.powf(b.0 as f64 / 10.0)).sum::<f64>() / speech.len() as f64;
+        let all: f64 = speech.iter().map(|b| b.1).sum::<f64>().max(1e-12);
+        let mut bands = [0.0f32; 4];
+        for (i, v) in bands.iter_mut().enumerate() {
+            let e: f64 = speech.iter().map(|b| b.2[i]).sum();
+            *v = (10.0 * (e.max(1e-15) / all).log10()) as f32;
+        }
+        Some(ProbeResult { lufs: (10.0 * mean.log10()) as f32, speech_secs: speech.len() as f32 / 10.0, bands })
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    fn tone(f: f32, amp: f32, secs: f32) -> Vec<f32> {
+        let n = (48000.0 * secs) as usize;
+        (0..n).flat_map(|i| {
+            let v = amp * (2.0 * std::f32::consts::PI * f * i as f32 / 48000.0).sin();
+            [v, v]
+        }).collect()
+    }
+
+    #[test]
+    fn measures_level_and_bands() {
+        // Tono de 1 kHz a −20 dBFS de pico: ≈ −23 LUFS (seno: −3 dB; K casi plano a 1 kHz)
+        let mut p = VoiceProbe::new(48000.0);
+        p.process(&tone(1000.0, 0.1, 3.0));
+        let r = p.result().unwrap();
+        assert!((r.lufs + 23.0).abs() < 1.0, "{}", r.lufs);
+        // Más fuerte = +6 dB
+        let mut q = VoiceProbe::new(48000.0);
+        q.process(&tone(1000.0, 0.2, 3.0));
+        assert!((q.result().unwrap().lufs - r.lufs - 6.0).abs() < 0.3);
+        // Un tono en la presencia sale en su banda y no en el cuerpo
+        let mut s = VoiceProbe::new(48000.0);
+        s.process(&tone(3200.0, 0.1, 3.0));
+        let b = s.result().unwrap().bands;
+        assert!(b[2] > -3.5 && b[0] < -25.0, "{b:?}");
+        // Silencio o muy poco: sin resultado
+        let mut z = VoiceProbe::new(48000.0);
+        z.process(&tone(1000.0, 0.1, 1.0));
+        assert!(z.result().is_none());
     }
 }

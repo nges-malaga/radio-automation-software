@@ -5495,3 +5495,7 @@ label .help-inline { margin-left: 6px; }
   background: #11151c; color: var(--text-dim); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2;
 }
 .mx-pop-x:hover { background: #e5533b; border-color: #e5533b; color: #fff; }
+
+/* Igualar micros */
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.mx-match-table th, .mx-match-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); }

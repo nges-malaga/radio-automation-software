@@ -320,6 +320,7 @@ pub fn run() {
             engine::engine_inputs,
             engine::engine_asio_drivers,
             engine::netin::netin_status,
+            engine::engine_probe,
             perflog::perf_note,
             engine::engine_feed,
             engine::vst_scan,

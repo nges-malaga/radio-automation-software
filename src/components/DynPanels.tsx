@@ -780,10 +780,11 @@ function voiceCurve(v: VoiceSettings): (f: number) => number {
   const parts: Coefs[] = [];
   if (v.hpfHz >= 20) parts.push(bq("hp", v.hpfHz, Math.SQRT1_2), bq("hp", v.hpfHz, Math.SQRT1_2));
   const qs = [0.9, 1.2, 0.8];
+  const m = (i: number) => clamp(v.matchDb?.[i] ?? 0, -9, 9);
   [
-    [v.bodyDb, v.bodyHz],
-    [v.mudDb, v.mudHz],
-    [v.presenceDb, v.presenceHz],
+    [v.bodyDb + m(0), v.bodyHz],
+    [v.mudDb + m(1), v.mudHz],
+    [v.presenceDb + m(2), v.presenceHz],
   ].forEach(([db, hz], i) => {
     if (Math.abs(db) >= 0.05) parts.push(bq("peak", hz, qs[i], db));
   });
@@ -974,6 +975,18 @@ export function VoicePanel({
       <div className="dp-ds-track" title="Reducción del de-esser (0 a −12 dB)">
         <div className="dp-ds-fill" ref={dsBar} />
       </div>
+      {v.matchDb?.some((x) => Math.abs(x) >= 0.1) && (
+        <div className="hint" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
+          <span style={{ flex: 1 }}>
+            Igualado con los demás micros: cuerpo {fmtDb(v.matchDb[0] ?? 0)} dB, barro {fmtDb(v.matchDb[1] ?? 0)} dB, presencia {fmtDb(v.matchDb[2] ?? 0)} dB
+            {Math.abs(v.matchDb[3] ?? 0) >= 0.5 ? `, de-esser ${fmtDb(v.matchDb[3] ?? 0)}` : ""}{" "}
+            <Help>La curva ya incluye esta corrección, medida con «Igualar micros» (barra de la consola). Los mandos son el estilo común; la corrección compensa lo que tiene de distinto este micro.</Help>
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => commit({ ...v, matchDb: undefined })}>
+            Quitar
+          </button>
+        </div>
+      )}
     </div>
   );
 }

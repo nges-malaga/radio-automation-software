@@ -19,7 +19,7 @@ pub struct StripDyn {
     pub voice: Option<f32>,
 }
 
-use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg, Voice, VoiceCfg};
+use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg, ProbeResult, Voice, VoiceCfg, VoiceProbe};
 use super::vst::{Host as VstHost, PluginCfg};
 use std::sync::Arc;
 
@@ -278,6 +278,8 @@ struct Chan {
     insert: Option<usize>,
     sync: bool,
     delay: DelayLine,
+    /// Medida para «Igualar micros» (solo mientras se calibra)
+    probe: Option<Box<VoiceProbe>>,
 }
 
 /// Linea de retardo (compensacion de latencia de los canales sincronizados).
@@ -628,7 +630,7 @@ impl Plan {
             let comp = Compressor::new(&c.compressor).map(|x| x.carry(pc.and_then(|y| y.comp.as_ref())));
             let max = Maximizer::new(&c.maximizer).map(|m| m.carry(pc.and_then(|y| y.max.as_ref())));
             let voice = Voice::new(&c.voice).map(|v| v.carry(pc.and_then(|y| y.voice.as_ref())));
-            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync)});
+            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync), probe: pc.and_then(|x| x.probe.clone())});
         }
 
         // Volumen maestro: continua desde el anterior si lo habia.
@@ -713,6 +715,18 @@ impl Plan {
 
     /// Picos de cada canal y bus desde la ultima lectura (y los reinicia).
     /// Los canales con puerta de ruido llevan además (entrada, ganancia, abierta).
+    /// Empieza a medir los canales `keys` (vacío = deja de medir todos).
+    pub fn probe_start(&mut self, keys: &[String], rate: f32) {
+        for c in self.chans.iter_mut() {
+            c.probe = if keys.contains(&c.key) { Some(Box::new(VoiceProbe::new(rate))) } else { None };
+        }
+    }
+
+    /// Lo medido hasta ahora en cada canal que se está midiendo.
+    pub fn probe_results(&self) -> Vec<(String, Option<ProbeResult>)> {
+        self.chans.iter().filter_map(|c| c.probe.as_ref().map(|p| (c.key.clone(), p.result()))).collect()
+    }
+
     pub fn take_meters(&mut self) -> Vec<(String, f32, f32, StripDyn)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
@@ -841,6 +855,11 @@ impl Plan {
                     d[1] = m;
                 }
                 src = &self.mono[..n];
+            }
+            if let Some(p) = c.probe.as_mut() {
+                if src.len() >= n {
+                    p.process(&src[..n]);
+                }
             }
             // Nivelador y compresor del canal (antes del fader).
             if (c.voice.is_some() || c.leveler.is_some() || c.comp.is_some() || !c.fx.is_empty() || c.max.is_some() || c.sync) && src.len() >= n {

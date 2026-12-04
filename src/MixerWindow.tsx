@@ -22,6 +22,7 @@ import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings 
 import { busOutputs, NET_INPUT_PREFIX } from "./types";
 import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
+import { MatchMics } from "./components/MatchMics";
 
 /**
  * Consola en su propia ventana, al estilo Pro Tools: una tira
@@ -785,6 +786,7 @@ function MixerBoard({
   const buses = s.mixerBuses ?? [];
   setVstHidden(s.vst?.hidden);
   // Latencia de los plugins (motor nativo): se mira cada 2 s.
+  const [matching, setMatching] = useState(false);
   const [lat, setLat] = useState<Record<string, number>>({});
   const anyPlugins = channels.some((c) => (c.plugins ?? []).length > 0) || buses.some((b) => (b.plugins ?? []).length > 0);
   useEffect(() => {
@@ -976,6 +978,7 @@ function MixerBoard({
 
   return (
     <div className="mx-board">
+      {matching && <MatchMics s={s} commit={commit} onClose={() => setMatching(false)} />}
       <div className="mx-bar">
         <button type="button" className="btn btn-sm" onClick={() => addChannel()}>
           + Canal
@@ -991,6 +994,11 @@ function MixerBoard({
         >
           Detectar entradas
         </button>
+        {isNative && (
+          <button type="button" className="btn btn-sm" title="Mide la voz de cada locutor y deja todos los micros al mismo nivel y con el mismo color" onClick={() => setMatching(true)}>
+            Igualar micros
+          </button>
+        )}
         <label className="mx-engine" title="Nativo: todo el audio (música, entradas, cue, llamadas) se mezcla en OmniCaster y va a las tarjetas por su nombre del sistema. Web: el motor de la ventana (solo estéreo por tarjeta).">
           Motor{" "}
           <select

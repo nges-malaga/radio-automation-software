@@ -1398,6 +1398,8 @@ export interface VoiceSettings {
   presenceHz: number;
   /** De-esser 0..10 */
   deess: number;
+  /** «Igualar micros»: corrección medida (cuerpo, barro, presencia en dB; de-esser en puntos) */
+  matchDb?: number[];
 }
 
 export const VOICE_DEFAULT: VoiceSettings = { enabled: false, hpfHz: 90, bodyDb: 0, bodyHz: 180, mudDb: -2, mudHz: 400, presenceDb: 3, presenceHz: 4000, deess: 4 };

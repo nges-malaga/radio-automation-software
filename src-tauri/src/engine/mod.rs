@@ -671,6 +671,26 @@ pub fn engine_cmd(app: AppHandle, state: State<'_, EngineState>, op: Op) -> Resu
     ops_sender(&app).send(op).map_err(|_| "El motor no responde".to_string())
 }
 
+/// «Igualar micros»: con `start`, empieza a medir esos canales («ch:<id>»;
+/// vacío = deja de medir). Devuelve lo medido hasta ahora.
+#[tauri::command]
+pub fn engine_probe(state: State<'_, EngineState>, start: Option<Vec<String>>) -> Result<Vec<serde_json::Value>, String> {
+    let g = state.0.lock().map_err(|_| "El motor no responde".to_string())?;
+    let engine = g.as_ref().ok_or_else(|| "El motor nativo no está en marcha".to_string())?;
+    let mut sh = lock(&engine.shared);
+    if let Some(keys) = start {
+        sh.core.plan.probe_start(&keys, ENGINE_RATE as f32);
+        return Ok(Vec::new());
+    }
+    Ok(sh
+        .core
+        .plan
+        .probe_results()
+        .into_iter()
+        .map(|(key, r)| serde_json::json!({ "key": key, "result": r }))
+        .collect())
+}
+
 #[tauri::command]
 pub fn engine_devices() -> Vec<String> {
     io::list_outputs()
