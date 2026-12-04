@@ -472,22 +472,29 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
       const anchor = el?.parentElement;
       if (!el || !anchor) return;
       const a = anchor.getBoundingClientRect();
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      let left = a.left + 4;
-      if (left + w > vw - 8) left = a.right - w - 4;
+      const w = Math.min(el.offsetWidth, vw - 16);
+      const h = Math.min(el.scrollHeight, vh - 16);
+      // Al lado de su tira, hacia donde haya sitio: derecha o izquierda.
+      let left = a.right - 2 + w <= vw - 8 ? a.right - 2 : a.left + 2 - w;
+      if (left < 8 || left + w > vw - 8) left = a.left + 4;
       left = Math.max(8, Math.min(left, vw - w - 8));
+      // Abajo de donde se pulsó si cabe; si no, lo más arriba que haga falta.
       let top = a.top + 30;
-      if (top + h > vh - 8) top = a.top - h + 26;
-      top = Math.max(8, Math.min(top, vh - h - 8));
-      setPos({ left, top });
+      if (top + h > vh - 8) top = vh - h - 8;
+      top = Math.max(8, top);
+      setPos((p) => (p && Math.abs(p.left - left) < 1 && Math.abs(p.top - top) < 1 ? p : { left, top }));
     };
     place();
+    // El contenido puede crecer tras abrirse (medidores, perfiles,
+    // secciones que aparecen): se vuelve a colocar al cambiar de tamaño.
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => place()) : null;
+    if (ref.current) ro?.observe(ref.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      ro?.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
