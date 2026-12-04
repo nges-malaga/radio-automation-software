@@ -63,9 +63,25 @@ fn net_err(e: ureq::Error) -> String {
     }
 }
 
+/// Por IPv4 si se puede: el maestro apunta la IP desde la que llega la
+/// publicación, y el estudio (casi siempre solo con IPv4) tiene que poder llamarla.
+fn agent_v4() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .user_agent(concat!("OmniCaster/", env!("CARGO_PKG_VERSION")))
+        .resolver(|addr: &str| -> std::io::Result<Vec<std::net::SocketAddr>> {
+            use std::net::ToSocketAddrs;
+            let all: Vec<std::net::SocketAddr> = addr.to_socket_addrs()?.collect();
+            let v4: Vec<std::net::SocketAddr> = all.iter().copied().filter(|a| a.is_ipv4()).collect();
+            Ok(if v4.is_empty() { all } else { v4 })
+        })
+        .build()
+}
+
 fn publish(join: &crate::cloud::JoinFile, p: &Publish) -> Result<(), String> {
     let body = serde_json::to_string(p).map_err(|e| e.to_string())?;
-    agent()
+    agent_v4()
         .put(&format!("{}/v1/station/relay", join.api))
         .set("Authorization", &format!("Bearer {}", join.token))
         .set("Content-Type", "application/json")
