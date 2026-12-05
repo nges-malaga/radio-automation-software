@@ -8,6 +8,7 @@ mod cloud;
 mod config;
 mod ffmpeg;
 mod player;
+mod nowfile;
 mod receiver;
 
 use std::sync::Arc;
@@ -40,6 +41,8 @@ struct View {
     backup: String,
     gain_db: f32,
     autostart: bool,
+    now_file: config::NowFile,
+    now_vars: Vec<String>,
     version: String,
 }
 
@@ -56,6 +59,8 @@ fn view(c: &config::Config) -> View {
         backup: c.backup.clone(),
         gain_db: c.gain_db,
         autostart: c.autostart,
+        now_file: c.now_file.clone(),
+        now_vars: nowfile::VARS.iter().map(|s| s.to_string()).collect(),
         version: env!("CARGO_PKG_VERSION").into(),
     }
 }
@@ -75,6 +80,7 @@ struct Patch {
     backup: Option<String>,
     gain_db: Option<f32>,
     autostart: Option<bool>,
+    now_file: Option<config::NowFile>,
 }
 
 #[tauri::command]
@@ -93,6 +99,7 @@ fn save_settings(handle: AppHandle, app: State<'_, App>, patch: Patch) -> Result
     if let Some(v) = patch.device { c.device = v; }
     if let Some(v) = patch.backup { c.backup = v; }
     if let Some(v) = patch.autostart { c.autostart = v; }
+    if let Some(v) = patch.now_file { c.now_file = v; }
     let gain_only = patch.gain_db.is_some();
     if let Some(v) = patch.gain_db { c.gain_db = v.clamp(-24.0, 6.0); }
     config::save(&app.rx.dir, &c)?;
@@ -101,6 +108,7 @@ fn save_settings(handle: AppHandle, app: State<'_, App>, patch: Patch) -> Result
     let mut rest = c.clone();
     rest.gain_db = before.gain_db;
     rest.autostart = before.autostart;
+    rest.now_file = before.now_file.clone();
     if gain_only {
         if let Some(m) = app.rx.meters.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             m.set_gain_db(c.gain_db);

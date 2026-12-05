@@ -1,6 +1,6 @@
 [package]
 name = "omnicaster-receptor"
-version = "0.1.6"
+version = "0.1.7"
 description = "OmniCaster Receptor SRT"
 authors = ["NGRADIO"]
 edition = "2021"
@@ -25,6 +25,7 @@ cpal = "0.16"
 rtrb = "0.3"
 sha2 = "0.10"
 base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 # Esquinas redondeadas de Windows 11 en la ventana sin marco (como el Studio)

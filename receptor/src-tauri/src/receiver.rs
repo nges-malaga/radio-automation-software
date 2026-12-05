@@ -71,6 +71,9 @@ pub struct Meta {
     pub cover: String,
     /// Respaldo que manda el estudio (URL), para enseñarlo en Ajustes
     pub master_backup: String,
+    /// «Ahora suena» en archivos: último texto escrito o el error
+    pub now_file_text: String,
+    pub now_file_err: String,
 }
 
 fn data_url(bytes: &[u8], ct: &str) -> String {
@@ -396,6 +399,34 @@ impl Receiver {
 }
 
 impl Receiver {
+    /// Escribe los archivos de «Ahora suena» si ha cambiado algo (canción,
+    /// siguiente o ajustes).
+    fn write_now_file(&self, nf: &config::NowFile, written: &mut String, cover: Option<&[u8]>) {
+        if !nf.enabled {
+            written.clear();
+            return;
+        }
+        let (text, key) = {
+            let m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let text = crate::nowfile::render(&nf.template, m.song.as_ref(), m.next.as_ref(), &m.name);
+            let cover_len = cover.map(|c| c.len()).unwrap_or(0);
+            (text.clone(), format!("{text}|{cover_len}|{}", serde_json::to_string(nf).unwrap_or_default()))
+        };
+        if key == *written {
+            return;
+        }
+        let res = crate::nowfile::write(nf, &text, cover);
+        let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+        match res {
+            Ok(()) => {
+                *written = key;
+                m.now_file_text = text;
+                m.now_file_err.clear();
+            }
+            Err(e) => m.now_file_err = e,
+        }
+    }
+
     /// Logo, nombre y «ahora suena» del maestro: cada 5 s lo que suena, cada
     /// minuto la cabecera. El logo se guarda en disco para arrancar sin red.
     fn meta_loop(self: Arc<Self>) {
@@ -407,6 +438,10 @@ impl Receiver {
             }
         }
         let (mut logo_url, mut song_id, mut brand_at) = (String::new(), String::new(), Instant::now() - Duration::from_secs(3600));
+        // Imágenes originales (para los archivos de «Ahora suena»)
+        let mut logo_raw: Option<Vec<u8>> = std::fs::read(&cache).ok().and_then(|raw| raw.iter().position(|&b| b == b'\n').map(|i| raw[i + 1..].to_vec()));
+        let mut cover_raw: Option<Vec<u8>> = None;
+        let mut written = String::new();
         loop {
             let cfg = config::load(&self.dir);
             match cfg.join.as_ref() {
@@ -426,6 +461,7 @@ impl Receiver {
                             let lu = set.station.logo_url.trim().to_string();
                             if lu.is_empty() {
                                 logo_url.clear();
+                                logo_raw = None;
                                 self.meta.lock().unwrap_or_else(|e| e.into_inner()).logo.clear();
                                 let _ = std::fs::remove_file(&cache);
                             } else if lu != logo_url {
@@ -435,6 +471,7 @@ impl Receiver {
                                     raw.push(b'\n');
                                     raw.extend_from_slice(&bytes);
                                     let _ = std::fs::write(&cache, raw);
+                                    logo_raw = Some(bytes.clone());
                                     self.meta.lock().unwrap_or_else(|e| e.into_inner()).logo = data_url(&bytes, &ct);
                                 }
                             }
@@ -447,14 +484,9 @@ impl Receiver {
                         let mut cover = None;
                         if id != song_id {
                             song_id = id;
-                            cover = Some(
-                                l.song
-                                    .as_ref()
-                                    .filter(|s| !s.cover_url.is_empty())
-                                    .and_then(|s| cloud::image(join, &s.cover_url).ok())
-                                    .map(|(b, ct)| data_url(&b, &ct))
-                                    .unwrap_or_default(),
-                            );
+                            let img = l.song.as_ref().filter(|s| !s.cover_url.is_empty()).and_then(|s| cloud::image(join, &s.cover_url).ok());
+                            cover_raw = img.as_ref().map(|(b, _)| b.clone());
+                            cover = Some(img.map(|(b, ct)| data_url(&b, &ct)).unwrap_or_default());
                         }
                         let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
                         m.on_air = l.on_air;
@@ -464,6 +496,8 @@ impl Receiver {
                         if let Some(c) = cover {
                             m.cover = c;
                         }
+                        drop(m);
+                        self.write_now_file(&cfg.now_file, &mut written, cover_raw.as_deref().or(logo_raw.as_deref()));
                     }
                 }
                 None => {

@@ -128,6 +128,13 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 textarea { width: 100%; height: 64px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 8px; font: 11.5px var(--mono); resize: none; }
 input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text-dim);
+  font: 11.5px var(--mono); cursor: pointer; }
+.chip:hover { color: var(--text); border-color: var(--accent); }
+.nf-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.nf-grid label { display: grid; gap: 4px; font-size: 12px; color: var(--text-dim); min-width: 0; }
+.preview { font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px dashed var(--line); border-radius: 6px; padding: 6px 9px; overflow-wrap: anywhere; }
 .err { color: var(--danger); font-size: 12.5px; }
 .err:empty, .muted:empty { display: none; }
 .sw { width: 34px; height: 20px; border-radius: 10px; background: var(--line-strong); position: relative; border: 0; flex: none; cursor: pointer; transition: background .2s; }
@@ -252,6 +259,26 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
       <div class="err" id="backupErr"></div>
     </section>
 
+    <section class="card wide">
+      <h3>Ahora suena en archivos <button class="ih" data-h="nowfile">i</button><span class="grow"></span><span class="lbl" style="font-weight:400;letter-spacing:0;text-transform:none">Activo</span><button class="sw" id="nfOn" aria-label="Escribir lo que suena en archivos"></button></h3>
+      <div class="inline">
+        <div class="muted path" id="nfFolder" style="flex:1;align-self:center"></div>
+        <button class="btn" id="nfPick">Elegir carpeta…</button>
+      </div>
+      <div class="nf-grid">
+        <label>Nombre de los archivos<input type="text" id="nfName" placeholder="currentsong"></label>
+        <label>Carátula<select id="nfCover"><option value="jpg">JPG</option><option value="png">PNG</option><option value="none">Sin carátula</option></select></label>
+        <label>Se escriben<div class="muted path" id="nfFiles" style="height:30px;display:flex;align-items:center"></div></label>
+      </div>
+      <div class="field">
+        <span class="lbl">Texto <button class="ih" data-h="nftpl">i</button></span>
+        <input type="text" id="nfTpl" spellcheck="false">
+        <div class="chips" id="nfChips"></div>
+      </div>
+      <div class="preview" id="nfPreview"></div>
+      <div class="err" id="nfErr"></div>
+    </section>
+
     <section class="card">
       <h3>Equipo</h3>
       <div class="line"><span class="lbl">Arrancar con Windows <button class="ih" data-h="auto">i</button></span><button class="sw" id="autostart" aria-label="Arrancar con Windows"></button></div>
@@ -295,6 +322,8 @@ const HELP = {
   manual: "Para llamar a otra dirección (una VPN, la red local) o si no hay maestro: la dirección del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping). Con credencial del maestro, deja la clave vacía: se usa la automática del estudio.",
   np: "Lo que está sonando en el estudio, según el maestro: carátula, título, artista y lo siguiente. Va aparte del audio (puede adelantarse o retrasarse unos segundos respecto a lo que sale por la tarjeta). Solo con credencial del maestro.",
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
+  nowfile: "Guarda lo que está sonando en una carpeta, para que lo lean otros programas (OBS, un codificador RDS, una pantalla, una web): un .txt con el texto que elijas y la carátula con el mismo nombre (currentsong.txt y currentsong.jpg). Se actualizan a la vez que «Ahora suena», y si una canción no tiene carátula se pone el logo de la emisora. Sin canción (directo, programa hablado) el texto es el nombre de la emisora. Solo con credencial del maestro.",
+  nftpl: "Pulsa un dato para añadirlo donde está el cursor, o escribe lo que quieras alrededor (guiones, «Ahora suena:», etc.). Si falta un dato (p. ej. una canción sin artista), se quitan los separadores sueltos del principio y del final.",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
 document.addEventListener("click", (e) => {
@@ -386,7 +415,54 @@ function render() {
   $("autostart").classList.toggle("on", !!S.autostart);
   $("ver").textContent = `Versión ${S.version || ""}`;
   $("offer").value = S.offerId || "";
+  renderNow();
 }
+const NF_LABEL = { "%ARTIST%": "Artista", "%TITLE%": "Título", "%ALBUM%": "Álbum", "%DURATION%": "Duración", "%NEXT_ARTIST%": "Siguiente: artista", "%NEXT_TITLE%": "Siguiente: título", "%STATION%": "Emisora" };
+function nf() { return Object.assign({ enabled: false, folder: "", name: "currentsong", template: "%ARTIST% - %TITLE%", cover: "jpg" }, S.nowFile || {}); }
+function renderNow() {
+  const n = nf();
+  $("nfOn").classList.toggle("on", !!n.enabled);
+  $("nfFolder").textContent = n.folder || "Sin carpeta: elige dónde se guardan.";
+  if (document.activeElement !== $("nfName")) $("nfName").value = n.name;
+  if (document.activeElement !== $("nfTpl")) $("nfTpl").value = n.template;
+  $("nfCover").value = n.cover;
+  const base = (n.name || "currentsong").trim();
+  $("nfFiles").textContent = `${base}.txt` + (n.cover === "none" ? "" : ` · ${base}.${n.cover}`);
+  if (!$("nfChips").childElementCount) {
+    $("nfChips").innerHTML = (S.nowVars || Object.keys(NF_LABEL)).map((v) => `<button class="chip" data-v="${v}" title="${v}">+ ${esc(NF_LABEL[v] || v)}</button>`).join("");
+  }
+  nfPreview();
+}
+function nfPreview() {
+  const s = M.song || {}, x = M.next || {};
+  const dur = s.duration ? fmt(s.duration) : "";
+  let t = $("nfTpl").value;
+  if (!s.title && !s.artist) t = M.name || "";
+  else t = t.replaceAll("%ARTISTS%", s.artist || "").replaceAll("%ARTIST%", s.artist || "").replaceAll("%TITLE%", s.title || "").replaceAll("%ALBUM%", s.album || "")
+    .replaceAll("%DURATION%", dur).replaceAll("%NEXT_ARTIST%", x.artist || "").replaceAll("%NEXT_TITLE%", x.title || "").replaceAll("%STATION%", M.name || "")
+    .trim().replace(/^[-·|,\s]+|[-·|,\s]+$/g, "");
+  $("nfPreview").textContent = t ? `Ahora: ${t}` : "Ahora: (vacío)";
+  $("nfErr").textContent = nf().enabled ? (M.nowFileErr || "") : "";
+}
+const saveNow = (patch) => save({ nowFile: Object.assign(nf(), patch) }, "nfErr");
+$("nfOn").onclick = () => {
+  const n = nf();
+  if (!n.enabled && !n.folder) { $("nfErr").textContent = "Elige primero la carpeta."; return; }
+  saveNow({ enabled: !n.enabled });
+};
+$("nfPick").onclick = async () => { const p = await invoke("pick_backup", { folder: true }); if (p) saveNow({ folder: p }); };
+$("nfCover").onchange = () => saveNow({ cover: $("nfCover").value });
+$("nfName").onchange = () => saveNow({ name: $("nfName").value.trim() || "currentsong" });
+$("nfTpl").oninput = nfPreview;
+$("nfTpl").onchange = () => saveNow({ template: $("nfTpl").value });
+$("nfChips").onclick = (e) => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  const el = $("nfTpl"), v = b.dataset.v;
+  const a = el.selectionStart ?? el.value.length, z = el.selectionEnd ?? el.value.length;
+  el.value = el.value.slice(0, a) + v + el.value.slice(z);
+  el.focus(); el.setSelectionRange(a + v.length, a + v.length);
+  nfPreview(); saveNow({ template: el.value });
+};
 async function save(patch, errId = "credErr") {
   $(errId).textContent = "";
   try { S = await invoke("save_settings", { patch }); render(); } catch (e) { $(errId).textContent = String(e); }
@@ -460,6 +536,7 @@ async function metaTick() {
   }
   $("npNext").innerHTML = M.next && M.next.title ? `Después<b>${esc(M.next.title)}</b>${esc(M.next.artist)}` : "";
   backupText();
+  nfPreview();
   progress();
 }
 function progress() {

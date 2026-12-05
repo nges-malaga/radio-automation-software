@@ -41,6 +41,28 @@ impl Default for Manual {
     }
 }
 
+/// «Ahora suena» en archivos (para OBS, RDS, webs…): un .txt con la plantilla
+/// y la carátula con el mismo nombre.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NowFile {
+    pub enabled: bool,
+    /// Carpeta de destino
+    pub folder: String,
+    /// Nombre sin extensión (currentsong → currentsong.txt / .jpg)
+    pub name: String,
+    /// Plantilla del texto (%ARTIST% - %TITLE%…)
+    pub template: String,
+    /// "jpg", "png" o "none"
+    pub cover: String,
+}
+
+impl Default for NowFile {
+    fn default() -> Self {
+        Self { enabled: false, folder: String::new(), name: "currentsong".into(), template: "%ARTIST% - %TITLE%".into(), cover: "jpg".into() }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
@@ -59,6 +81,8 @@ pub struct Config {
     pub gain_db: f32,
     /// Arrancar con Windows
     pub autostart: bool,
+    /// Archivos con lo que suena
+    pub now_file: NowFile,
 }
 
 impl Default for Config {
@@ -72,6 +96,7 @@ impl Default for Config {
             backup: String::new(),
             gain_db: 0.0,
             autostart: true,
+            now_file: NowFile::default(),
         }
     }
 }
