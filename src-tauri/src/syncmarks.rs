@@ -49,9 +49,12 @@ impl Drop for SyncOut {
 /// arranca el envío.
 pub fn attach(process_id: &str, args: &mut Vec<String>) -> Option<Arc<SyncOut>> {
     let (url, token) = CFG.lock().ok()?.as_ref()?.get(process_id)?.clone();
-    let f = args.windows(2).position(|w| w[0] == "-f" && w[1] == "ogg")?;
+    // Ogg (FLAC por Icecast): comentario SCSESSION. MPEG-TS (SRT con PCM):
+    // service_provider, que la entrada SRT de StreamCore pasa a su Ogg.
+    let f = args.windows(2).position(|w| w[0] == "-f" && (w[1] == "ogg" || w[1] == "mpegts"))?;
     let session = uuid::Uuid::new_v4().simple().to_string()[..16].to_string();
-    args.splice(f..f, ["-metadata".to_string(), format!("SCSESSION={session}")]);
+    let tag = if args[f + 1] == "ogg" { format!("SCSESSION={session}") } else { format!("service_provider=SCSESSION:{session}") };
+    args.splice(f..f, ["-metadata".to_string(), tag]);
     let out = Arc::new(SyncOut { session, queue: Mutex::new(Vec::new()), stop: AtomicBool::new(false), sent: Mutex::new((0, 0)) });
     let weak = Arc::downgrade(&out);
     let pid = process_id.to_string();
@@ -158,6 +161,9 @@ mod tests {
         assert_eq!(args[2], "-metadata");
         assert!(args[3].starts_with("SCSESSION="));
         assert_eq!(&args[4..6], ["-f", "ogg"]);
+        let mut ts: Vec<String> = ["-c:a", "s302m", "-f", "mpegts", "srt://x"].iter().map(|s| s.to_string()).collect();
+        attach("icecast:t", &mut ts).unwrap();
+        assert!(ts[3].starts_with("service_provider=SCSESSION:"));
         let mut aac: Vec<String> = ["-f", "adts", "x"].iter().map(|s| s.to_string()).collect();
         assert!(attach("icecast:t", &mut aac).is_none());
 

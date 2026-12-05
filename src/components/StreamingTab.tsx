@@ -946,6 +946,18 @@ export function StreamingTab({
                             onChange={(e) => updateStream(s.id, { stationName: e.target.value })}
                           />
                         </label>
+                        {s.codec === "pcm" ? (
+                          <SyncMarksFields stream={s} onChange={(p) => updateStream(s.id, p)} />
+                        ) : (
+                          <div className="field stream-wide">
+                            <span className="hint">
+                              Marcas de sincronía para StreamCore: solo con códec PCM.{" "}
+                              <button type="button" className="btn btn-sm" onClick={() => updateStream(s.id, { codec: "pcm", bitrateKbps: 0 })}>
+                                Pasar a PCM
+                              </button>
+                            </span>
+                          </div>
+                        )}
                       </div>
                     )}
                     {streamProtocol(s) === "icecast" && (<>
@@ -1706,9 +1718,10 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
         <input type="checkbox" checked={!!stream.syncMarks} onChange={(e) => onChange({ syncMarks: e.target.checked })} />
         Marcas de sincronía para StreamCore{" "}
         <Help>
-          Manda a StreamCore, con cada canción, la muestra exacta de esta conexión en la que empieza y en qué segundo va.
+          Manda a StreamCore, con cada canción, la muestra exacta de esta conexión en la que empieza y en qué segundo va
+          (FLAC por Icecast, o PCM por SRT hacia la entrada SRT de StreamCore).
           StreamCore la sitúa en su HLS y la web/app puede llevar la letra sincronizada aunque el oyente vaya con retraso
-          o rebobine. No toca el audio. Solo con FLAC por Icecast y el motor nativo. La clave es la de metadatos de StreamCore
+          o rebobine. No toca el audio. Solo con el motor nativo. La clave es la de metadatos de StreamCore
           (METADATA_TOKEN, la misma que usa RadioBOSS para los títulos). Se aplica al reiniciar la emisión.
         </Help>
       </label>
