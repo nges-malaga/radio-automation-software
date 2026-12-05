@@ -88,20 +88,24 @@ fn json_escape(s: &str) -> String {
     q.trim_matches('"').to_string()
 }
 
-/// Sustituye `{nombre}` por su valor aplicando `enc`.
+/// Sustituye `{nombre}` por su valor aplicando `enc`. También acepta la forma
+/// de RadioBOSS, `%nombre%` (p. ej. las URLs de ejemplo de StreamCore); un
+/// `%` que no rodea una variable conocida (como `%20`) se deja tal cual.
 pub fn fill(template: &str, vars: &HashMap<String, String>, enc: &dyn Fn(&str) -> String) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
-    while let Some(i) = rest.find('{') {
+    while let Some(i) = rest.find(|c| c == '{' || c == '%') {
         out.push_str(&rest[..i]);
+        let open = &rest[i..i + 1];
+        let close = if open == "{" { '}' } else { '%' };
         let after = &rest[i + 1..];
-        match after.find('}') {
+        match after.find(close) {
             Some(j) if vars.contains_key(&after[..j].to_ascii_lowercase()) => {
                 out.push_str(&enc(&vars[&after[..j].to_ascii_lowercase()]));
                 rest = &after[j + 1..];
             }
             _ => {
-                out.push('{');
+                out.push_str(open);
                 rest = after;
             }
         }
@@ -217,6 +221,8 @@ pub fn notify_test(notification: Notification) -> Result<String, String> {
     let mut vars = HashMap::new();
     vars.insert("artist".to_string(), "Artista de prueba".to_string());
     vars.insert("title".to_string(), "Canción de prueba".to_string());
+    vars.insert("album".to_string(), "Álbum de prueba".to_string());
+    vars.insert("duration".to_string(), "215".to_string());
     vars.insert("currentsong".to_string(), "Artista de prueba - Canción de prueba".to_string());
     vars.insert("live".to_string(), "Artista de prueba - Canción de prueba".to_string());
     vars.insert("text".to_string(), "Artista de prueba - Canción de prueba".to_string());
@@ -239,6 +245,18 @@ mod tests {
         let (u, b) = build(&n, &vars());
         assert_eq!(u, "https://x.es/u?key=1&t=%C3%91u%20%26%20Co%20-%20A%C3%B1o&e=track&z={nope}");
         assert!(b.is_none());
+    }
+
+    #[test]
+    fn radioboss_style_variables() {
+        let n = Notification { url: "https://x.es/api/metadata/update?key=a%2Fb&artist=%artist%&title=%TITLE%&x=%nope%&y=50%".into(), ..Default::default() };
+        let mut v = vars();
+        v.insert("artist".into(), "Evan Craft".into());
+        v.insert("title".into(), "Cielo".into());
+        let (u, _) = build(&n, &v);
+        assert!(u.contains("key=a%2Fb&artist=Evan%20Craft&title=Cielo"), "{u}");
+        assert!(!u.contains("%artist%") && !u.contains("%TITLE%"), "{u}");
+        assert!(u.ends_with("&x=%nope%&y=50%"), "{u}");
     }
 
     #[test]

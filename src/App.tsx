@@ -4065,6 +4065,7 @@ export default function App() {
       title: liveProgram?.name ?? songFields?.title ?? "",
       album: liveProgram?.album ?? songFields?.album ?? "",
       file: liveProgram ? "" : nowPlayingTrack?.file ?? "",
+      duration: liveProgram || !nowPlayingTrack?.durationSecs ? "" : String(Math.round(nowPlayingTrack.durationSecs)),
     }).catch(() => undefined);
   }, [nowPlayingText, liveText, songFields, nowPlayingTrack, liveProgram]);
 

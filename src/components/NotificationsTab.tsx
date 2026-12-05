@@ -19,7 +19,7 @@ const EVENTS: { id: string; label: string }[] = [
   { id: "error", label: "Errores" },
 ];
 
-const VARS = "{text} {title} {artist} {album} {file} {event} {message} {program} {state}";
+const VARS = "{text} {title} {artist} {album} {duration} {file} {event} {message} {program} {state} (también %artist%, %title%… como en RadioBOSS)";
 
 function newRule(): NotificationRule {
   return {
