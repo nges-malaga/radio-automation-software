@@ -282,6 +282,9 @@ fn show(handle: &AppHandle) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        // Al salir de la bandeja se vuelve a pedir: con la ventana oculta al
+        // arrancar, Windows puede no aplicar las esquinas redondeadas.
+        round_corners(&w);
     }
 }
 
