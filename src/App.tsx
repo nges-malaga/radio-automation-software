@@ -65,7 +65,7 @@ import type {
   StreamMeta,
   StreamStatus,
 } from "./types";
-import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
+import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
@@ -3923,8 +3923,13 @@ export default function App() {
     const api = settings.api;
     if (!api) return;
     const all = settings.streaming.icecast.filter((x) => x.host.trim());
-    const ices = all.some((x) => x.enabled) ? all.filter((x) => x.enabled) : all;
-    const icecastSources = ices.flatMap((x) => icecastStatsSource(x) ?? []);
+    const from = (list: IcecastStream[]) => list.flatMap((x) => icecastStatsSource(x) ?? []);
+    // Si las emisiones activas no dan oyentes (p. ej. solo SRT hacia StreamCore),
+    // se usan las desactivadas que tienen las estadísticas «de otro servidor»
+    // (el Icecast de StreamCore sigue contando aunque ya no se le mande audio).
+    let icecastSources = from(all.filter((x) => x.enabled));
+    if (!icecastSources.length) icecastSources = from(all.filter((x) => icecastStats(x).mode === "other"));
+    if (!icecastSources.length && !all.some((x) => x.enabled)) icecastSources = from(all);
     const icecastStatusUrl = icecastSources.map((x) => `${x.base}/status-json.xsl`).join("\n");
     const icecastMounts = icecastSources.map((x) => x.mount);
     void apiApply({ ...api, icecastStatusUrl, icecastMounts, icecastSources } as typeof api).catch(() => undefined);
