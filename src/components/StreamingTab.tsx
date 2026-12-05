@@ -1081,8 +1081,21 @@ export function StreamingTab({
                         />
                       </label>
                       <StatsFields stream={s} onChange={(stats) => updateStream(s.id, { stats, statsUrl: undefined })} />
-                      {s.codec === "flac" && (
+                      {s.codec === "flac" ? (
                         <SyncMarksFields stream={s} onChange={(p) => updateStream(s.id, p)} />
+                      ) : (
+                        <div className="field stream-wide">
+                          <span className="hint">
+                            Marcas de sincronía para StreamCore (letras al segundo): solo con códec FLAC.{" "}
+                            <Help>
+                              Las marcas cuentan las muestras exactas de la conexión FLAC (Ogg). Para StreamCore conviene
+                              mandar FLAC: es sin pérdida y StreamCore ya hace las versiones AAC para los oyentes.
+                            </Help>{" "}
+                            <button type="button" className="btn btn-sm" onClick={() => updateStream(s.id, { codec: "flac" })}>
+                              Pasar a FLAC
+                            </button>
+                          </span>
+                        </div>
                       )}
                     </div>
 
