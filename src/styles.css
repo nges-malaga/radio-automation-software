@@ -2769,7 +2769,8 @@ span.mwait {
 .settings-nav-btn:hover { background: var(--panel-2); }
 .settings-nav-on {
   background: var(--panel-2);
-  border-color: var(--line-strong);
+  border-color: transparent;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .settings-nav-on span { color: var(--text-dim); }
 .settings-content {
@@ -3413,6 +3414,8 @@ span.mwait {
   }
   .settings-nav-btn { flex: 0 0 auto; }
   .settings-nav-btn span { display: none; }
+  /* Menú en horizontal: la marca azul va debajo */
+  .settings-nav-on { box-shadow: inset 0 -3px 0 var(--accent); }
   .field-row { flex-direction: column; }
   .camp-dates { grid-template-columns: 1fr; }
   .camp-hours { grid-template-columns: repeat(8, minmax(0, 1fr)); }
