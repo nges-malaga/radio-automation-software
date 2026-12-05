@@ -89,11 +89,19 @@ button { font: inherit; color: inherit; }
 .foot span { overflow: hidden; text-overflow: ellipsis; }
 
 /* Ajustes: ocupa toda la ventana bajo la barra; dos columnas que nunca se salen */
-.settings { position: fixed; top: 44px; left: 0; right: 0; bottom: 0; background: var(--bg); display: flex; flex-direction: column;
+.settings { position: fixed; top: 44px; left: 0; right: 0; bottom: 0; background: var(--bg); display: flex; flex-direction: row;
   transform: translateY(8px); opacity: 0; pointer-events: none; transition: transform .22s cubic-bezier(.32,.72,0,1), opacity .18s; }
 .settings.open { transform: none; opacity: 1; pointer-events: auto; }
-.sbody { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 14px; display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
+.sbody { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 16px; display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+.sbody .card[data-tab] { display: none; }
+.sbody .card[data-tab].show { display: flex; }
+.snav { width: 168px; flex: none; border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.snav button { height: 34px; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); font: inherit; font-size: 13px;
+  text-align: left; padding: 0 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snav button:hover { background: var(--panel-2); color: var(--text); }
+.snav button.on { background: var(--panel-2); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+@media (max-width: 560px) { .snav { width: 120px; } }
 .sbody .card { padding: 11px 13px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .sbody h3 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--text-faint); text-transform: uppercase;
   display: flex; align-items: center; gap: 6px; min-height: 20px; }
@@ -213,8 +221,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
 </main>
 
 <aside class="settings" id="settings">
+  <nav class="snav" id="snav">
+    <button data-t="conexion" class="on">Conexión</button>
+    <button data-t="salida">Salida</button>
+    <button data-t="respaldo">Respaldo</button>
+    <button data-t="ahora">Ahora suena</button>
+    <button data-t="equipo">Equipo</button>
+  </nav>
   <div class="sbody">
-    <section class="card">
+    <section class="card" data-tab="conexion">
       <h3>Credencial del maestro <button class="ih" data-h="cred">i</button></h3>
       <div id="credInfo" class="muted"></div>
       <div class="btns">
@@ -233,7 +248,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
       <div class="err" id="credErr"></div>
     </section>
 
-    <section class="card">
+    <section class="card" data-tab="salida">
       <h3>Salida <button class="ih" data-h="out">i</button></h3>
       <div class="field"><span class="lbl">Tarjeta de sonido</span><select id="device"></select></div>
       <div class="field">
@@ -242,7 +257,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" data-tab="respaldo">
       <h3>Respaldo <button class="ih" data-h="backup">i</button></h3>
       <div class="muted path" id="backupPath"></div>
       <div class="seg4" id="backupBtns">
@@ -259,7 +274,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
       <div class="err" id="backupErr"></div>
     </section>
 
-    <section class="card wide">
+    <section class="card" data-tab="ahora">
       <h3>Ahora suena en archivos <button class="ih" data-h="nowfile">i</button><span class="grow"></span><span class="lbl" style="font-weight:400;letter-spacing:0;text-transform:none">Activo</span><button class="sw" id="nfOn" aria-label="Escribir lo que suena en archivos"></button></h3>
       <div class="inline">
         <div class="muted path" id="nfFolder" style="flex:1;align-self:center"></div>
@@ -279,14 +294,14 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
       <div class="err" id="nfErr"></div>
     </section>
 
-    <section class="card">
+    <section class="card" data-tab="equipo">
       <h3>Equipo</h3>
       <div class="line"><span class="lbl">Arrancar con Windows <button class="ih" data-h="auto">i</button></span><button class="sw" id="autostart" aria-label="Arrancar con Windows"></button></div>
       <div class="line"><span class="lbl"><span id="ver"></span> <button class="ih" data-h="upd">i</button></span><button class="btn" id="checkUpd">Buscar actualización</button></div>
       <div class="muted" id="updMsg"></div>
     </section>
 
-    <section class="card wide">
+    <section class="card" data-tab="conexion">
       <h3>Conexión a mano <button class="ih" data-h="manual">i</button><span class="grow"></span><span class="lbl" style="font-weight:400;letter-spacing:0;text-transform:none">Usarla</span><button class="sw" id="useManual" aria-label="Usar la conexión a mano"></button></h3>
       <div class="fields" id="manualBox">
         <label class="f-host">Dirección del estudio<input type="text" id="mHost" placeholder="IP o dominio"></label>
@@ -345,6 +360,13 @@ const openS = (on) => {
   $("settings").classList.toggle("open", on); $("openSettings").classList.toggle("on", on);
   $("openLabel").textContent = on ? "Volver" : "Ajustes";
 };
+function tab(t) {
+  document.querySelectorAll("#snav button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+  document.querySelectorAll(".sbody .card[data-tab]").forEach((c) => c.classList.toggle("show", c.dataset.tab === t));
+  document.querySelector(".sbody").scrollTop = 0;
+}
+$("snav").onclick = (e) => { const b = e.target.closest("button[data-t]"); if (b) tab(b.dataset.t); };
+tab("conexion");
 $("openSettings").onclick = () => openS(!$("settings").classList.contains("open"));
 addEventListener("keydown", (e) => { if (e.key === "Escape") openS(false); });
 
