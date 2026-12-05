@@ -38,7 +38,7 @@ struct View {
     manual: config::Manual,
     offer_id: String,
     device: String,
-    backup: String,
+    backups: Vec<String>,
     gain_db: f32,
     autostart: bool,
     now_file: config::NowFile,
@@ -56,7 +56,7 @@ fn view(c: &config::Config) -> View {
         manual: c.manual.clone(),
         offer_id: c.offer_id.clone(),
         device: c.device.clone(),
-        backup: c.backup.clone(),
+        backups: c.backups.clone(),
         gain_db: c.gain_db,
         autostart: c.autostart,
         now_file: c.now_file.clone(),
@@ -77,7 +77,7 @@ struct Patch {
     manual: Option<config::Manual>,
     offer_id: Option<String>,
     device: Option<String>,
-    backup: Option<String>,
+    backups: Option<Vec<String>>,
     gain_db: Option<f32>,
     autostart: Option<bool>,
     now_file: Option<config::NowFile>,
@@ -97,7 +97,15 @@ fn save_settings(handle: AppHandle, app: State<'_, App>, patch: Patch) -> Result
     }
     if let Some(v) = patch.offer_id { c.offer_id = v; }
     if let Some(v) = patch.device { c.device = v; }
-    if let Some(v) = patch.backup { c.backup = v; }
+    if let Some(v) = patch.backups {
+        let mut list: Vec<String> = Vec::new();
+        for b in v.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()) {
+            if !list.contains(&b) {
+                list.push(b);
+            }
+        }
+        c.backups = list;
+    }
     if let Some(v) = patch.autostart { c.autostart = v; }
     if let Some(v) = patch.now_file { c.now_file = v; }
     let gain_only = patch.gain_db.is_some();

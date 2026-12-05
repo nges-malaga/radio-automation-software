@@ -136,6 +136,17 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 textarea { width: 100%; height: 64px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 8px; font: 11.5px var(--mono); resize: none; }
 input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+.bk-list { display: flex; flex-direction: column; gap: 4px; }
+.bk-row { display: grid; grid-template-columns: 22px 64px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 32px;
+  padding: 0 4px 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.bk-row.playing { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.bk-n { font: 12px var(--mono); color: var(--text-faint); }
+.bk-t { font-size: 11px; color: var(--text-faint); text-transform: uppercase; letter-spacing: .5px; }
+.bk-p { font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-a { display: flex; gap: 2px; }
+.bk-a button { width: 26px; height: 26px; border: 0; border-radius: 5px; background: transparent; color: var(--text-dim); cursor: pointer; font-size: 13px; }
+.bk-a button:hover { background: var(--panel-2); color: var(--text); }
+.bk-a button:disabled { opacity: .3; cursor: default; background: transparent; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chip { height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text-dim);
   font: 11.5px var(--mono); cursor: pointer; }
@@ -259,16 +270,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
 
     <section class="card" data-tab="respaldo">
       <h3>Respaldo <button class="ih" data-h="backup">i</button></h3>
-      <div class="muted path" id="backupPath"></div>
-      <div class="seg4" id="backupBtns">
-        <button class="btn" id="pickFolder">Carpeta</button>
-        <button class="btn" id="pickFile">Archivo</button>
-        <button class="btn" id="urlBackup">URL</button>
-        <button class="btn danger" id="clearBackup">Quitar</button>
+      <div class="bk-list" id="bkList"></div>
+      <div class="btns" id="backupBtns">
+        <button class="btn" id="pickFolder">+ Carpeta</button>
+        <button class="btn" id="pickFile">+ Archivo</button>
+        <button class="btn" id="urlBackup">+ URL</button>
       </div>
       <div class="inline" id="urlBox" hidden>
         <input type="text" id="backupUrl" placeholder="http://servidor:8000/montaje">
-        <button class="btn primary" id="saveUrl">Usar</button>
+        <button class="btn primary" id="saveUrl">Añadir</button>
         <button class="btn" id="cancelUrl">Cancelar</button>
       </div>
       <div class="err" id="backupErr"></div>
@@ -333,7 +343,7 @@ const HELP = {
   out: "La tarjeta de sonido que va a la entrada de audio del emisor FM (o del codificador RDS). Mejor una tarjeta USB o profesional que la salida de auriculares de la placa.",
   gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
-  backup: "Lo que suena si se corta la señal del estudio. Si el estudio ha puesto un respaldo para los receptores (en su Ajustes › Maestro), llega solo con la credencial; aquí puedes poner otro propio, que manda sobre el del estudio: un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS, p. ej. el stream de la emisora). Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
+  backup: "Lo que suena si se corta la señal del estudio, por orden de preferencia: si la primera fuente no funciona (una URL que no responde, una carpeta vacía o sin conectar), entra la siguiente. Cada una puede ser un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS). Ordénalas con las flechas. Si el estudio ha puesto un respaldo para los receptores (en su Ajustes › Maestro), llega solo con la credencial y va el último. La que está sonando se marca en azul. Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
   manual: "Para llamar a otra dirección (una VPN, la red local) o si no hay maestro: la dirección del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping). Con credencial del maestro, deja la clave vacía: se usa la automática del estudio.",
   np: "Lo que está sonando en el estudio, según el maestro: carátula, título, artista y lo siguiente. Va aparte del audio (puede adelantarse o retrasarse unos segundos respecto a lo que sale por la tarjeta). Solo con credencial del maestro.",
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
@@ -511,16 +521,24 @@ $("offer").onchange = () => save({ offerId: $("offer").value });
 $("device").onchange = () => save({ device: $("device").value });
 $("gain").oninput = () => { const g = Number($("gain").value); $("gainLabel").textContent = (g > 0 ? "+" : "") + g.toFixed(1) + " dB"; };
 $("gain").onchange = () => save({ gainDb: Number($("gain").value) });
-$("pickFolder").onclick = async () => { const p = await invoke("pick_backup", { folder: true }); if (p) save({ backup: p }); };
-$("pickFile").onclick = async () => { const p = await invoke("pick_backup", { folder: false }); if (p) save({ backup: p }); };
-$("clearBackup").onclick = () => save({ backup: "" }, "backupErr");
-const urlMode = (on) => { $("urlBox").hidden = !on; $("backupBtns").hidden = on; if (on) { $("backupUrl").value = /^https?:/i.test(S.backup || "") ? S.backup : ""; $("backupUrl").focus(); } };
+const backups = () => (S.backups || []).slice();
+const addBackup = (p) => { const l = backups(); if (!l.includes(p)) l.push(p); return save({ backups: l }, "backupErr"); };
+$("pickFolder").onclick = async () => { const p = await invoke("pick_backup", { folder: true }); if (p) addBackup(p); };
+$("pickFile").onclick = async () => { const p = await invoke("pick_backup", { folder: false }); if (p) addBackup(p); };
+const urlMode = (on) => { $("urlBox").hidden = !on; $("backupBtns").hidden = on; if (on) { $("backupUrl").value = ""; $("backupUrl").focus(); } };
 $("urlBackup").onclick = () => urlMode(true);
 $("cancelUrl").onclick = () => urlMode(false);
 $("saveUrl").onclick = async () => {
   const u = $("backupUrl").value.trim();
   if (!/^https?:\/\/\S+$/i.test(u)) { $("backupErr").textContent = "Pon la dirección completa del stream, empezando por http:// o https://"; return; }
-  await save({ backup: u }, "backupErr"); urlMode(false);
+  await addBackup(u); urlMode(false);
+};
+$("bkList").onclick = (e) => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const l = backups(), i = Number(b.dataset.i), a = b.dataset.a;
+  if (a === "del") l.splice(i, 1);
+  else { const j = a === "up" ? i - 1 : i + 1; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; }
+  save({ backups: l }, "backupErr");
 };
 $("useManual").onclick = () => save({ useManual: !S.useManual }, "manualErr");
 $("autostart").onclick = () => save({ autostart: !S.autostart });
@@ -530,12 +548,18 @@ $("saveManual").onclick = () => save({ manual: {
 
 // Respaldo: el propio; si no hay, el que manda el estudio por el maestro
 function backupText() {
-  const own = S.backup || "";
-  const fromStudio = !own && !S.useManual && M.masterBackup ? M.masterBackup : "";
-  const src = own || fromStudio;
+  const own = backups();
+  const fromStudio = !S.useManual && M.masterBackup && !own.includes(M.masterBackup) ? M.masterBackup : "";
   const short = (x) => /^https?:\/\//i.test(x) ? x.replace(/^https?:\/\//i, "") : x.split(/[\\/]/).filter(Boolean).pop();
-  $("backupPath").textContent = own ? own : fromStudio ? `Del estudio (maestro): ${fromStudio}` : "Sin respaldo: si se corta la señal, silencio.";
-  $("fBackup").textContent = src ? short(src) + (fromStudio ? " (del estudio)" : "") : "ninguno (silencio)";
+  const kind = (x) => /^https?:\/\//i.test(x) ? "URL" : /\.[a-z0-9]{2,4}$/i.test(x) ? "Archivo" : "Carpeta";
+  const playing = M.activeBackup || "";
+  const rows = own.map((x, i) => `<div class="bk-row${x === playing ? " playing" : ""}" title="${esc(x)}"><span class="bk-n">${i + 1}</span><span class="bk-t">${kind(x)}</span><span class="bk-p">${esc(x)}</span>
+    <span class="bk-a"><button data-a="up" data-i="${i}" title="Subir" ${i ? "" : "disabled"}>▲</button><button data-a="down" data-i="${i}" title="Bajar" ${i < own.length - 1 ? "" : "disabled"}>▼</button><button data-a="del" data-i="${i}" title="Quitar">✕</button></span></div>`);
+  if (fromStudio) rows.push(`<div class="bk-row${fromStudio === playing ? " playing" : ""}" title="${esc(fromStudio)}"><span class="bk-n">${own.length + 1}</span><span class="bk-t">Estudio</span><span class="bk-p">${esc(fromStudio)}</span><span class="bk-a"></span></div>`);
+  const html = rows.length ? rows.join("") : `<div class="muted">Sin respaldo: si se corta la señal, silencio.</div>`;
+  if ($("bkList").innerHTML !== html) $("bkList").innerHTML = html;
+  const first = own[0] || fromStudio;
+  $("fBackup").textContent = playing ? `sonando ${short(playing)}` : first ? short(first) + (own.length + (fromStudio ? 1 : 0) > 1 ? ` (+${own.length + (fromStudio ? 1 : 0) - 1})` : "") : "ninguno (silencio)";
 }
 
 // Logo y «ahora suena» (del maestro)

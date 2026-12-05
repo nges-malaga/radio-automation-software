@@ -75,8 +75,12 @@ pub struct Config {
     pub offer_id: String,
     /// Tarjeta de salida (nombre); vacía = la predeterminada de Windows
     pub device: String,
-    /// Respaldo: archivo o carpeta de audio; vacío = silencio
+    /// Respaldo (antiguo, una sola fuente): se pasa a `backups` al cargar
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub backup: String,
+    /// Fuentes de respaldo por orden de preferencia: archivo, carpeta o URL.
+    /// Si una falla, entra la siguiente; el respaldo del estudio va al final.
+    pub backups: Vec<String>,
     /// Nivel de salida en dB (-24 a +6)
     pub gain_db: f32,
     /// Arrancar con Windows
@@ -94,6 +98,7 @@ impl Default for Config {
             offer_id: String::new(),
             device: String::new(),
             backup: String::new(),
+            backups: Vec::new(),
             gain_db: 0.0,
             autostart: true,
             now_file: NowFile::default(),
@@ -106,7 +111,13 @@ fn path(dir: &Path) -> PathBuf {
 }
 
 pub fn load(dir: &Path) -> Config {
-    std::fs::read_to_string(path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let mut c: Config = std::fs::read_to_string(path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let old = std::mem::take(&mut c.backup);
+    if c.backups.is_empty() && !old.trim().is_empty() {
+        c.backups.push(old.trim().to_string());
+    }
+    c.backups.retain(|b| !b.trim().is_empty());
+    c
 }
 
 pub fn save(dir: &Path, c: &Config) -> Result<(), String> {

@@ -74,6 +74,8 @@ pub struct Meta {
     /// «Ahora suena» en archivos: último texto escrito o el error
     pub now_file_text: String,
     pub now_file_err: String,
+    /// Fuente de respaldo sonando ahora
+    pub active_backup: String,
 }
 
 fn data_url(bytes: &[u8], ct: &str) -> String {
@@ -86,6 +88,8 @@ pub struct Receiver {
     meta: Mutex<Meta>,
     /// Respaldo que manda el estudio a través del maestro (si el receptor no tiene uno propio)
     master_backup: Arc<Mutex<String>>,
+    /// Fuente de respaldo que suena ahora (vacía si ninguna)
+    active_backup: Arc<Mutex<String>>,
     status: Mutex<Status>,
     /// Cambia cada vez que se tocan los ajustes: la sesión se rehace.
     version: AtomicU64,
@@ -101,11 +105,14 @@ impl Receiver {
             meters: Mutex::new(None),
             meta: Mutex::new(Meta::default()),
             master_backup: Arc::new(Mutex::new(String::new())),
+            active_backup: Arc::new(Mutex::new(String::new())),
         })
     }
 
     pub fn meta(&self) -> Meta {
-        self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        m.active_backup = self.active_backup.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        m
     }
 
     pub fn status(&self) -> Status {
@@ -237,15 +244,23 @@ impl Receiver {
         // Respaldo: suena mientras no haya señal (a los 3 s de perderla).
         let backup = {
             let (live, stop, feed, rate) = (live.clone(), stop.clone(), player.feed.clone(), player.rate);
-            let own = cfg.backup.trim().to_string();
-            // El propio del receptor manda; si no tiene, el que dice el estudio (por el maestro).
+            let own: Vec<String> = cfg.backups.clone();
+            // Las del receptor por orden; la que dice el estudio (por el maestro), al final.
             let master = if cfg.use_manual { Arc::new(Mutex::new(String::new())) } else { self.master_backup.clone() };
             let ffmpeg = ffmpeg.to_path_buf();
             let playing = Arc::new(AtomicBool::new(false));
             let flag = playing.clone();
+            let active = self.active_backup.clone();
             let h = std::thread::spawn(move || {
-                let src = move || if own.is_empty() { master.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { own.clone() };
-                backup_loop(&ffmpeg, src, rate, &feed, &live, &stop, &flag)
+                let src = move || {
+                    let mut l = own.clone();
+                    let m = master.lock().unwrap_or_else(|e| e.into_inner()).trim().to_string();
+                    if !m.is_empty() && !l.contains(&m) {
+                        l.push(m);
+                    }
+                    l
+                };
+                backup_loop(&ffmpeg, src, rate, &feed, &live, &stop, &flag, &active)
             });
             (h, playing)
         };
@@ -586,30 +601,54 @@ fn backup_files(src: &str) -> Vec<PathBuf> {
     v
 }
 
-fn backup_loop(ffmpeg: &Path, src: impl Fn() -> String, rate: u32, feed: &Feed, live: &AtomicBool, stop: &AtomicBool, playing: &AtomicBool) {
+/// Respaldo: mientras no hay señal (a los 3 s de perderla), la primera fuente
+/// que funcione de la lista. Si una URL no responde o una carpeta está vacía,
+/// entra la siguiente; cada vez que se pierde la señal se vuelve a empezar por
+/// la primera.
+#[allow(clippy::too_many_arguments)]
+fn backup_loop(ffmpeg: &Path, sources: impl Fn() -> Vec<String>, rate: u32, feed: &Feed, live: &AtomicBool, stop: &AtomicBool, playing: &AtomicBool, active: &Mutex<String>) {
     let mut lost_at: Option<Instant> = Some(Instant::now());
-    let mut turn = 0usize;
+    let (mut idx, mut turn) = (0usize, 0usize);
+    let set_active = |s: &str| *active.lock().unwrap_or_else(|e| e.into_inner()) = s.to_string();
     while !stop.load(Ordering::SeqCst) {
         if live.load(Ordering::SeqCst) {
+            if lost_at.is_some() {
+                set_active("");
+            }
             lost_at = None;
+            idx = 0;
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
         let since = *lost_at.get_or_insert_with(Instant::now);
-        let src = src();
-        let src = src.trim();
-        let url = is_url(src);
-        let files = if src.is_empty() || url { Vec::new() } else { backup_files(src) };
-        if (!url && files.is_empty()) || since.elapsed() < Duration::from_secs(3) {
+        let list = sources();
+        if list.is_empty() || since.elapsed() < Duration::from_secs(3) {
             std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        if idx >= list.len() {
+            // Ninguna ha funcionado: silencio un rato y otra vez desde la primera.
+            set_active("");
+            idx = 0;
+            let until = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < until && !live.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            continue;
+        }
+        let src = list[idx].trim().to_string();
+        let url = is_url(&src);
+        let files = if url { Vec::new() } else { backup_files(&src) };
+        if !url && files.is_empty() {
+            idx += 1;
             continue;
         }
         let mut cmd = Command::new(ffmpeg);
         cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
         if url {
             // Una emisión en directo (Icecast, HLS…): ya llega a su ritmo; si
-            // se corta, FFmpeg reconecta y, si no puede, se vuelve a lanzar.
-            cmd.args(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", src]);
+            // se corta, FFmpeg reconecta y, si no puede, se pasa a la siguiente.
+            cmd.args(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-rw_timeout", "8000000", "-i", &src]);
         } else {
             // Un archivo cada vez, en orden y dando la vuelta.
             let file = &files[turn % files.len()];
@@ -624,6 +663,7 @@ fn backup_loop(ffmpeg: &Path, src: impl Fn() -> String, rate: u32, feed: &Feed, 
             std::thread::sleep(Duration::from_secs(2));
             continue;
         };
+        set_active(&src);
         playing.store(true, Ordering::SeqCst);
         let started = Instant::now();
         if let Some(out) = child.stdout.take() {
@@ -631,14 +671,12 @@ fn backup_loop(ffmpeg: &Path, src: impl Fn() -> String, rate: u32, feed: &Feed, 
         }
         kill(&mut child);
         playing.store(false, Ordering::SeqCst);
-        // Una URL que no responde: no se reintenta en bucle cerrado.
+        // Una URL que no da audio (o se cae enseguida): la siguiente fuente.
         if url && started.elapsed() < Duration::from_secs(3) && !live.load(Ordering::SeqCst) {
-            let until = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < until && !live.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(200));
-            }
+            idx += 1;
         }
     }
+    set_active("");
 }
 
 /// Respaldo por URL (Icecast, Shoutcast, HLS…) en vez de archivos.
@@ -722,7 +760,7 @@ mod tests {
         let (live, stop, playing) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let h = {
             let (ff, feed, live, stop, playing) = (ff.clone(), feed.clone(), live.clone(), stop.clone(), playing.clone());
-            std::thread::spawn(move || backup_loop(&ff, || "http://127.0.0.1:8791/respaldo".to_string(), 48_000, &feed, &live, &stop, &playing))
+            std::thread::spawn(move || backup_loop(&ff, || vec!["http://127.0.0.1:8791/respaldo".to_string()], 48_000, &feed, &live, &stop, &playing, &Mutex::new(String::new())))
         };
         std::thread::sleep(Duration::from_millis(5000));
         assert!(playing.load(Ordering::SeqCst), "no entró el respaldo por URL");
@@ -752,7 +790,7 @@ mod tests {
         let playing = Arc::new(AtomicBool::new(false));
         let h = {
             let (ff, src, feed, live, stop, playing) = (ff.clone(), dir.to_string_lossy().into_owned(), feed.clone(), live.clone(), stop.clone(), playing.clone());
-            std::thread::spawn(move || backup_loop(&ff, move || src.clone(), 48_000, &feed, &live, &stop, &playing))
+            std::thread::spawn(move || backup_loop(&ff, move || vec![src.clone()], 48_000, &feed, &live, &stop, &playing, &Mutex::new(String::new())))
         };
         std::thread::sleep(Duration::from_millis(2000));
         assert!(!playing.load(Ordering::SeqCst), "entró antes de 3 s");
@@ -775,5 +813,35 @@ mod tests {
         assert!(explain("Error opening input files: I/O error").contains("clave"));
         assert!(explain("x: REJECT reported from HS processing: Incorrect passphrase\nError opening input: Input/output error").contains("clave"));
         assert!(explain("").is_empty());
+    }
+
+    /// Varias fuentes: la primera (URL que no responde y carpeta vacía) falla
+    /// y entra la siguiente.
+    #[test]
+    fn backup_falls_to_next_source() {
+        let Some(ff) = ffmpeg() else { return };
+        let dir = std::env::temp_dir().join("receptor-respaldo-varias");
+        let empty = dir.join("vacia");
+        let _ = std::fs::create_dir_all(&empty);
+        let file = dir.join("segundo.wav");
+        let ok = Command::new(&ff).args(["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "20"]).arg(&file).status().unwrap();
+        assert!(ok.success());
+        let (prod, _cons) = RingBuffer::<f32>::new(48_000 * 2 * 30);
+        let feed: Feed = Arc::new(Mutex::new(prod));
+        let (live, stop, playing) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let active = Arc::new(Mutex::new(String::new()));
+        let list = vec!["http://127.0.0.1:1/nada".to_string(), empty.to_string_lossy().into_owned(), file.to_string_lossy().into_owned()];
+        let h = {
+            let (ff, feed, live, stop, playing, active) = (ff.clone(), feed.clone(), live.clone(), stop.clone(), playing.clone(), active.clone());
+            std::thread::spawn(move || backup_loop(&ff, move || list.clone(), 48_000, &feed, &live, &stop, &playing, &active))
+        };
+        let until = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < until && !active.lock().unwrap().ends_with("segundo.wav") {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(active.lock().unwrap().ends_with("segundo.wav"), "no pasó a la tercera fuente: {:?}", active.lock().unwrap());
+        assert!(playing.load(Ordering::SeqCst));
+        stop.store(true, Ordering::SeqCst);
+        let _ = h.join();
     }
 }
