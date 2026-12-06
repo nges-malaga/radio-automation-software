@@ -1,6 +1,8 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
+import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
+import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
@@ -63,6 +65,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
   const tabs = useContext(MandoTabsCtx);
+  const pfl = useMandoPfl();
 
   useEffect(() => {
     let alive = true;
@@ -95,6 +98,23 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
 
   if (!snap || !settings) return <div className="mando-live-wait">Cargando el directo…</div>;
   const d = snap.deck;
+  // PFL del cue en este iPad: el canal (o canales) cuya entrada es el Cue.
+  const cueKeys = (settings.mixerChannels ?? []).filter((c) => c.input?.kind === "app" && c.input.app === "preview").map((c) => `ch:${c.id}`);
+  const cueOn = pfl.listening && cueKeys.length > 0 && cueKeys.every((k) => pfl.keys.includes(k));
+  const toggleCuePfl = async () => {
+    const keys = mandoPfl.get().keys;
+    if (cueOn) {
+      mandoPfl.setKeys(keys.filter((k) => !cueKeys.includes(k)));
+      return;
+    }
+    mandoPfl.setKeys([...keys, ...cueKeys.filter((k) => !keys.includes(k))]);
+    // Si no estaba escuchando, empieza (el toque permite arrancar el audio).
+    if (!mandoPfl.get().listening) {
+      unmuteIos();
+      await startAudio();
+      mandoPfl.setListening(true);
+    }
+  };
   return (
     <div className="mando-live">
       <div className="mando-live-top">
@@ -195,6 +215,8 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
         onPreviewSeek={(f) => run("cue-seek", f)}
         autoPreview={false}
         onAutoPreview={() => undefined}
+        cuePfl={cueKeys.length ? cueOn : null}
+        onCuePfl={() => void toggleCuePfl()}
       />
       {audience && <AudienceModal onClose={() => setAudience(false)} />}
     </div>

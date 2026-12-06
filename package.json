@@ -1,7 +1,7 @@
 {
   "name": "miradio",
   "private": true,
-  "version": "1.2.77",
+  "version": "1.2.78",
   "type": "module",
   "scripts": {
     "dev": "vite",

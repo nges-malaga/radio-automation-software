@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { token } from "./transport";
+import { audioCtx, startAudio } from "../mandoPfl";
 
 /** Mando: escuchar en este dispositivo el PFL propio o, sin PFL, el Master. */
+export { unmuteIos };
 export function MandoListen({ listening, onToggle }: { listening: boolean; onToggle: (on: boolean) => void }) {
   const [err, setErr] = useState("");
   const [vol, setVol] = useState(() => Number(localStorage.getItem("omnicaster.mando.vol") ?? "0.8") || 0.8);
-  const ctxRef = useRef<AudioContext | null>(null);
   const gainRef = useRef<GainNode | null>(null);
 
   useEffect(() => {
@@ -21,7 +22,8 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
     if (!listening) return;
     let stop = false;
     const abort = new AbortController();
-    const ctx = ctxRef.current!;
+    const ctx = audioCtx();
+    if (!ctx) return;
     void (async () => {
       try {
         const gain = ctx.createGain();
@@ -81,11 +83,7 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
     // por el altavoz aunque el iPad esté en silencio.
     unmuteIos();
     // Safari: el audio se arranca al tocar.
-    if (!ctxRef.current) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      ctxRef.current = new AC({ sampleRate: 48000, latencyHint: "interactive" });
-    }
-    await ctxRef.current.resume().catch(() => undefined);
+    await startAudio();
     onToggle(true);
   };
 

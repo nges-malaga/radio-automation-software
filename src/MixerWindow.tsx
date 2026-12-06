@@ -15,6 +15,7 @@ import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState } from "./bridge";
 import { MandoTabsCtx } from "./platform";
+import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
 import { CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
@@ -833,8 +834,11 @@ export function MixerWindow() {
 
   // PFL: en Studio, el del estudio (lo guarda la ventana principal); en el
   // mando, el suyo propio, que solo suena en este dispositivo al escuchar.
-  const [mandoPfl, setMandoPfl] = useState<string[]>([]);
-  const [listening, setListening] = useState(false);
+  const mp = useMandoPfl();
+  const mandoPfl = mp.keys;
+  const listening = mp.listening;
+  const setMandoPfl = mandoPfl_.setKeys;
+  const setListening = mandoPfl_.setListening;
   const studioPfl = shared?.pfl ?? [];
   const pflKeys = IS_MANDO ? mandoPfl : studioPfl;
   useEffect(() => {

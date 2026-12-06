@@ -222,7 +222,11 @@ export function PlayerBar({
             aria-pressed={cuePfl}
             onClick={onCuePfl}
             title={
-              cuePfl
+              IS_MANDO
+                ? cuePfl
+                  ? "Oyendo el cue en este iPad (PFL del canal del cue; no sale al aire)"
+                  : "Oír el cue en este iPad (PFL del canal del cue; no sale al aire)"
+                : cuePfl
                 ? "PFL del canal del cue activo: se oye por la escucha del estudio (no sale al aire)"
                 : "PFL del canal del cue: escucharlo por la escucha del estudio sin sacarlo al aire"
             }
