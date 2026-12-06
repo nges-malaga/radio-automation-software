@@ -24,12 +24,11 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
     const ctx = ctxRef.current!;
     void (async () => {
       try {
-        await ctx.audioWorklet.addModule(new URL("listen-worklet.js", document.baseURI).href);
-        const node = new AudioWorkletNode(ctx, "mando-listen", { numberOfOutputs: 1, outputChannelCount: [2] });
         const gain = ctx.createGain();
         gain.gain.value = vol;
         gainRef.current = gain;
-        node.connect(gain).connect(ctx.destination);
+        const sink = await makeSink(ctx, gain);
+        gain.connect(ctx.destination);
         const id = localStorage.getItem("omnicaster.mando.id") ?? "mando";
         while (!stop) {
           const r = await fetch(`/api/listen?t=${encodeURIComponent(token())}&id=${encodeURIComponent(id)}`, { signal: abort.signal, cache: "no-store" });
@@ -53,11 +52,11 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
             const view = new DataView(bytes.buffer, bytes.byteOffset, whole);
             const f = new Float32Array(whole / 2);
             for (let i = 0; i < f.length; i++) f[i] = view.getInt16(i * 2, true) / 32768;
-            node.port.postMessage(f, [f.buffer]);
+            sink.push(f);
           }
           if (!stop) await new Promise((res) => setTimeout(res, 1000));
         }
-        node.disconnect();
+        sink.close();
       } catch (e) {
         if (!stop) {
           setErr(e instanceof Error ? e.message : String(e));
@@ -95,4 +94,68 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
       {err && <span className="hint update-error">{err}</span>}
     </span>
   );
+}
+
+type Sink = { push: (f: Float32Array) => void; close: () => void };
+
+/** AudioWorklet solo existe en contexto seguro (HTTPS); por http en la red
+ *  local Safari no lo da, así que se usa ScriptProcessor con el mismo colchón. */
+async function makeSink(ctx: AudioContext, dest: AudioNode): Promise<Sink> {
+  if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+    try {
+      await ctx.audioWorklet.addModule(new URL("listen-worklet.js", document.baseURI).href);
+      const node = new AudioWorkletNode(ctx, "mando-listen", { numberOfOutputs: 1, outputChannelCount: [2] });
+      node.connect(dest);
+      return { push: (f) => node.port.postMessage(f, [f.buffer]), close: () => node.disconnect() };
+    } catch {
+      /* sigue con ScriptProcessor */
+    }
+  }
+  const sr = ctx.sampleRate;
+  const cap = sr * 2 * 4;
+  const buf = new Float32Array(cap);
+  const pre = Math.round(sr * 0.15) * 2;
+  const max = Math.round(sr * 0.5) * 2;
+  const keep = Math.round(sr * 0.2) * 2;
+  let r = 0,
+    w = 0,
+    fill = 0,
+    playing = false;
+  const node = ctx.createScriptProcessor(2048, 0, 2);
+  node.onaudioprocess = (e) => {
+    const L = e.outputBuffer.getChannelData(0);
+    const R = e.outputBuffer.getChannelData(1);
+    if (!playing && fill >= pre) playing = true;
+    for (let i = 0; i < L.length; i++) {
+      if (playing && fill >= 2) {
+        L[i] = buf[r];
+        R[i] = buf[(r + 1) % cap];
+        r = (r + 2) % cap;
+        fill -= 2;
+      } else {
+        L[i] = 0;
+        R[i] = 0;
+        playing = false;
+      }
+    }
+  };
+  node.connect(dest);
+  return {
+    push: (f) => {
+      for (let i = 0; i < f.length; i++) {
+        buf[w] = f[i];
+        w = (w + 1) % cap;
+      }
+      fill = Math.min(cap, fill + f.length);
+      if (fill > max) {
+        const drop = fill - keep;
+        r = (r + drop) % cap;
+        fill -= drop;
+      }
+    },
+    close: () => {
+      node.onaudioprocess = null;
+      node.disconnect();
+    },
+  };
 }

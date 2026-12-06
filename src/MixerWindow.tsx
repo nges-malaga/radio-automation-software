@@ -1091,7 +1091,7 @@ function MixerBoard({
             Igualar micros
           </button>
         )}
-        <label className="mx-engine" title="Nativo: todo el audio (música, entradas, cue, llamadas) se mezcla en OmniCaster y va a las tarjetas por su nombre del sistema. Web: el motor de la ventana (solo estéreo por tarjeta).">
+        {!IS_MANDO && <label className="mx-engine" title="Nativo: todo el audio (música, entradas, cue, llamadas) se mezcla en OmniCaster y va a las tarjetas por su nombre del sistema. Web: el motor de la ventana (solo estéreo por tarjeta).">
           Motor{" "}
           <select
             value={isNative ? "native" : "web"}
@@ -1106,7 +1106,7 @@ function MixerBoard({
             <option value="native">Nativo</option>
             <option value="web">Web</option>
           </select>
-        </label>
+        </label>}
         {isNative && !IS_MANDO && (
           <label className="mx-engine" title="Escucha (PFL) del estudio: por dónde se oyen las tiras con PFL pulsado, antes del fader y sin tocar el aire. Normalmente, los cascos o la tarjeta de preescucha.">
             Escucha{" "}
