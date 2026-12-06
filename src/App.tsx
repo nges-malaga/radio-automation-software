@@ -121,7 +121,7 @@ import { emit as emitEvent, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
-const REMOTE_INVOKE = new Set(["engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status"]);
+const REMOTE_INVOKE = new Set(["engine_pfl", "engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status"]);
 import { PlayerBar } from "./components/PlayerBar";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -1507,7 +1507,7 @@ export default function App() {
     } else {
       mixerRef.current?.apply(settings);
     }
-  }, [settings.mixerChannels, settings.mixerBuses, settings.monitorBusId, native]);
+  }, [settings.mixerChannels, settings.mixerBuses, settings.monitorBusId, settings.pflDeviceId, settings.pflMaster, native]);
 
   // Llamadas al aire de NGRADIO: conexion con el worker y entrada a la consola.
   useEffect(() => {
@@ -4119,9 +4119,10 @@ export default function App() {
   }, [needsServerStatus]);
 
   // ---- ventanas de herramientas (Ajustes...) ----
+  const [studioPfl, setStudioPfl] = useState<string[]>([]);
   const bridgeRef = useRef<Record<string, (...args: never[]) => unknown>>({});
   bridgeRef.current = {
-    getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy }),
+    getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl }),
     restartStreaming: () => void restartStreaming(),
     streamGroup: (group: "audio" | "video", on: boolean) => void setStreamGroup(group, on),
     updateSettings: (s: Settings) => updateSettings(s),
@@ -4158,6 +4159,8 @@ export default function App() {
       const p = playerRef.current;
       if (p instanceof NativePlayer) p.liveGain(key, db);
     },
+    // PFL del estudio (la escucha por los cascos o la tarjeta de preescucha).
+    pfl: (keys: string[]) => setStudioPfl(Array.isArray(keys) ? keys.map(String) : []),
     // Medidores: los pide cada consola abierta (la ventana de la consola y
     // cada mando del iPad, que repite la petición cada pocos segundos).
     meters: (on: boolean, who = "local") => {
@@ -4174,6 +4177,8 @@ export default function App() {
     // Mando (iPad): órdenes al núcleo que la consola necesita, solo estas.
     remoteInvoke: (cmd: string, args: Record<string, unknown>) => {
       if (!REMOTE_INVOKE.has(cmd)) throw new Error(`Orden no disponible en el mando: ${cmd}`);
+      // La escucha del estudio solo la cambia el estudio.
+      if (cmd === "engine_pfl" && String(args?.id ?? "") === "studio") throw new Error("La escucha del estudio no se cambia desde el mando");
       return invoke(cmd, args);
     },
   };
@@ -4184,8 +4189,13 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    publishState({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy });
-  }, [settings, studio, callMuted, streamStatus, streamBusy]);
+    publishState({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl });
+  }, [settings, studio, callMuted, streamStatus, streamBusy, studioPfl]);
+  // PFL del estudio al motor (también al arrancarlo de nuevo).
+  useEffect(() => {
+    const p = playerRef.current;
+    if (p instanceof NativePlayer) p.setPfl("studio", studioPfl, !!settings.pflMaster);
+  }, [studioPfl, settings.pflMaster, native]);
   // ---- chat de NGRADIO: acoplado aqui o en su ventana ----
   const chatCfg = settings.chat ?? DEFAULT_SETTINGS.chat;
   useEffect(() => {

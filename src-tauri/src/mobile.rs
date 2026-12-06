@@ -409,6 +409,13 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
     match (method.as_str(), path.as_str()) {
         ("GET", "/api/events") => events(shared, stop, req, &token),
         ("GET", "/api/bus") => bus(shared, stop, req, &token),
+        ("GET", "/api/listen") => {
+            let id = query(&url, "id").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>();
+            if id.is_empty() || id == crate::engine::graph::PFL_STUDIO {
+                return json(req, 400, serde_json::json!({"error": "falta id"}));
+            }
+            listen(app, shared, stop, req, &token, &id)
+        }
         ("POST", "/api/emit") => {
             let mut buf = Vec::new();
             let _ = req.as_reader().take(MAX_EMIT as u64 + 1).read_to_end(&mut buf);
@@ -529,6 +536,46 @@ fn events(shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicBool, req: tiny_h
             return;
         }
     }
+}
+
+/// Escucha de un mando (su PFL o el Master): PCM 16 bits, 48 kHz, estéreo,
+/// según sale del motor. Al cortarse, la escucha se quita del motor.
+fn listen(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicBool, req: tiny_http::Request, token: &str, id: &str) {
+    let mut w = req.into_writer();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/L16;rate=48000;channels=2\r\nCache-Control: no-store\r\nConnection: close\r\nX-Accel-Buffering: no\r\n\r\n";
+    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+        return;
+    }
+    let mut cons = crate::engine::pfl::register(id);
+    let mut out: Vec<u8> = Vec::with_capacity(48_000);
+    let mut last_check = Instant::now();
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        out.clear();
+        while let Ok(x) = cons.pop() {
+            let v = (x.clamp(-1.0, 1.0) * 32767.0) as i16;
+            out.extend_from_slice(&v.to_le_bytes());
+            if out.len() >= 48_000 {
+                break;
+            }
+        }
+        if out.is_empty() {
+            std::thread::sleep(Duration::from_millis(10));
+        } else if w.write_all(&out).and_then(|_| w.flush()).is_err() {
+            break;
+        }
+        if last_check.elapsed() > Duration::from_secs(5) {
+            last_check = Instant::now();
+            let current = shared.0.lock().map(|sh| sh.token.clone()).unwrap_or_default();
+            if !same(&current, token) {
+                break;
+            }
+        }
+    }
+    crate::engine::pfl::unregister(id);
+    let _ = crate::engine::pfl_set(app, id, Vec::new(), false);
 }
 
 /// Eventos para el mando: los de la principal y el motor, según llegan.

@@ -32,7 +32,7 @@ interface StatePayload {
   streamDbR?: number;
 }
 
-type MixerSlice = Pick<Settings, "mixerChannels" | "mixerBuses" | "monitorBusId">;
+type MixerSlice = Pick<Settings, "mixerChannels" | "mixerBuses" | "monitorBusId" | "pflDeviceId" | "pflMaster">;
 
 /**
  * Arranque y parada del motor en orden estricto: al cambiar de motor (o al
@@ -252,8 +252,15 @@ export class NativePlayer {
         mixerChannels: cfg.mixerChannels ?? [],
         mixerBuses: cfg.mixerBuses ?? [],
         monitorBusId: cfg.monitorBusId ?? "",
+        pflDeviceId: cfg.pflDeviceId ?? "",
+        pflMaster: !!cfg.pflMaster,
       },
     });
+  }
+
+  /** Escucha PFL `id` (la del estudio, "studio", o la de un mando). */
+  setPfl(id: string, keys: string[], master: boolean) {
+    void invoke("engine_pfl", { id, keys, master }).catch(() => undefined);
   }
 
   /** Fader en vivo mientras se arrastra (sin rehacer la consola). */

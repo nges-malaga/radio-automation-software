@@ -17,6 +17,8 @@ export interface SharedState {
   streaming?: boolean;
   streamStatus?: StreamStatus | null;
   streamBusy?: boolean;
+  /** Tiras con el PFL del estudio pulsado */
+  pfl?: string[];
 }
 
 /**

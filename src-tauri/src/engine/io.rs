@@ -832,6 +832,7 @@ fn master_fill(shared: SharedRef, dev_rate: u32) -> impl FnMut(&mut [f32], usize
                             tap_pushed += m as u64;
                         }
                     }
+                    super::pfl::feed(&plan.pfl, s);
                 });
             },
             |k, l, r| put(out, channels, k, l, r),

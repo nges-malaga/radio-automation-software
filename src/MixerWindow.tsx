@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { WindowControls } from "./components/WindowControls";
@@ -24,6 +24,7 @@ import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 import { MatchMics } from "./components/MatchMics";
 import { IS_MANDO } from "./platform";
+import { MandoListen } from "./mando/Listen";
 import { createPortal } from "react-dom";
 
 /**
@@ -663,10 +664,51 @@ function useDevices(isNative: boolean) {
   return { inputs, webInputs, insertInputs, outputs, detect };
 }
 
+// ------------------------------------------------------------ PFL
+
+/** Escucha PFL de este dispositivo (Studio o cada mando): qué tiras se oyen. */
+type PflApi = { on: (key: string) => boolean; toggle: (key: string) => void; disabled?: string };
+const PflCtx = createContext<PflApi | null>(null);
+
+function PflButton({ k, label }: { k: string; label: string }) {
+  const pfl = useContext(PflCtx);
+  if (!pfl) return null;
+  const on = pfl.on(k);
+  return (
+    <div className="mx-buttons">
+      <button
+        type="button"
+        className={`mx-btn mx-pfl ${on ? "mx-on" : ""}`}
+        aria-pressed={on}
+        disabled={!!pfl.disabled && !on}
+        title={pfl.disabled || `PFL: escuchar «${label}» antes del fader, sin tocar lo que sale al aire`}
+        onClick={() => pfl.toggle(k)}
+      >
+        PFL
+      </button>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------ ventana
 
+/** Escucha de este mando (se mantiene al recargar la página). */
+const MANDO_ID = (() => {
+  if (!IS_MANDO) return "";
+  try {
+    let id = localStorage.getItem("omnicaster.mando.id");
+    if (!id) {
+      id = `mando-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem("omnicaster.mando.id", id);
+    }
+    return id;
+  } catch {
+    return `mando-${Math.random().toString(36).slice(2, 10)}`;
+  }
+})();
+
 /** Quién pide los medidores (la ventana de la consola o cada mando). */
-const METER_WHO = IS_MANDO ? `mando-${Math.random().toString(36).slice(2, 8)}` : "local";
+const METER_WHO = IS_MANDO ? MANDO_ID : "local";
 
 export function MixerWindow() {
   const [shared, setShared] = useState<SharedState | null>(null);
@@ -717,6 +759,31 @@ export function MixerWindow() {
   const isNative = s?.audioEngine === "native";
   const { inputs, webInputs, insertInputs, outputs, detect } = useDevices(!!isNative);
 
+  // PFL: en Studio, el del estudio (lo guarda la ventana principal); en el
+  // mando, el suyo propio, que solo suena en este dispositivo al escuchar.
+  const [mandoPfl, setMandoPfl] = useState<string[]>([]);
+  const [listening, setListening] = useState(false);
+  const studioPfl = shared?.pfl ?? [];
+  const pflKeys = IS_MANDO ? mandoPfl : studioPfl;
+  useEffect(() => {
+    if (!IS_MANDO || !listening) return;
+    void invoke("engine_pfl", { id: MANDO_ID, keys: mandoPfl, master: true }).catch(() => undefined);
+  }, [mandoPfl, listening]);
+  const pflApi: PflApi = {
+    on: (k) => pflKeys.includes(k),
+    toggle: (k) => {
+      const next = pflKeys.includes(k) ? pflKeys.filter((x) => x !== k) : [...pflKeys, k];
+      if (IS_MANDO) setMandoPfl(next);
+      else {
+        setShared((prev) => (prev ? { ...prev, pfl: next } : prev));
+        void callMain("pfl", next).catch(() => undefined);
+      }
+    },
+    disabled: IS_MANDO
+      ? listening ? undefined : "Pulsa «Escuchar» (arriba) para oír el PFL en este dispositivo"
+      : s?.pflDeviceId ? undefined : "Elige arriba la salida de escucha (cascos) para usar el PFL",
+  };
+
   if (!s) {
     return (
       <div className="tool-window">
@@ -727,20 +794,22 @@ export function MixerWindow() {
   }
 
   return (
-    <div className="tool-window mx-window">
-      <MixerTitle />
-      <MixerBoard
-        s={s}
-        commit={commit}
-        meters={meters}
-        isNative={!!isNative}
-        inputs={withNet(inputs, s, !!isNative)}
-        webInputs={webInputs}
-        insertInputs={insertInputs}
-        outputs={outputs}
-        onDetect={detect}
-      />
-    </div>
+    <PflCtx.Provider value={isNative ? pflApi : null}>
+      <div className="tool-window mx-window">
+        <MixerTitle>{IS_MANDO && isNative && <MandoListen listening={listening} onToggle={setListening} />}</MixerTitle>
+        <MixerBoard
+          s={s}
+          commit={commit}
+          meters={meters}
+          isNative={!!isNative}
+          inputs={withNet(inputs, s, !!isNative)}
+          webInputs={webInputs}
+          insertInputs={insertInputs}
+          outputs={outputs}
+          onDetect={detect}
+        />
+      </div>
+    </PflCtx.Provider>
   );
 }
 
@@ -1038,6 +1107,26 @@ function MixerBoard({
             <option value="web">Web</option>
           </select>
         </label>
+        {isNative && !IS_MANDO && (
+          <label className="mx-engine" title="Escucha (PFL) del estudio: por dónde se oyen las tiras con PFL pulsado, antes del fader y sin tocar el aire. Normalmente, los cascos o la tarjeta de preescucha.">
+            Escucha{" "}
+            <select value={s.pflDeviceId ?? ""} onChange={(e) => commit({ ...s, pflDeviceId: e.target.value })}>
+              <option value="">Sin escucha</option>
+              {outputs
+                .filter((d) => d.id !== "default" && d.id !== "streaming" && d.id !== "none" && d.id !== IA_SEND)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {isNative && !IS_MANDO && s.pflDeviceId && (
+          <label className="mx-engine" title="Sin ningún PFL pulsado, la escucha lleva lo que sale al aire (como una mesa).">
+            <input type="checkbox" checked={!!s.pflMaster} onChange={(e) => commit({ ...s, pflMaster: e.target.checked })} /> Master sin PFL
+          </label>
+        )}
       </div>
       <div className="mx-notes">
         {missingApps.map((app) => (
@@ -1630,7 +1719,7 @@ function ChannelStrip({
           type="button"
           className={`mx-btn mx-solo ${ch.solo ? "mx-on" : ""}`}
           aria-pressed={!!ch.solo}
-          title="Solo"
+          title="Solo en sitio: calla los demás canales, también en antena (para escuchar sin tocar el aire, usa PFL)"
           onClick={() => onPatch({ solo: !ch.solo })}
         >
           S
@@ -1645,6 +1734,7 @@ function ChannelStrip({
           M
         </button>
       </div>
+      <PflButton k={`ch:${ch.id}`} label={ch.name} />
 
       </div>
       <div className="mx-fader-row">
@@ -1825,6 +1915,7 @@ function BusStrip({
           M
         </button>
       </div>
+      <PflButton k={`bus:${bus.id}`} label={bus.name} />
       </div>
       <div className="mx-fader-row">
         <Fader

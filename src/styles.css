@@ -3873,6 +3873,9 @@ span.mwait {
 .mx-mono.mx-on { background: #4f8cff; border-color: #4f8cff; color: #fff; }
 .mx-solo.mx-on { background: #e8c547; border-color: #e8c547; color: #1a1500; }
 .mx-mute.mx-on { background: #e8833a; border-color: #e8833a; color: #1d0e00; }
+.mx-btn.mx-pfl { width: 86px; height: 20px; margin-top: 4px; font-size: 10.5px; letter-spacing: .08em; }
+.mx-pfl.mx-on { background: #2bb3c0; border-color: #2bb3c0; color: #00181b; }
+.mx-btn:disabled { opacity: .4; cursor: default; }
 .mx-pick { display: block; width: 100%; text-align: left; }
 .mx-fader-row { flex: 1; min-height: 140px; display: flex; justify-content: center; gap: 6px; padding: 4px 0; }
 .mx-fader { position: relative; width: 44px; cursor: ns-resize; touch-action: none; outline-offset: 2px; }

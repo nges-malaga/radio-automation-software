@@ -28,3 +28,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando-login input { width: 220px; height: 48px; font-size: 24px; text-align: center; letter-spacing: 6px; }
 .mando-login .btn { height: 44px; min-width: 220px; font-size: 16px; }
 .mando-err { color: #ff6b6b; }
+
+.mando-listen { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
+.mando-listen input[type=range] { width: 120px; }

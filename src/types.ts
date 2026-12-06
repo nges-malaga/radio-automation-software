@@ -1180,6 +1180,10 @@ export interface Settings {
   platformApi?: PlatformApi;
   /** Bus cuya señal muestra el VU de salida; "" = salida general */
   monitorBusId: string;
+  /** Escucha PFL del estudio: tarjeta o cascos ("" = sin escucha) */
+  pflDeviceId?: string;
+  /** Sin ningún PFL pulsado, la escucha del estudio lleva el Master */
+  pflMaster?: boolean;
   /** Tarjeta de salida del Master; "" = salida predeterminada del sistema */
   masterOutputDeviceId: string;
   /** Tarjeta de salida de monitorizacion/cue; "" = predeterminada */

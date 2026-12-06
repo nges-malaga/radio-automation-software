@@ -169,6 +169,25 @@ pub struct MixConfig {
     pub mixer_channels: Vec<ChannelCfg>,
     pub mixer_buses: Vec<BusCfg>,
     pub monitor_bus_id: String,
+    /// Salida de escucha (PFL) del estudio: tarjeta o cascos
+    pub pfl_device_id: String,
+    /// Sin ningún PFL pulsado, la escucha del estudio lleva el Master
+    pub pfl_master: bool,
+}
+
+/// Id de la escucha (PFL) del propio estudio; las demás son de los mandos.
+pub const PFL_STUDIO: &str = "studio";
+
+/// Una escucha PFL: lo que se oye antes del fader de las tiras elegidas o,
+/// si no hay ninguna, el Master (si `master`). Cada dispositivo (el estudio y
+/// cada mando) tiene la suya.
+pub struct Pfl {
+    pub id: String,
+    pub keys: Vec<String>,
+    pub master: bool,
+    pub buf: Vec<f32>,
+    /// Alguna tira elegida ha sonado en este bloque
+    active: bool,
 }
 
 /// Fuente de un canal.
@@ -375,6 +394,10 @@ pub struct Plan {
     pub inserts: Vec<InsertRoute>,
     /// Audio seco de cada insert (se entrega a la tarjeta de envio)
     pub insert_sends: Vec<InsertSend>,
+    /// Escuchas PFL (la del estudio y las de los mandos)
+    pub pfl: Vec<Pfl>,
+    /// Salida de la escucha del estudio
+    pfl_out: Option<usize>,
 }
 
 /// Registra el insert de un canal o bus. Sin envio y retorno elegidos no hay
@@ -633,6 +656,21 @@ impl Plan {
             chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync), probe: pc.and_then(|x| x.probe.clone())});
         }
 
+        // Escucha del estudio: nunca por la salida que va al aire.
+        let pfl_dev = norm_device(&cfg.pfl_device_id);
+        let pfl_out = if cfg.pfl_device_id.trim().is_empty() || [DEFAULT_DEVICE, STREAM_DEVICE, NONE_DEVICE, IA_DEVICE].contains(&pfl_dev.as_str()) {
+            None
+        } else {
+            Some(out_index(&pfl_dev, &mut outs))
+        };
+        // Las escuchas siguen igual al cambiar la mesa.
+        let mut pfl: Vec<Pfl> = prev
+            .map(|p| p.pfl.iter().map(|x| Pfl { id: x.id.clone(), keys: x.keys.clone(), master: x.master, buf: buf(), active: false }).collect())
+            .unwrap_or_default();
+        if let Some(st) = pfl.iter_mut().find(|x| x.id == PFL_STUDIO) {
+            st.master = cfg.pfl_master;
+        }
+
         // Volumen maestro: continua desde el anterior si lo habia.
         if let Some(p) = prev {
             for o in outs.iter_mut() {
@@ -671,6 +709,23 @@ impl Plan {
             lv: buf(),
             inserts,
             insert_sends,
+            pfl,
+            pfl_out,
+        }
+    }
+
+    /// Elige qué se escucha en la escucha `id` (vacío y sin Master = la quita).
+    pub fn set_pfl(&mut self, id: &str, keys: Vec<String>, master: bool) {
+        if keys.is_empty() && !master && id != PFL_STUDIO {
+            self.pfl.retain(|p| p.id != id);
+            return;
+        }
+        match self.pfl.iter_mut().find(|p| p.id == id) {
+            Some(p) => {
+                p.keys = keys;
+                p.master = master;
+            }
+            None => self.pfl.push(Pfl { id: id.to_string(), keys, master, buf: vec![0f32; MAX_BLOCK * 2], active: false }),
         }
     }
 
@@ -781,6 +836,10 @@ impl Plan {
         for o in self.outs.iter_mut() {
             o.buf[..n].iter_mut().for_each(|x| *x = 0.0);
         }
+        for p in self.pfl.iter_mut() {
+            p.buf[..n].iter_mut().for_each(|x| *x = 0.0);
+            p.active = false;
+        }
         let silence: &[f32] = &[];
         self.ret[..n].iter_mut().for_each(|x| *x = 0.0);
 
@@ -886,6 +945,17 @@ impl Plan {
                 }
                 src = &self.lv[..n];
             }
+            // PFL: antes del fader (y del silencio), con su procesado.
+            if src.len() >= n {
+                for p in self.pfl.iter_mut() {
+                    if p.keys.iter().any(|k| *k == c.key) {
+                        p.active = true;
+                        for (d, v) in p.buf[..n].iter_mut().zip(src[..n].iter()) {
+                            *d += *v;
+                        }
+                    }
+                }
+            }
             let gl = c.gl.gains(frames);
             let gr = c.gr.gains(frames);
             let sends: &mut Vec<Send> = &mut c.sends;
@@ -955,6 +1025,14 @@ impl Plan {
             if let Some(mx) = b.max.as_mut() {
                 mx.process(&mut b.buf[..n]);
             }
+            for p in self.pfl.iter_mut() {
+                if p.keys.iter().any(|k| *k == b.key) {
+                    p.active = true;
+                    for (d, v) in p.buf[..n].iter_mut().zip(b.buf[..n].iter()) {
+                        *d += *v;
+                    }
+                }
+            }
             let gl = b.gl.gains(frames);
             let gr = b.gr.gains(frames);
             scale2(&mut b.buf[..n], gl, gr);
@@ -967,6 +1045,22 @@ impl Plan {
             }
             if self.monitor_bus == Some(bi) {
                 self.monitor[..n].copy_from_slice(&b.buf[..n]);
+            }
+        }
+        // Escucha del estudio: a su salida (con el volumen de esa salida).
+        if let Some(po) = self.pfl_out {
+            let master = self.stream_out.unwrap_or(self.default_out);
+            if let Some(p) = self.pfl.iter_mut().find(|p| p.id == PFL_STUDIO) {
+                if !p.active && p.master && master != po {
+                    let (a, b) = if master < po { let (x, y) = self.outs.split_at_mut(po); (&x[master], &mut y[0]) } else { let (x, y) = self.outs.split_at_mut(master); (&y[0], &mut x[po]) };
+                    for (d, v) in b.buf[..n].iter_mut().zip(a.buf[..n].iter()) {
+                        *d += *v;
+                    }
+                } else if p.active {
+                    for (d, v) in self.outs[po].buf[..n].iter_mut().zip(p.buf[..n].iter()) {
+                        *d += *v;
+                    }
+                }
             }
         }
         for o in self.outs.iter_mut() {
@@ -984,6 +1078,12 @@ impl Plan {
         match self.stream_out {
             Some(s) => self.program[..n].copy_from_slice(&self.outs[s].buf[..n]),
             None => self.program[..n].copy_from_slice(&self.outs[self.default_out].buf[..n]),
+        }
+        // Escuchas de los mandos sin PFL pulsado: lo que sale al aire.
+        for p in self.pfl.iter_mut() {
+            if !p.active && p.master && p.id != PFL_STUDIO {
+                p.buf[..n].copy_from_slice(&self.program[..n]);
+            }
         }
     }
 }
@@ -1195,5 +1295,69 @@ mod song_tests {
             worst = worst.max((a[i].1 - b[i].1).abs()).max((a[i].1 - c[i].1).abs());
         }
         assert!(worst < 3.0, "la imagen estereo cambia hasta {worst} dB");
+    }
+}
+
+#[cfg(test)]
+mod pfl_tests {
+    use super::*;
+
+    fn cfg(pfl_device: &str, master: bool) -> MixConfig {
+        serde_json::from_value(serde_json::json!({
+            "mixerChannels": [
+                {"id": "mus", "name": "Música", "input": {"kind": "app", "app": "music", "deviceId": ""}, "output": {"kind": "device", "deviceId": "default"}, "gainDb": 0, "muted": false},
+                {"id": "cue", "name": "Cue", "input": {"kind": "app", "app": "preview", "deviceId": ""}, "output": {"kind": "device", "deviceId": "default"}, "gainDb": 0, "muted": true}
+            ],
+            "mixerBuses": [],
+            "monitorBusId": "",
+            "pflDeviceId": pfl_device,
+            "pflMaster": master
+        }))
+        .unwrap()
+    }
+
+    fn block(v: f32) -> Vec<f32> {
+        vec![v; 256 * 2]
+    }
+
+    #[test]
+    fn pfl_is_prefader_and_off_air() {
+        let mut plan = Plan::build(&cfg("Cascos", false), 1.0, None);
+        let cascos = plan.out_index("Cascos").expect("salida de escucha");
+        let air = plan.out_index("default").unwrap();
+        // El cue está en silencio en la mesa, pero con PFL se oye por los cascos.
+        plan.set_pfl(PFL_STUDIO, vec!["ch:cue".into()], false);
+        plan.set_pfl("mando-a", vec!["ch:mus".into()], true);
+        for _ in 0..40 {
+            plan.render(256, &block(0.1), &block(0.3), &block(0.0), &[]);
+        }
+        let c = plan.outs[cascos].buf[100];
+        assert!((c - 0.3).abs() < 0.02, "cascos {c}");
+        // Al aire solo la música (el cue sigue callado).
+        assert!((plan.outs[air].buf[100] - 0.1).abs() < 0.02, "aire {}", plan.outs[air].buf[100]);
+        // El mando oye su PFL (la música), no el del estudio.
+        let m = plan.pfl.iter().find(|p| p.id == "mando-a").unwrap().buf[100];
+        assert!((m - 0.1).abs() < 0.02, "mando {m}");
+        // Sin PFL, el mando oye el Master y la escucha del estudio calla.
+        plan.set_pfl("mando-a", vec![], true);
+        plan.set_pfl(PFL_STUDIO, vec![], false);
+        plan.render(256, &block(0.1), &block(0.3), &block(0.0), &[]);
+        assert!((plan.pfl.iter().find(|p| p.id == "mando-a").unwrap().buf[100] - plan.program[100]).abs() < 1e-6);
+        assert!(plan.outs[cascos].buf[100].abs() < 1e-6);
+        // Quitar la escucha de un mando la borra; la del estudio se queda.
+        plan.set_pfl("mando-a", vec![], false);
+        assert!(plan.pfl.iter().all(|p| p.id != "mando-a"));
+        // Se mantiene al rehacer la mesa.
+        plan.set_pfl(PFL_STUDIO, vec!["ch:cue".into()], false);
+        let plan2 = Plan::build(&cfg("Cascos", true), 1.0, Some(&plan));
+        let st = plan2.pfl.iter().find(|p| p.id == PFL_STUDIO).unwrap();
+        assert_eq!(st.keys, vec!["ch:cue".to_string()]);
+        assert!(st.master);
+    }
+
+    #[test]
+    fn pfl_never_on_air_output() {
+        let plan = Plan::build(&cfg("default", false), 1.0, None);
+        assert!(plan.pfl_out.is_none());
     }
 }

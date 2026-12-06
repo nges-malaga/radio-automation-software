@@ -14,6 +14,7 @@ pub mod marks;
 pub mod pcm;
 pub mod player;
 pub mod netin;
+pub mod pfl;
 pub mod relay;
 pub mod resamp;
 pub mod voices;
@@ -678,6 +679,22 @@ pub fn engine_cmd(app: AppHandle, state: State<'_, EngineState>, op: Op) -> Resu
         }
     }
     ops_sender(&app).send(op).map_err(|_| "El motor no responde".to_string())
+}
+
+/// Escucha PFL: qué tiras se oyen en la escucha `id` (la del estudio,
+/// "studio", o la de un mando) y si sin ninguna se oye el Master.
+pub fn pfl_set(app: &tauri::AppHandle, id: &str, keys: Vec<String>, master: bool) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.try_state::<EngineState>().ok_or("El motor nativo no está en marcha")?;
+    let g = state.0.lock().map_err(|_| "El motor no responde".to_string())?;
+    let engine = g.as_ref().ok_or_else(|| "El motor nativo no está en marcha".to_string())?;
+    lock(&engine.shared).core.plan.set_pfl(id, keys, master);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn engine_pfl(app: tauri::AppHandle, id: String, keys: Vec<String>, master: bool) -> Result<(), String> {
+    pfl_set(&app, id.trim(), keys, master)
 }
 
 /// «Igualar micros»: con `start`, empieza a medir esos canales («ch:<id>»;

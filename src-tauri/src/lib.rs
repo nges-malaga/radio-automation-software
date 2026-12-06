@@ -322,6 +322,7 @@ pub fn run() {
             engine::engine_asio_drivers,
             engine::netin::netin_status,
             engine::engine_probe,
+            engine::engine_pfl,
             perflog::perf_note,
             syncmarks::syncmarks_status,
             engine::engine_feed,
