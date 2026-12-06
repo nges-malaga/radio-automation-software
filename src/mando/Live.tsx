@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { MandoTabsCtx } from "../platform";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
 import { LiveBar } from "../components/LiveBar";
@@ -54,6 +55,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null }>({ cur: 0, total: 0, spinning: false });
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
+  const tabs = useContext(MandoTabsCtx);
 
   useEffect(() => {
     let alive = true;
@@ -89,6 +91,8 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   return (
     <div className="mando-live">
       <div className="mando-live-top">
+        <div className="mando-live-head">
+        {tabs}
         <LiveBar
           programs={(settings.programs ?? []).filter((p) => p.enabled)}
           activeId={settings.liveProgramId}
@@ -99,6 +103,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
           onOpenAudience={() => setAudience(true)}
           recSecs={pos.recSecs ?? null}
         />
+        </div>
         <DeckZone
           title={d.title}
           artist={d.artist}

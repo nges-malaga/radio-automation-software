@@ -7,8 +7,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando .tool-window { position: absolute; inset: 0; }
 .mando-pane { position: relative; flex: 1; min-height: 0; }
 .mando-pane[hidden] { display: none; }
-.mando-tabs { display: flex; gap: 4px; padding: 6px 8px 0; flex: 0 0 auto; }
-.mando-tabs button { flex: 0 0 auto; min-width: 120px; height: 36px; border: 1px solid var(--border, #2c3340); border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 15px; font-weight: 600; }
+.mando-tabs { display: flex; gap: 4px; flex: 0 0 auto; }
+.mando-tabs button { flex: 0 0 auto; min-width: 92px; height: 34px; padding: 0 10px; border: 1px solid var(--border, #2c3340); border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 15px; font-weight: 600; }
 .mando-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Sin botones de ventana (minimizar, cerrar): no hay ventana. */
 .mando .win-controls, .mando .win-btn { display: none !important; }
@@ -49,7 +49,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando .mx-strip { height: 100%; }
 /* La cabecera (entrada, proceso, envíos) se reparte el sitio; si no cabe, se desliza dentro de la tira. */
 .mando .mx-top { flex: 1 1 0; min-height: 0 !important; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-.mando .mx-fader-row { flex: 0 0 clamp(150px, 36vh, 330px); min-height: 0; }
+.mando .mx-fader-row { flex: 0 0 var(--mx-fh, 300px); min-height: 0; overflow: hidden; }
 
 /* FX recogido: solo lo que está activo. */
 .mx-compact .mx-top .mx-label,
@@ -70,12 +70,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mx-gear-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 61; display: flex; flex-direction: column; gap: 6px; padding: 8px;
   min-width: 200px; background: #171b22; border: 1px solid #2c3340; border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
 .mx-gear-menu .btn { justify-content: flex-start; min-height: 40px; font-size: 15px; }
-.mando .mx-board:not(.mx-compact) .mx-fader-row { flex-basis: clamp(120px, 26vh, 240px); }
 
-/* Compacto: MUTE grande, que se acierte con el dedo. */
-.mx-compact .mx-btn.mx-mute { width: 100%; height: 44px; font-size: 15px; border-radius: 6px; }
-.mx-compact .mx-btn.mx-pfl { width: 100%; height: 30px; font-size: 12px; border-radius: 6px; }
-.mx-compact .mx-buttons { padding: 0 2px; }
+/* Botonera fija junto al fader: MUTE y PFL iguales y grandes, en todas las tiras a la misma altura. */
+.mando .mx-ctrl { flex: 0 0 auto; height: 96px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 2px; }
+.mando .mx-ctrl .mx-buttons { padding: 0; }
+.mando .mx-ctrl .mx-btn.mx-mute, .mando .mx-ctrl .mx-btn.mx-pfl { width: 100%; height: 38px; margin: 0; font-size: 14px; border-radius: 6px; }
+.mx-grip { height: 14px; margin: 0 -2px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
+.mx-grip::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--text-faint, #5b6474); }
+.mx-nofader .mx-fader-row, .mx-nofader .mx-db { display: none; }
 
 /* Directo: barra del programa y lo que suena arriba, la playlist en medio y el transporte abajo. */
 .mando-live { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: hidden; }
@@ -88,3 +90,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando .plrow-acts { opacity: 1 !important; }
 .mando .plrow-acts .act-btn { min-width: 34px; min-height: 32px; }
 .mando .plrow { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* Directo: las pestañas al lado de la barra del programa, sin fila propia. */
+.mando-live-head { display: flex; gap: 8px; align-items: stretch; }
+.mando-live-head > .mando-tabs { flex-direction: column; justify-content: center; }
+.mando-live-head > .livebar { flex: 1; min-width: 0; }

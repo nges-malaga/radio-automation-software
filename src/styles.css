@@ -3919,6 +3919,8 @@ span.mwait {
   background: linear-gradient(0deg, #22c55e 0%, #22c55e 70%, #facc15 85%, #ef4444 96%);
   will-change: transform;
 }
+.mx-meter-muted .mx-meter-fill { background: linear-gradient(0deg, #5d6472 0%, #6f7684 85%, #8a909b 100%); }
+.mx-ctrl { display: flex; flex-direction: column; align-items: center; }
 .mx-meter-hold { position: absolute; left: 0; right: 0; height: 2px; bottom: 0; background: #e5e7eb; opacity: 0.8; }
 .mx-db {
   align-self: center;

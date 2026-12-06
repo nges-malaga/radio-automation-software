@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { WindowControls } from "./components/WindowControls";
@@ -14,6 +14,7 @@ import {
 import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState } from "./bridge";
+import { MandoTabsCtx } from "./platform";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
 import { CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
@@ -263,7 +264,7 @@ const SCALE_MARKS = [12, 6, 0, -5, -10, -20, -30, -40, -60];
 type MeterMap = Map<string, LiveMeter>;
 
 /** Medidor estereo que se pinta solo (sin re-render de React). */
-function StereoMeter({ store, id }: { store: React.MutableRefObject<MeterMap>; id: string }) {
+function StereoMeter({ store, id, muted = false }: { store: React.MutableRefObject<MeterMap>; id: string; muted?: boolean }) {
   const lRef = useRef<HTMLDivElement | null>(null);
   const rRef = useRef<HTMLDivElement | null>(null);
   const hlRef = useRef<HTMLDivElement | null>(null);
@@ -296,7 +297,7 @@ function StereoMeter({ store, id }: { store: React.MutableRefObject<MeterMap>; i
     return () => cancelAnimationFrame(raf);
   }, [store, id]);
   return (
-    <div className="mx-meter" aria-hidden="true">
+    <div className={`mx-meter ${muted ? "mx-meter-muted" : ""}`} aria-hidden="true">
       <div className="mx-meter-ch">
         <div className="mx-meter-fill" ref={lRef} />
         <div className="mx-meter-hold" ref={hlRef} />
@@ -657,6 +658,17 @@ function useDevices(isNative: boolean) {
   return { inputs, webInputs, insertInputs, outputs, detect };
 }
 
+// ------------------------------------------------------------ altura de los faders (mando)
+
+/** Mando: arrastrando el asa se cambia la altura de la zona de faders de todas las tiras. */
+const FaderHCtx = createContext<((e: React.PointerEvent) => void) | null>(null);
+
+function ResizeGrip() {
+  const start = useContext(FaderHCtx);
+  if (!start) return null;
+  return <div className="mx-grip" role="separator" aria-label="Altura de los faders" title="Arrastra para cambiar la altura de los faders" onPointerDown={start} />;
+}
+
 // ------------------------------------------------------------ PFL
 
 /** Escucha PFL de este dispositivo (Studio o cada mando): qué tiras se oyen. */
@@ -704,6 +716,7 @@ const MANDO_ID = (() => {
 const METER_WHO = IS_MANDO ? MANDO_ID : "local";
 
 export function MixerWindow() {
+  const mandoTabs = useContext(MandoTabsCtx);
   const [shared, setShared] = useState<SharedState | null>(null);
   const lastLocalEdit = useRef(0);
   const meters = useRef<MeterMap>(new Map());
@@ -791,7 +804,7 @@ export function MixerWindow() {
       <div className="tool-window mx-window">
         {!IS_MANDO && <MixerTitle />}
         <MixerBoard
-          lead={IS_MANDO ? <><span className="tool-title">Mixer</span>{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
+          lead={IS_MANDO ? <>{mandoTabs}{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
           s={s}
           commit={commit}
           meters={meters}
@@ -878,6 +891,35 @@ function MixerBoard({
   // Mando: efectos recogidos (solo los activos) y herramientas en la rueda.
   const [fxOpen, setFxOpen] = useState(() => IS_MANDO && localStorage.getItem("omnicaster.mando.fx") === "1");
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [faderH, setFaderH] = useState(() => {
+    const v = Number(localStorage.getItem("omnicaster.mando.faderH"));
+    return Number.isFinite(v) && v > 0 ? v : 300;
+  });
+  useEffect(() => {
+    if (IS_MANDO) localStorage.setItem("omnicaster.mando.faderH", String(Math.round(faderH)));
+  }, [faderH]);
+  const startResize = useMemo(
+    () =>
+      IS_MANDO
+        ? (e: React.PointerEvent) => {
+            e.preventDefault();
+            const y0 = e.clientY;
+            const h0 = faderH;
+            // Todo el alto menos los botones, el nombre y la cifra.
+            const maxH = Math.max(120, (stripsRef.current?.clientHeight ?? 600) - 150);
+            const move = (ev: PointerEvent) => setFaderH(Math.max(0, Math.min(maxH, h0 - (ev.clientY - y0))));
+            const up = () => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+              window.removeEventListener("pointercancel", up);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+            window.addEventListener("pointercancel", up);
+          }
+        : null,
+    [faderH],
+  );
   useEffect(() => {
     if (IS_MANDO) localStorage.setItem("omnicaster.mando.fx", fxOpen ? "1" : "0");
   }, [fxOpen]);
@@ -1071,7 +1113,11 @@ function MixerBoard({
   const masterDb = s.masterVolume <= 0.001 ? MIN_GAIN_DB : 20 * Math.log10(s.masterVolume);
 
   return (
-    <div className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""}`}>
+    <FaderHCtx.Provider value={startResize}>
+    <div
+      className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""} ${IS_MANDO && faderH < 40 ? "mx-nofader" : ""}`}
+      style={IS_MANDO ? ({ "--mx-fh": `${faderH}px` } as React.CSSProperties) : undefined}
+    >
       {matching && <MatchMics s={s} commit={commit} onClose={() => setMatching(false)} />}
       <div className="mx-bar">
         {lead}
@@ -1247,6 +1293,11 @@ function MixerBoard({
             <span className="mx-hint">Volumen de las salidas de tarjeta. No afecta al streaming.</span>
           </div>
           </div>
+          {IS_MANDO && (
+            <div className="mx-ctrl">
+              <ResizeGrip />
+            </div>
+          )}
           <div className="mx-fader-row">
             <Fader
               db={masterDb}
@@ -1261,6 +1312,7 @@ function MixerBoard({
         </section>
       </div>
     </div>
+    </FaderHCtx.Provider>
   );
 }
 
@@ -1745,20 +1797,21 @@ function ChannelStrip({
       </div>
 
       <PanKnob pan={ch.pan ?? 0} onCommit={(pan) => onPatch({ pan })} />
-
-      <div className="mx-buttons">
-        <button
-          type="button"
-          className={`mx-btn mx-mute ${ch.muted ? "mx-on" : ""}`}
-          aria-pressed={ch.muted}
-          title="Silencio del canal"
-          onClick={() => onPatch({ muted: !ch.muted })}
-        >
-          MUTE
-        </button>
       </div>
-      <PflButton k={`ch:${ch.id}`} label={ch.name} />
-
+      <div className="mx-ctrl">
+        <ResizeGrip />
+        <div className="mx-buttons">
+          <button
+            type="button"
+            className={`mx-btn mx-mute ${ch.muted ? "mx-on" : ""}`}
+            aria-pressed={ch.muted}
+            title="Silencio del canal"
+            onClick={() => onPatch({ muted: !ch.muted })}
+          >
+            MUTE
+          </button>
+        </div>
+        <PflButton k={`ch:${ch.id}`} label={ch.name} />
       </div>
       <div className="mx-fader-row">
         <Fader
@@ -1767,7 +1820,7 @@ function ChannelStrip({
           onLive={(db) => void callMain("liveGain", key, db)}
           onCommit={(db) => onPatch({ gainDb: db })}
         />
-        <StereoMeter store={meters} id={key} />
+        <StereoMeter store={meters} id={key} muted={ch.muted} />
       </div>
       <div className="mx-db">{fmtDb(ch.gainDb)}</div>
       <NameField name={ch.name} onRename={(name) => onPatch({ name })} onRemove={onRemove} />
@@ -1927,18 +1980,21 @@ function BusStrip({
         </Pop>
       </div>
       <PanKnob pan={bus.pan ?? 0} onCommit={(pan) => onPatch({ pan })} />
-      <div className="mx-buttons">
-        <button
-          type="button"
-          className={`mx-btn mx-mute ${bus.muted ? "mx-on" : ""}`}
-          aria-pressed={bus.muted}
-          title="Silencio del bus"
-          onClick={() => onPatch({ muted: !bus.muted })}
-        >
-          MUTE
-        </button>
       </div>
-      <PflButton k={`bus:${bus.id}`} label={bus.name} />
+      <div className="mx-ctrl">
+        <ResizeGrip />
+        <div className="mx-buttons">
+          <button
+            type="button"
+            className={`mx-btn mx-mute ${bus.muted ? "mx-on" : ""}`}
+            aria-pressed={bus.muted}
+            title="Silencio del bus"
+            onClick={() => onPatch({ muted: !bus.muted })}
+          >
+            MUTE
+          </button>
+        </div>
+        <PflButton k={`bus:${bus.id}`} label={bus.name} />
       </div>
       <div className="mx-fader-row">
         <Fader
@@ -1947,7 +2003,7 @@ function BusStrip({
           onLive={(db) => void callMain("liveGain", key, db)}
           onCommit={(db) => onPatch({ gainDb: db })}
         />
-        <StereoMeter store={meters} id={key} />
+        <StereoMeter store={meters} id={key} muted={bus.muted} />
       </div>
       <div className="mx-db">{fmtDb(bus.gainDb)}</div>
       <NameField name={bus.name} onRename={(name) => onPatch({ name })} onRemove={onRemove} />

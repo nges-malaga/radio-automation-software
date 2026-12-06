@@ -262,6 +262,16 @@ impl Meter {
             self.r = self.r.max(f[1].abs());
         }
     }
+
+    /// Canal en silencio: el medidor sigue mostrando la señal (con su fader),
+    /// la interfaz la pinta en gris.
+    #[inline]
+    fn feed_scaled(&mut self, buf: &[f32], gl: f32, gr: f32) {
+        for f in buf.chunks_exact(2) {
+            self.l = self.l.max((f[0] * gl).abs());
+            self.r = self.r.max((f[1] * gr).abs());
+        }
+    }
 }
 
 struct Send {
@@ -283,6 +293,8 @@ struct Chan {
     meter: Meter,
     pan: f64,
     open: bool,
+    /// Ganancia del medidor cuando está en silencio (fader y panorama)
+    mg: (f32, f32),
     /// 0 estereo, 1 suma L+R, 2 solo L, 3 solo R
     mono: u8,
     input_gain: f32,
@@ -344,6 +356,8 @@ struct Bus {
     meter: Meter,
     pan: f64,
     open: bool,
+    /// Ganancia del medidor cuando está en silencio (fader y panorama)
+    mg: (f32, f32),
     /// Indice en `Plan::inserts`, si el bus tiene insert
     insert: Option<usize>,
     leveler: Option<Leveler>,
@@ -575,7 +589,7 @@ impl Plan {
             let leveler = Leveler::new(&b.leveler).map(|lv| lv.carry(pb.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&b.compressor).map(|c| c.carry(pb.and_then(|x| x.comp.as_ref())));
             let max = Maximizer::new(&b.maximizer).map(|m| m.carry(pb.and_then(|x| x.max.as_ref())));
-            buses.push(Bus { gl, gr, key, out, buf: buf(), meter: Meter::default(), pan: b.pan, open: !b.muted, insert, leveler, comp, fx: fx_of(&b.plugins), max });
+            buses.push(Bus { gl, gr, key, out, buf: buf(), meter: Meter::default(), pan: b.pan, open: !b.muted, mg: balance(db_to_gain(b.gain_db), b.pan), insert, leveler, comp, fx: fx_of(&b.plugins), max });
         }
         let bus_ids: Vec<&str> = cfg.mixer_buses.iter().map(|b| b.id.as_str()).collect();
 
@@ -654,7 +668,7 @@ impl Plan {
             let comp = Compressor::new(&c.compressor).map(|x| x.carry(pc.and_then(|y| y.comp.as_ref())));
             let max = Maximizer::new(&c.maximizer).map(|m| m.carry(pc.and_then(|y| y.max.as_ref())));
             let voice = Voice::new(&c.voice).map(|v| v.carry(pc.and_then(|y| y.voice.as_ref())));
-            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync), probe: pc.and_then(|x| x.probe.clone())});
+            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, mg: balance(db_to_gain(c.gain_db), c.pan), input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync), probe: pc.and_then(|x| x.probe.clone())});
         }
 
         // Escucha del estudio: nunca por la salida que va al aire.
@@ -759,10 +773,12 @@ impl Plan {
     /// Mueve un fader en vivo (mientras se arrastra), sin rehacer la mesa.
     pub fn live_gain(&mut self, key: &str, db: f64) {
         if let Some(c) = self.chans.iter_mut().find(|c| c.key == key) {
+            c.mg = balance(db_to_gain(db), c.pan);
             let (l, r) = balance(if c.open { db_to_gain(db) } else { 0.0 }, c.pan);
             c.gl.target = l;
             c.gr.target = r;
         } else if let Some(b) = self.buses.iter_mut().find(|b| b.key == key) {
+            b.mg = balance(db_to_gain(db), b.pan);
             let (l, r) = balance(if b.open { db_to_gain(db) } else { 0.0 }, b.pan);
             b.gl.target = l;
             b.gr.target = r;
@@ -970,7 +986,11 @@ impl Plan {
             let tmp = &mut self.tmp[..n];
             tmp.iter_mut().for_each(|x| *x = 0.0);
             add_scaled2(tmp, &src[..n], gl, gr);
-            c.meter.feed(tmp);
+            if c.open {
+                c.meter.feed(tmp);
+            } else {
+                c.meter.feed_scaled(&src[..n], c.mg.0, c.mg.1);
+            }
             if c.src != Source::Call {
                 for (o, v) in self.ret[..n].iter_mut().zip(tmp.iter()) {
                     *o += *v;
@@ -1036,8 +1056,13 @@ impl Plan {
             }
             let gl = b.gl.gains(frames);
             let gr = b.gr.gains(frames);
+            if !b.open {
+                b.meter.feed_scaled(&b.buf[..n], b.mg.0, b.mg.1);
+            }
             scale2(&mut b.buf[..n], gl, gr);
-            b.meter.feed(&b.buf[..n]);
+            if b.open {
+                b.meter.feed(&b.buf[..n]);
+            }
             for &oi in &b.out {
                 let out = &mut self.outs[oi].buf[..n];
                 for (o, s) in out.iter_mut().zip(b.buf[..n].iter()) {

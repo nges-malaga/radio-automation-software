@@ -5,6 +5,7 @@ import { applyAppearance } from "../appearance";
 import type { Settings } from "../types";
 import { connect, login, onConnection, token } from "./transport";
 import { MandoLive } from "./Live";
+import { MandoTabsCtx } from "../platform";
 
 type Conn = "connecting" | "on" | "off";
 
@@ -50,10 +51,8 @@ export function MandoApp() {
   }, [authed]);
 
   if (!authed) return <Login brand={brand} onDone={() => setAuthed(true)} />;
-  return (
-    <div className="mando">
-      {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
-      <div className="mando-tabs" role="tablist">
+  const tabsNode = (
+    <div className="mando-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
           Directo
         </button>
@@ -61,6 +60,11 @@ export function MandoApp() {
           Consola
         </button>
       </div>
+  );
+  return (
+    <MandoTabsCtx.Provider value={tabsNode}>
+    <div className="mando">
+      {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
       <div className="mando-pane" hidden={tab !== "live"}>
         <MandoLive onOpenMixer={() => setTab("mixer")} />
       </div>
@@ -69,6 +73,7 @@ export function MandoApp() {
         <MixerWindow />
       </div>
     </div>
+    </MandoTabsCtx.Provider>
   );
 }
 

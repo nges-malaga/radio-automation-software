@@ -33,6 +33,17 @@ type Cb = (payload: unknown) => void;
 const handlers = new Map<string, Set<Cb>>();
 let source: EventSource | null = null;
 let onState: ((s: "on" | "off" | "logout") => void) | null = null;
+// Las llamadas esperan a que el canal de eventos esté abierto: si no, la
+// respuesta de Studio llega antes de que haya quien la oiga y se pierde.
+let ready = false;
+let waiters: (() => void)[] = [];
+function whenReady(): Promise<void> {
+  if (ready) return Promise.resolve();
+  return new Promise((res) => {
+    waiters.push(res);
+    window.setTimeout(res, 6000);
+  });
+}
 
 export function onConnection(fn: (s: "on" | "off" | "logout") => void) {
   onState = fn;
@@ -55,13 +66,21 @@ export function connect() {
   const s = new EventSource(`/api/bus?t=${encodeURIComponent(token())}`);
   source = s;
   for (const name of handlers.keys()) attach(name);
-  s.addEventListener("hello", () => onState?.("on"));
+  ready = false;
+  s.addEventListener("hello", () => {
+    ready = true;
+    const w = waiters;
+    waiters = [];
+    for (const f of w) f();
+    onState?.("on");
+  });
   s.addEventListener("logout", () => {
     setToken("");
     s.close();
     onState?.("logout");
   });
   s.onerror = () => {
+    ready = false;
     onState?.("off");
     // Sin token válido el servidor responde 401 y EventSource no reintenta:
     // se comprueba y se vuelve a intentar.
@@ -81,6 +100,7 @@ export function subscribe(name: string, cb: Cb): () => void {
 }
 
 export async function send(event: string, payload: unknown): Promise<void> {
+  await whenReady();
   const r = await fetch(`/api/emit?t=${encodeURIComponent(token())}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
