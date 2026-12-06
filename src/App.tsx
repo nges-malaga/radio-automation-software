@@ -119,6 +119,9 @@ import { apiApply, apiPublish, backupLastImportLog, confirmAsk, cursorWall, noti
 import { availableMonitors, currentMonitor } from "@tauri-apps/api/window";
 import { emit as emitEvent, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+
+/** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
+const REMOTE_INVOKE = new Set(["engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status"]);
 import { PlayerBar } from "./components/PlayerBar";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -4155,10 +4158,23 @@ export default function App() {
       const p = playerRef.current;
       if (p instanceof NativePlayer) p.liveGain(key, db);
     },
-    meters: (on: boolean) => {
-      setMetersOn(on);
+    // Medidores: los pide cada consola abierta (la ventana de la consola y
+    // cada mando del iPad, que repite la petición cada pocos segundos).
+    meters: (on: boolean, who = "local") => {
+      const now = Date.now();
+      const m = meterUsersRef.current;
+      if (on) m.set(who, now);
+      else m.delete(who);
+      for (const [k, t] of m) if (k !== "local" && now - t > 20000) m.delete(k);
+      const any = m.size > 0;
+      setMetersOn(any);
       const p = playerRef.current;
-      if (p instanceof NativePlayer) p.setMeters(on);
+      if (p instanceof NativePlayer) p.setMeters(any);
+    },
+    // Mando (iPad): órdenes al núcleo que la consola necesita, solo estas.
+    remoteInvoke: (cmd: string, args: Record<string, unknown>) => {
+      if (!REMOTE_INVOKE.has(cmd)) throw new Error(`Orden no disponible en el mando: ${cmd}`);
+      return invoke(cmd, args);
     },
   };
   useEffect(() => {
@@ -4388,6 +4404,7 @@ export default function App() {
   }, [showToast]);
   // Medidores de la consola web para la ventana Mixer (el motor nativo manda los suyos).
   const [metersOn, setMetersOn] = useState(false);
+  const meterUsersRef = useRef(new Map<string, number>());
   useEffect(() => {
     if (!metersOn) return;
     const timer = window.setInterval(() => {

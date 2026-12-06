@@ -10,6 +10,13 @@
 //!   GET  /api/cover?t=&f=  portada (solo las del estado publicado)
 //!   GET  /api/snap?t=&src= imagen de lo que se emite (np | ndi:NOMBRE | out:SALIDA)
 //!   GET  /api/sys?t=       monitor del sistema
+//!
+//! Mando (iPad): la interfaz de Studio en el navegador, con sus propios
+//! componentes (consola, plugins, directo). Habla con la ventana principal
+//! como lo hacen las ventanas de herramientas, por el puente de eventos:
+//!   GET  /mando/…          la aplicación (va dentro de OmniCaster)
+//!   GET  /api/bus?t=       eventos de la principal y del motor (text/event-stream)
+//!   POST /api/emit?t=      {"event": "bridge://call", "payload": …}
 
 use std::collections::HashSet;
 use std::io::{Cursor, Read, Write};
@@ -23,6 +30,25 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 const PAGE: &str = include_str!("mobile/index.html");
 const MAX_BODY: usize = 64 * 1024;
+/// Las llamadas del mando llevan los ajustes enteros (la consola guarda así).
+const MAX_EMIT: usize = 16 * 1024 * 1024;
+
+/// Eventos que se pasan al mando: respuestas y estado de la principal, y los
+/// medidores y avisos del motor.
+const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event"];
+/// Eventos que el mando puede mandar (solo llamadas a la principal).
+const EMIT_OK: &[&str] = &["bridge://call"];
+
+/// Conexiones del mando abiertas: cada una con su cola (si no da abasto, se
+/// descartan mensajes: casi todo son medidores).
+static BUS: Mutex<Vec<(u64, std::sync::mpsc::SyncSender<Arc<String>>)>> = Mutex::new(Vec::new());
+static BUS_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn bus_send(name: &str, payload: &str) {
+    let msg = Arc::new(format!("event: {name}\ndata: {}\n\n", payload.replace('\n', " ")));
+    let mut g = BUS.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|(_, tx)| !matches!(tx.try_send(msg.clone()), Err(std::sync::mpsc::TrySendError::Disconnected(_))));
+}
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -65,10 +91,17 @@ struct Running {
     server: Arc<tiny_http::Server>,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
+    app: AppHandle,
+    listeners: Vec<tauri::EventId>,
 }
 
 impl Running {
     fn shutdown(mut self) {
+        use tauri::Listener;
+        for id in self.listeners.drain(..) {
+            self.app.unlisten(id);
+        }
+        BUS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.stop.store(true, Ordering::SeqCst);
         self.server.unblock();
         for t in self.threads.drain(..) {
@@ -197,6 +230,7 @@ fn start(app: AppHandle, shared: Arc<(Mutex<Shared>, Condvar)>, port: u16) -> Re
     let server = Arc::new(tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| format!("No se pudo abrir el puerto {port}: {e}"))?);
     let stop = Arc::new(AtomicBool::new(false));
     let mut threads = Vec::new();
+    let app2 = app.clone();
     // Un hilo recibe; cada conexión va en su propio hilo (los eventos en directo
     // mantienen la conexión abierta).
     let (srv, st) = (server.clone(), stop.clone());
@@ -215,7 +249,9 @@ fn start(app: AppHandle, shared: Arc<(Mutex<Shared>, Condvar)>, port: u16) -> Re
         })
         .map_err(|e| e.to_string())?;
     threads.push(t);
-    Ok(Running { server, stop, threads })
+    use tauri::Listener;
+    let listeners = RELAY.iter().map(|name| app2.listen_any(*name, move |ev| bus_send(name, ev.payload()))).collect();
+    Ok(Running { server, stop, threads, app: app2, listeners })
 }
 
 fn header(k: &str, v: &str) -> tiny_http::Header {
@@ -291,6 +327,30 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
         });
         return reply(req, 200, "application/manifest+json", m.to_string().into_bytes());
     }
+    if method == "GET" && path == "/mando/manifest.webmanifest" {
+        let (name, _) = brand(app);
+        let m = serde_json::json!({
+            "name": format!("{name} · Mando"), "short_name": name, "start_url": "/mando/", "display": "fullscreen",
+            "orientation": "landscape", "background_color": "#0e1116", "theme_color": "#0e1116",
+            "icons": [{"src": "/logo", "sizes": "512x512", "type": "image/png"}]
+        });
+        return reply(req, 200, "application/manifest+json", m.to_string().into_bytes());
+    }
+    // El mando: archivos de la aplicación (van dentro de OmniCaster).
+    if method == "GET" && (path == "/mando" || path.starts_with("/mando/")) {
+        let rel = path.trim_start_matches('/').trim_end_matches('/');
+        let file = if rel == "mando" { "mando/index.html".to_string() } else { rel.to_string() };
+        if file.contains("..") {
+            return reply(req, 400, "text/plain", Vec::new());
+        }
+        return match app.asset_resolver().get(file.clone()) {
+            Some(a) if file.ends_with(".html") || !a.mime_type.starts_with("text/html") => {
+                let ct = if a.mime_type.starts_with("text/") || a.mime_type.contains("javascript") { format!("{}; charset=utf-8", a.mime_type) } else { a.mime_type.clone() };
+                reply(req, 200, &ct, a.bytes)
+            }
+            _ => reply(req, 404, "text/plain", Vec::new()),
+        };
+    }
     // Nombre y logo de la emisora (públicos: se ven antes de entrar)
     if method == "GET" && path == "/api/brand" {
         let (name, _) = brand(app);
@@ -348,6 +408,20 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
     }
     match (method.as_str(), path.as_str()) {
         ("GET", "/api/events") => events(shared, stop, req, &token),
+        ("GET", "/api/bus") => bus(shared, stop, req, &token),
+        ("POST", "/api/emit") => {
+            let mut buf = Vec::new();
+            let _ = req.as_reader().take(MAX_EMIT as u64 + 1).read_to_end(&mut buf);
+            let v: Option<serde_json::Value> = if buf.len() > MAX_EMIT { None } else { serde_json::from_slice(&buf).ok() };
+            match v {
+                Some(v) if v.get("event").and_then(|e| e.as_str()).is_some_and(|e| EMIT_OK.contains(&e)) => {
+                    let event = v["event"].as_str().unwrap_or_default().to_string();
+                    let _ = app.emit(&event, v.get("payload").cloned().unwrap_or_default());
+                    json(req, 200, serde_json::json!({"ok": true}))
+                }
+                _ => json(req, 400, serde_json::json!({"error": "evento no permitido"})),
+            }
+        }
         ("POST", "/api/cmd") => match body_of(&mut req) {
             Some(cmd) if cmd.get("cmd").and_then(|c| c.as_str()).is_some() => {
                 let _ = app.emit_to("main", "mobile://cmd", cmd);
@@ -455,6 +529,41 @@ fn events(shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicBool, req: tiny_h
             return;
         }
     }
+}
+
+/// Eventos para el mando: los de la principal y el motor, según llegan.
+fn bus(shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicBool, req: tiny_http::Request, token: &str) {
+    let mut w = req.into_writer();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\n";
+    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<String>>(512);
+    let id = BUS_ID.fetch_add(1, Ordering::SeqCst);
+    BUS.lock().unwrap_or_else(|e| e.into_inner()).push((id, tx));
+    let _ = w.write_all(b"event: hello\ndata: {}\n\n").and_then(|_| w.flush());
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let msg = match rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(m) => m,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                let current = shared.0.lock().map(|sh| sh.token.clone()).unwrap_or_default();
+                if !same(&current, token) {
+                    let _ = w.write_all(b"event: logout\ndata: {}\n\n");
+                    let _ = w.flush();
+                    break;
+                }
+                Arc::new(": latido\n\n".to_string())
+            }
+            Err(_) => break,
+        };
+        if w.write_all(msg.as_bytes()).and_then(|_| w.flush()).is_err() {
+            break;
+        }
+    }
+    BUS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
 }
 
 #[cfg(test)]

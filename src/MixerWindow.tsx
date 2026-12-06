@@ -23,6 +23,8 @@ import { busOutputs, NET_INPUT_PREFIX } from "./types";
 import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 import { MatchMics } from "./components/MatchMics";
+import { IS_MANDO } from "./platform";
+import { createPortal } from "react-dom";
 
 /**
  * Consola en su propia ventana, al estilo Pro Tools: una tira
@@ -452,11 +454,11 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
       if (!ref.current?.contains(t)) onClose();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    const t = window.setTimeout(() => document.addEventListener("mousedown", onDoc), 0);
+    const t = window.setTimeout(() => document.addEventListener(IS_MANDO ? "pointerdown" : "mousedown", onDoc), 0);
     document.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(t);
-      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener(IS_MANDO ? "pointerdown" : "mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
@@ -465,7 +467,7 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
   // si no cabe por debajo. Asi no lo recorta el borde de la ventana.
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || IS_MANDO) {
       setPos(null);
       return;
     }
@@ -502,6 +504,20 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
     };
   }, [open]);
   if (!open) return null;
+  // En el iPad (mando): en el centro de la pantalla, con el fondo difuminado.
+  if (IS_MANDO) {
+    return createPortal(
+      <div className="mx-pop-overlay">
+        <div className={wide ? "mx-pop mx-pop-wide mx-pop-center" : "mx-pop mx-pop-center"} ref={ref}>
+          <button type="button" className="mx-pop-x" aria-label="Cerrar" title="Cerrar" onClick={onClose}>
+            ×
+          </button>
+          {children}
+        </div>
+      </div>,
+      document.body,
+    );
+  }
   return (
     <div
       className={wide ? "mx-pop mx-pop-wide" : "mx-pop"}
@@ -649,6 +665,9 @@ function useDevices(isNative: boolean) {
 
 // ------------------------------------------------------------ ventana
 
+/** Quién pide los medidores (la ventana de la consola o cada mando). */
+const METER_WHO = IS_MANDO ? `mando-${Math.random().toString(36).slice(2, 8)}` : "local";
+
 export function MixerWindow() {
   const [shared, setShared] = useState<SharedState | null>(null);
   const lastLocalEdit = useRef(0);
@@ -674,10 +693,14 @@ export function MixerWindow() {
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
     offs.push(listen<M>("mixer://meters", (e) => take(e.payload)));
     void callMain<SharedState>("getState").then(setShared).catch(() => undefined);
-    void callMain("meters", true).catch(() => undefined);
-    const off = () => void callMain("meters", false).catch(() => undefined);
+    void callMain("meters", true, METER_WHO).catch(() => undefined);
+    // El mando repite la petición: si se cierra sin avisar, Studio deja de
+    // mandar medidores al poco.
+    const beat = IS_MANDO ? window.setInterval(() => void callMain("meters", true, METER_WHO).catch(() => undefined), 8000) : 0;
+    const off = () => void callMain("meters", false, METER_WHO).catch(() => undefined);
     window.addEventListener("beforeunload", off);
     return () => {
+      window.clearInterval(beat);
       off();
       window.removeEventListener("beforeunload", off);
       for (const o of offs) void o.then((fn) => fn());

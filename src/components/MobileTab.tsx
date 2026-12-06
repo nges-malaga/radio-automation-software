@@ -86,6 +86,20 @@ export function MobileTab({ settings, onChange }: Props) {
                 </code>
               ))
             )}
+            <p className="hint" style={{ marginTop: 10 }}>
+              Mando para iPad o tableta (la consola de Studio, con sus plugins):{" "}
+              <Help>
+                La misma consola que en Studio, con los faders verticales y los plugins (puerta, voz, nivelador,
+                compresor, maximizador), que se abren en el centro de la pantalla. Entra con el mismo PIN. En el iPad, ábrelo en
+                Safari y pulsa Compartir › «Añadir a pantalla de inicio» para tenerlo a pantalla completa. Varios mandos a la vez
+                funcionan; lo que se toca en uno se ve en los demás y en Studio.
+              </Help>
+            </p>
+            {(st.urls.length === 0 ? [`http://IP-de-este-equipo:${st.port}`] : st.urls).map((u) => (
+              <code key={`${u}/mando`} className="mobile-url">
+                {u}/mando/
+              </code>
+            ))}
             <Help>
               Cambiar el PIN cierra la sesión en los móviles que ya entraron. Si Windows pregunta por el cortafuegos,
               permite el acceso en redes privadas.
