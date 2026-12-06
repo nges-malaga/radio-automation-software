@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Block, Playlist, PlaylistRow } from "../types";
 import { mediaRule, mediaTypeLabel } from "../mediaTypes";
 import { trackUrl } from "../api";
-import { IconUp, IconDown, IconX, IconPlus, IconNote, IconPlay, IconTag, IconWave, IconNext } from "../icons";
+import { IconUp, IconDown, IconX, IconPlus, IconNote, IconPlay, IconTag, IconWave, IconNext, IconGrip, IconCue } from "../icons";
 import { TrackDetailsModal } from "./TrackDetailsModal";
 import { beginDrag, registerDropZone } from "../dnd";
 import { IS_MANDO } from "../platform";
@@ -559,8 +559,13 @@ export function PlaylistZone({
                       beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
                     }}
                   >
-                    ⠿
+                    <IconGrip size={16} />
                   </span>
+                )}
+                {IS_MANDO && (
+                  <button type="button" className="act-btn plrow-cue" onClick={() => onPreview(i)} aria-label={`Cue de ${r.title}`} title="Escuchar en el cue">
+                    <IconCue size={15} />
+                  </button>
                 )}
                 <button type="button" className="act-btn" onClick={() => onReorder(i, i - 1)} disabled={i === 0} aria-label={`Subir ${r.title}`}>
                   <IconUp size={13} />

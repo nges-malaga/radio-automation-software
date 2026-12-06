@@ -232,7 +232,7 @@ export function PlayerBar({
         )}
       </div>
 
-      <button
+      {!IS_MANDO && <button
         type="button"
         className="pb-mixer"
         onClick={onOpenMixer}
@@ -240,7 +240,7 @@ export function PlayerBar({
         aria-label="Abrir el Mixer"
       >
         <IconSliders size={26} />
-      </button>
+      </button>}
     </footer>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { callMain } from "../bridge";
 import { beginDrag } from "../dnd";
 import { trackUrl } from "../api";
+import { IconCue, IconGrip } from "../icons";
 
 type Hit = { id: string; title: string; artist: string; album: string; cover: string; durationSecs: number };
 
@@ -47,7 +48,7 @@ export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what
       </div>
       <div className="mlib-hint">
         Toca <b>Cue</b> para escucharla en el canal del cue · <b>Siguiente</b> la pone detrás de la que suena · <b>+</b> al final ·
-        o arrástrala con ⠿ a la lista.
+        o arrástrala desde los puntos a la lista.
       </div>
       <div className="mlib-list">
         {!busy && hits.length === 0 && <div className="mlib-empty">Sin resultados</div>}
@@ -58,7 +59,7 @@ export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what
               aria-label={`Arrastrar ${h.title}`}
               onPointerDown={(e) => beginDrag(e, { kind: "track", trackId: h.id, label: `${h.title}${h.artist ? ` — ${h.artist}` : ""}` })}
             >
-              ⠿
+              <IconGrip size={18} />
             </span>
             <span className="mlib-cover">{h.cover && <img src={trackUrl({ file: h.cover })} alt="" loading="lazy" />}</span>
             <span className="mlib-info">
@@ -72,8 +73,8 @@ export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what
               <span className="mlib-ok">{added[h.id]}</span>
             ) : (
               <span className="mlib-acts">
-                <button type="button" className="btn btn-sm" onClick={() => run("cue-track", h.id)}>
-                  Cue
+                <button type="button" className="btn btn-sm mlib-cue" onClick={() => run("cue-track", h.id)} title="Escuchar en el cue">
+                  <IconCue size={15} /> Cue
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => (run("add", h.id, -1), mark(h.id, "✓ Siguiente"))}>
                   Siguiente
