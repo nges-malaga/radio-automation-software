@@ -136,6 +136,19 @@ export function PlaylistZone({
   const [ctx, setCtx] = useState<{ index: number; x: number; y: number } | null>(null);
   // Mando (iPad): sin clic derecho; el menú de la fila sale con una pulsación larga.
   const press = useRef<{ t: number; x: number; y: number } | null>(null);
+  // El menú contextual siempre entero en pantalla: si no cabe debajo, sube;
+  // si no cabe en ningún sitio, ocupa el alto disponible y se desplaza dentro.
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ctxMenuRef.current;
+    if (!ctx || !el) return;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    el.style.maxHeight = `${vh - 16}px`;
+    const r = el.getBoundingClientRect();
+    el.style.top = `${Math.max(8, Math.min(ctx.y, vh - r.height - 8))}px`;
+    el.style.left = `${Math.max(8, Math.min(ctx.x, vw - r.width - 8))}px`;
+  }, [ctx]);
   const endPress = () => {
     if (press.current) window.clearTimeout(press.current.t);
     press.current = null;
@@ -387,7 +400,7 @@ export function PlaylistZone({
                 endPress();
                 const x = e.clientX;
                 const y = e.clientY;
-                press.current = { x, y, t: window.setTimeout(() => ((press.current = null), setCtx({ index: i, x: Math.min(x, window.innerWidth - 240), y: Math.min(y, window.innerHeight - 320) })), 550) };
+                press.current = { x, y, t: window.setTimeout(() => ((press.current = null), setCtx({ index: i, x, y })), 550) };
               }}
               onPointerMove={(e) => {
                 const p = press.current;
@@ -606,6 +619,7 @@ export function PlaylistZone({
         >
           <div
             className="ctx-menu"
+            ref={ctxMenuRef}
             style={{ left: ctx.x, top: ctx.y }}
             onClick={(e) => e.stopPropagation()}
             role="menu"
