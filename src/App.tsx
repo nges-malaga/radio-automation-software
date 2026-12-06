@@ -4120,6 +4120,10 @@ export default function App() {
 
   // ---- ventanas de herramientas (Ajustes...) ----
   const [studioPfl, setStudioPfl] = useState<string[]>([]);
+  // Canal(es) de la consola que reciben el cue: su PFL va también en la barra del cue.
+  const cueKeys = (settings.mixerChannels ?? [])
+    .filter((c) => c.input?.kind === "app" && c.input.app === "preview")
+    .map((c) => `ch:${c.id}`);
   const bridgeRef = useRef<Record<string, (...args: never[]) => unknown>>({});
   bridgeRef.current = {
     getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl }),
@@ -5846,6 +5850,12 @@ export default function App() {
         onPreviewSeek={seekPreview}
         autoPreview={autoPreview}
         onAutoPreview={setAutoPreview}
+        cuePfl={cueKeys.length ? cueKeys.every((k) => studioPfl.includes(k)) : null}
+        onCuePfl={() =>
+          setStudioPfl((cur) =>
+            cueKeys.every((k) => cur.includes(k)) ? cur.filter((k) => !cueKeys.includes(k)) : [...cur, ...cueKeys.filter((k) => !cur.includes(k))],
+          )
+        }
       />
 
       {normalizerMounted && (

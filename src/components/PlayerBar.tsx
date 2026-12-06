@@ -34,6 +34,9 @@ interface PlayerBarProps {
   autoPreview: boolean;
   onAutoPreview: (on: boolean) => void;
   onOpenMixer: () => void;
+  /** PFL del canal de la consola que recibe el cue (null = no hay canal de cue) */
+  cuePfl?: boolean | null;
+  onCuePfl?: () => void;
 }
 
 const FADE_OPTIONS = [3, 6, 10];
@@ -60,6 +63,8 @@ export function PlayerBar({
   autoPreview,
   onAutoPreview,
   onOpenMixer,
+  cuePfl = null,
+  onCuePfl,
 }: PlayerBarProps) {
   return (
     <footer className="playerbar" aria-label="Controles de emisión">
@@ -206,6 +211,21 @@ export function PlayerBar({
         >
           AUTO
         </button>
+        {cuePfl !== null && (
+          <button
+            type="button"
+            className={`pb-preview-auto pb-preview-pfl ${cuePfl ? "pb-preview-pfl-on" : ""}`}
+            aria-pressed={cuePfl}
+            onClick={onCuePfl}
+            title={
+              cuePfl
+                ? "PFL del canal del cue activo: se oye por la escucha del estudio (no sale al aire)"
+                : "PFL del canal del cue: escucharlo por la escucha del estudio sin sacarlo al aire"
+            }
+          >
+            PFL
+          </button>
+        )}
       </div>
 
       <button
