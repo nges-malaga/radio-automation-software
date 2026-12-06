@@ -5536,3 +5536,7 @@ label .help-inline { margin-left: 6px; }
   .pb-select { min-width: 100px; max-width: 140px; }
   .pb-preview { min-width: 170px; }
 }
+
+/* Menús de la playlist: encima de todo (se pintan fuera de la lista). */
+.plrow-block-menu.plrow-block-menu-fixed { position: fixed; z-index: 1200; }
+.ctx-backdrop { z-index: 1150; }

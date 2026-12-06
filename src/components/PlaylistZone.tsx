@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Block, Playlist, PlaylistRow } from "../types";
 import { mediaRule, mediaTypeLabel } from "../mediaTypes";
 import { trackUrl } from "../api";
@@ -141,6 +142,9 @@ export function PlaylistZone({
   };
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const blockMenuRef = useRef<HTMLDivElement | null>(null);
+  // El menú «añadir a una lista» se pinta encima de todo (fuera del desplazamiento de la lista).
+  const blockMenuEl = useRef<HTMLDivElement | null>(null);
+  const [blockPos, setBlockPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const rowsRef = useRef<HTMLDivElement | null>(null);
   const [showAllPast, setShowAllPast] = useState(false);
   // Emitidas que se ocultan (o que se muestran al pulsar «ver»): el aviso queda
@@ -217,10 +221,11 @@ export function PlaylistZone({
   useEffect(() => {
     if (!blockMenu) return;
     const onDoc = (e: MouseEvent) => {
-      if (!blockMenuRef.current?.contains(e.target as Node)) setBlockMenu(null);
+      const t = e.target as Node;
+      if (!blockMenuRef.current?.contains(t) && !blockMenuEl.current?.contains(t)) setBlockMenu(null);
     };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("pointerdown", onDoc);
+    return () => document.removeEventListener("pointerdown", onDoc);
   }, [blockMenu]);
 
   return (
@@ -513,13 +518,18 @@ export function PlaylistZone({
                   title="Añadir a una lista"
                   onClick={(e) => {
                     e.stopPropagation();
+                    const b = e.currentTarget.getBoundingClientRect();
+                    setBlockPos({
+                      left: Math.max(8, Math.min(b.left, window.innerWidth - 220)),
+                      top: b.bottom + 250 > window.innerHeight ? Math.max(8, b.top - 250) : b.bottom + 4,
+                    });
                     setBlockMenu((prev) => (prev === r.id ? null : r.id));
                   }}
                 >
                   <IconPlus size={11} />
                 </button>
-                {blockMenu === r.id && (
-                  <div className="plrow-block-menu" role="menu">
+                {blockMenu === r.id && createPortal(
+                  <div className="plrow-block-menu plrow-block-menu-fixed" role="menu" ref={blockMenuEl} style={{ left: blockPos.left, top: blockPos.top }}>
                     {blocks.length === 0 && (
                       <span className="hint">Todavía no hay listas. Créalas en Música › Listas.</span>
                     )}
@@ -543,7 +553,8 @@ export function PlaylistZone({
                         </button>
                       );
                     })}
-                  </div>
+                  </div>,
+                  document.body,
                 )}
               </div>
               <span className="col-dur">{fmtDur(r.durationSecs)}</span>
@@ -584,7 +595,7 @@ export function PlaylistZone({
         </div>
       )}
 
-      {ctx && rows[ctx.index] && (
+      {ctx && rows[ctx.index] && createPortal(
         <div
           className="ctx-backdrop"
           onClick={() => setCtx(null)}
@@ -674,7 +685,8 @@ export function PlaylistZone({
               <IconX size={13} /> Quitar de la lista
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {detailsId && (
