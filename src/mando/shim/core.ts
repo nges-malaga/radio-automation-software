@@ -6,8 +6,16 @@ export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<
   return callMain<T>("remoteInvoke", cmd, args ?? {});
 }
 
+/** Archivos de Studio: en el mando solo se ven las imágenes (portadas). */
 export function convertFileSrc(path: string): string {
-  return path;
+  if (!path || /^(https?:|data:|blob:|\/api\/)/.test(path)) return path;
+  let t = "";
+  try {
+    t = localStorage.getItem("omnicaster.mando.token") ?? "";
+  } catch {
+    /* sin almacenamiento */
+  }
+  return `/api/img?t=${encodeURIComponent(t)}&f=${encodeURIComponent(path)}`;
 }
 
 export function isTauri(): boolean {

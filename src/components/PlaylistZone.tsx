@@ -5,6 +5,7 @@ import { trackUrl } from "../api";
 import { IconUp, IconDown, IconX, IconPlus, IconNote, IconPlay, IconTag, IconWave, IconNext } from "../icons";
 import { TrackDetailsModal } from "./TrackDetailsModal";
 import { beginDrag, registerDropZone } from "../dnd";
+import { IS_MANDO } from "../platform";
 
 interface PlaylistZoneProps {
   playlists: Playlist[];
@@ -132,6 +133,12 @@ export function PlaylistZone({
   }, []);
   const [detailsId, setDetailsId] = useState("");
   const [ctx, setCtx] = useState<{ index: number; x: number; y: number } | null>(null);
+  // Mando (iPad): sin clic derecho; el menú de la fila sale con una pulsación larga.
+  const press = useRef<{ t: number; x: number; y: number } | null>(null);
+  const endPress = () => {
+    if (press.current) window.clearTimeout(press.current.t);
+    press.current = null;
+  };
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const blockMenuRef = useRef<HTMLDivElement | null>(null);
   const rowsRef = useRef<HTMLDivElement | null>(null);
@@ -370,7 +377,19 @@ export function PlaylistZone({
               className={`plrow ${i === playingRow ? "plrow-now" : ""} ${i === nextRow ? "plrow-next" : ""} ${i === leavingRow ? "plrow-leaving" : ""} ${playingRow >= 0 && i < playingRow ? "plrow-past" : ""} `}
               data-drop-zone="playlist-row"
               data-index={i}
-              onPointerDown={(e) => beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` })}
+              onPointerDown={(e) => {
+                if (!IS_MANDO) return beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
+                endPress();
+                const x = e.clientX;
+                const y = e.clientY;
+                press.current = { x, y, t: window.setTimeout(() => ((press.current = null), setCtx({ index: i, x: Math.min(x, window.innerWidth - 240), y: Math.min(y, window.innerHeight - 320) })), 550) };
+              }}
+              onPointerMove={(e) => {
+                const p = press.current;
+                if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) endPress();
+              }}
+              onPointerUp={endPress}
+              onPointerCancel={endPress}
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();

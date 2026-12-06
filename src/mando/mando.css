@@ -3,7 +3,13 @@ html, body, #root { height: 100%; margin: 0; overscroll-behavior: none; }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 input, textarea { -webkit-user-select: text; user-select: text; }
 .mando { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); }
-.mando .tool-window { position: absolute; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.mando { display: flex; flex-direction: column; }
+.mando .tool-window { position: absolute; inset: 0; }
+.mando-pane { position: relative; flex: 1; min-height: 0; }
+.mando-pane[hidden] { display: none; }
+.mando-tabs { display: flex; gap: 4px; padding: 6px 8px 0; flex: 0 0 auto; }
+.mando-tabs button { flex: 0 0 auto; min-width: 120px; height: 36px; border: 1px solid var(--border, #2c3340); border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 15px; font-weight: 600; }
+.mando-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Sin botones de ventana (minimizar, cerrar): no hay ventana. */
 .mando .win-controls, .mando .win-btn { display: none !important; }
 /* Faders y mandos: el dedo los mueve, no desplaza la página. */
@@ -70,3 +76,15 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mx-compact .mx-btn.mx-mute { width: 100%; height: 44px; font-size: 15px; border-radius: 6px; }
 .mx-compact .mx-btn.mx-pfl { width: 100%; height: 30px; font-size: 12px; border-radius: 6px; }
 .mx-compact .mx-buttons { padding: 0 2px; }
+
+/* Directo: barra del programa y lo que suena arriba, la playlist en medio y el transporte abajo. */
+.mando-live { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: hidden; }
+.mando-live-top { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.mando-live-list { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.mando-live-list > * { flex: 1; min-height: 0; }
+.mando-live > .playerbar, .mando-live > footer { flex: 0 0 auto; }
+.mando-live-wait { display: grid; place-items: center; height: 100%; color: var(--text-dim); }
+/* Sin ratón: los botones de cada fila (subir, bajar, quitar) siempre a la vista y más grandes. */
+.mando .plrow-acts { opacity: 1 !important; }
+.mando .plrow-acts .act-btn { min-width: 34px; min-height: 32px; }
+.mando .plrow { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

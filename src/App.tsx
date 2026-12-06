@@ -115,13 +115,13 @@ import type { VideoState } from "./videoSurface";
 import { checkForUpdate, installUpdate } from "./update";
 import { appVersion } from "./api";
 import { isDragging } from "./dnd";
-import { apiApply, apiPublish, backupLastImportLog, confirmAsk, cursorWall, notifyFire, showLastCrash } from "./api";
+import { apiApply, apiPublish, backupLastImportLog, confirmAsk, confirmBypass, cursorWall, notifyFire, showLastCrash } from "./api";
 import { availableMonitors, currentMonitor } from "@tauri-apps/api/window";
 import { emit as emitEvent, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
-const REMOTE_INVOKE = new Set(["engine_pfl", "engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status"]);
+const REMOTE_INVOKE = new Set(["engine_pfl", "engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
 import { PlayerBar } from "./components/PlayerBar";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -4174,6 +4174,47 @@ export default function App() {
       const p = playerRef.current;
       if (p instanceof NativePlayer) p.setMeters(any);
     },
+    // Mando (iPad): el directo (playlist, programas y transporte) como en Studio.
+    mandoLive: () => mandoLiveRef.current,
+    mandoDo: async (what: string, a: unknown[] = []) => {
+      const n = (i: number) => Number(a[i] ?? -1);
+      const confirmed = async (fn: () => Promise<void> | void) => {
+        confirmBypass.on = true;
+        try {
+          await fn();
+        } finally {
+          confirmBypass.on = false;
+        }
+      };
+      switch (what) {
+        case "view": return setViewId(String(a[0] ?? ""));
+        case "play": return playViewRow(n(0));
+        case "next-row": return setNextRow(n(0));
+        case "clear-next": return setNextPick(null);
+        case "reorder": return reorderRow(n(0), n(1));
+        case "remove": return removeRow(n(0));
+        case "generate": return void generateView();
+        case "loop": {
+          if (!view) return;
+          return void mutateById(view.id, (ids) => ids, undefined, undefined, { loop: !view.loop });
+        }
+        case "new": return void newPlaylist();
+        case "rename": return renamePlaylist(String(a[0] ?? ""));
+        case "clear-list": return confirmed(clearActivePlaylist);
+        case "remove-list": return confirmed(removeActivePlaylist);
+        case "toggle-block": return toggleRowBlock(String(a[0] ?? ""), String(a[1] ?? ""));
+        case "toggle-play": return void togglePlay();
+        case "next": return void next();
+        case "prev": return void prev();
+        case "seek": return seek(n(0));
+        case "autopilot": return setAutopilot(!!a[0]);
+        case "rotation": return chooseRotationRef.current(String(a[0] ?? ""));
+        case "fade": return updateSettings({ ...settings, fadeSeconds: n(0) });
+        case "program": return updateSettings({ ...settings, liveProgramId: String(a[0] ?? "") });
+        case "live": return updateSettings({ ...settings, liveMode: !!a[0] });
+        default: throw new Error(`Orden del mando desconocida: ${what}`);
+      }
+    },
     // Mando (iPad): órdenes al núcleo que la consola necesita, solo estas.
     remoteInvoke: (cmd: string, args: Record<string, unknown>) => {
       if (!REMOTE_INVOKE.has(cmd)) throw new Error(`Orden no disponible en el mando: ${cmd}`);
@@ -4478,6 +4519,75 @@ export default function App() {
         ? rows[playingRow + 1]
         : null;
 
+  // ---- Mando (iPad): el directo tal como se ve en Studio ----
+  const mandoLive = {
+    playlists: playlists.map((p) => ({ id: p.id, name: p.name })),
+    viewId: view?.id ?? "",
+    airId: active?.id ?? "",
+    rows: viewRows,
+    playingRow: view && active && view.id === active.id ? playingRow : -1,
+    nextRow: nextPick
+      ? nextPick.listId === view?.id
+        ? nextPick.index
+        : -1
+      : view && active && view.id === active.id && playingRow >= 0
+        ? playingRow + 1
+        : -1,
+    nextElsewhere:
+      nextPick && nextPick.listId !== view?.id
+        ? `${pickRows?.[nextPick.index]?.title ?? ""} · ${playlists.find((p) => p.id === nextPick.listId)?.name ?? ""}`
+        : "",
+    autoIds: [...autoIds],
+    estStart: view && active && view.id === active.id ? estStart : [],
+    pastVisible: settings.pastVisible ?? 5,
+    loop: !!view?.loop,
+    loopNote: view?.id === active?.id && autopilotOn ? "con el AutoDJ activo no hay bucle (la rellena él)" : "",
+    leavingRow:
+      removeAfter && view?.id === removeAfter.listId && view.id === active?.id && playingRow >= 0 ? playingRow : -1,
+    blocks,
+    deck: {
+      live: !!liveRun,
+      title: liveRun ? liveRun.meta.title : deckRow?.title ?? "",
+      artist: liveRun ? liveRun.meta.artist : deckRow?.artist ?? "",
+      album: liveRun ? liveRun.meta.album : deckRow?.album ?? "",
+      cover: liveRun ? liveRun.meta.cover : deckRow?.cover ?? "",
+      next: nextRow ? nextRow.title : null,
+      nextArtist: nextRow?.artist ?? "",
+      nextAlbum: nextRow?.album ?? "",
+      nextCover: nextRow?.cover ?? "",
+      nextDuration: nextRow?.durationSecs ?? 0,
+    },
+    paused,
+    autopilot: autopilotOn,
+    fadeSeconds: settings.fadeSeconds,
+    hasPlaylist: rows.length > 0,
+    defaultBlockId,
+    rotationValue,
+    autoEventLabel: activeAutoEvent ? activeAutoEvent.name || eventSourceLabel(activeAutoEvent, blocks) : null,
+    recSecs,
+  };
+  const mandoLiveKey = JSON.stringify(mandoLive);
+  const mandoLiveRef = useRef(mandoLive);
+  mandoLiveRef.current = mandoLive;
+  const mandoOn = !!settings.mobile?.enabled;
+  useEffect(() => {
+    if (mandoOn) void emitEvent("mando://live", mandoLiveRef.current);
+  }, [mandoLiveKey, mandoOn]);
+  const mandoPosRef = useRef({ pos, liveRun, paused, playingRow });
+  mandoPosRef.current = { pos, liveRun, paused, playingRow };
+  useEffect(() => {
+    if (!mandoOn) return;
+    const t = window.setInterval(() => {
+      const { pos: p, liveRun: lr, paused: pa, playingRow: pr } = mandoPosRef.current;
+      const now = Date.now();
+      void emitEvent("mando://pos", {
+        cur: lr ? Math.max(0, (now - lr.startedAt) / 1000) : p.cur,
+        total: lr ? (lr.endsAt - lr.startedAt) / 1000 : p.total,
+        spinning: lr ? true : !pa && pr >= 0,
+      });
+    }, 500);
+    return () => window.clearInterval(t);
+  }, [mandoOn]);
   // ---- Control desde el móvil ----
   // El servidor (Rust) sirve la página; aquí se publica el estado y se
   // ejecutan las órdenes que llegan, con la misma lógica que la pantalla.

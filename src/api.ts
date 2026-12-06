@@ -630,7 +630,11 @@ export async function onWindowFileDrop(
  * espera la respuesta (devuelve una promesa, que cuenta como «sí»): se borraba
  * primero y se preguntaba después. Esto sí espera.
  */
+/** Órdenes que ya se confirmaron en otro sitio (el mando del iPad pregunta allí). */
+export const confirmBypass = { on: false };
+
 export async function confirmAsk(message: string, okLabel = "Aceptar", title = "OmniCaster"): Promise<boolean> {
+  if (confirmBypass.on) return true;
   try {
     return await ask(message, { title, kind: "warning", okLabel, cancelLabel: "Cancelar" });
   } catch {

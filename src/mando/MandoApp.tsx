@@ -4,6 +4,7 @@ import { callMain } from "../bridge";
 import { applyAppearance } from "../appearance";
 import type { Settings } from "../types";
 import { connect, login, onConnection, token } from "./transport";
+import { MandoLive } from "./Live";
 
 type Conn = "connecting" | "on" | "off";
 
@@ -12,6 +13,10 @@ export function MandoApp() {
   const [authed, setAuthed] = useState(() => !!token());
   const [conn, setConn] = useState<Conn>("connecting");
   const [brand, setBrand] = useState("OmniCaster Studio");
+  const [tab, setTab] = useState<"live" | "mixer">(() => (localStorage.getItem("omnicaster.mando.tab") === "mixer" ? "mixer" : "live"));
+  useEffect(() => {
+    localStorage.setItem("omnicaster.mando.tab", tab);
+  }, [tab]);
 
   useEffect(() => {
     void fetch("/api/brand")
@@ -48,7 +53,21 @@ export function MandoApp() {
   return (
     <div className="mando">
       {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
-      <MixerWindow />
+      <div className="mando-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
+          Directo
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "mixer"} className={tab === "mixer" ? "on" : ""} onClick={() => setTab("mixer")}>
+          Consola
+        </button>
+      </div>
+      <div className="mando-pane" hidden={tab !== "live"}>
+        <MandoLive onOpenMixer={() => setTab("mixer")} />
+      </div>
+      {/* La consola sigue montada: la escucha no se corta al cambiar de pestaña. */}
+      <div className="mando-pane" hidden={tab !== "mixer"}>
+        <MixerWindow />
+      </div>
     </div>
   );
 }

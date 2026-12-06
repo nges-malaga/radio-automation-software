@@ -35,7 +35,7 @@ const MAX_EMIT: usize = 16 * 1024 * 1024;
 
 /// Eventos que se pasan al mando: respuestas y estado de la principal, y los
 /// medidores y avisos del motor.
-const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event"];
+const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event", "mando://live", "mando://pos"];
 /// Eventos que el mando puede mandar (solo llamadas a la principal).
 const EMIT_OK: &[&str] = &["bridge://call"];
 
@@ -459,6 +459,21 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
                     };
                     reply(req, 200, ct, bytes)
                 }
+                Err(_) => reply(req, 404, "text/plain", Vec::new()),
+            }
+        }
+        ("GET", "/api/img") => {
+            // Portadas para el mando: solo archivos de imagen.
+            let f = query(&url, "f").unwrap_or_default();
+            let ct = match f.rsplit('.').next().map(|e| e.to_ascii_lowercase()).as_deref() {
+                Some("png") => "image/png",
+                Some("webp") => "image/webp",
+                Some("gif") => "image/gif",
+                Some("jpg") | Some("jpeg") => "image/jpeg",
+                _ => return reply(req, 404, "text/plain", Vec::new()),
+            };
+            match std::fs::read(&f) {
+                Ok(bytes) => reply(req, 200, ct, bytes),
                 Err(_) => reply(req, 404, "text/plain", Vec::new()),
             }
         }
