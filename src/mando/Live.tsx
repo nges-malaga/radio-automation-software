@@ -43,7 +43,6 @@ type LiveSnap = {
   defaultBlockId: string;
   rotationValue?: string;
   autoEventLabel: string | null;
-  recSecs: number | null;
 };
 
 const run = (what: string, ...args: unknown[]) =>
@@ -52,7 +51,7 @@ const run = (what: string, ...args: unknown[]) =>
 /** Directo en el mando: programa, lo que suena, la playlist y el transporte, como en Studio. */
 export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   const [snap, setSnap] = useState<LiveSnap | null>(null);
-  const [pos, setPos] = useState({ cur: 0, total: 0, spinning: false });
+  const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null }>({ cur: 0, total: 0, spinning: false });
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
 
@@ -75,7 +74,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
     const retry = window.setInterval(() => (gotSnap && gotSettings ? window.clearInterval(retry) : load()), 1000);
     const offs = [
       listen<LiveSnap>("mando://live", (e) => setSnap(e.payload)),
-      listen<{ cur: number; total: number; spinning: boolean }>("mando://pos", (e) => setPos(e.payload)),
+      listen<{ cur: number; total: number; spinning: boolean; recSecs?: number | null }>("mando://pos", (e) => setPos(e.payload)),
       onMainState<{ settings: Settings }>((s) => s?.settings && setSettings(s.settings)),
     ];
     return () => {
@@ -98,7 +97,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
           onToggleLive={(on) => run("live", on)}
           onOpenPrograms={() => window.alert("Los programas se crean y editan en Studio, en Ajustes › Programas.")}
           onOpenAudience={() => setAudience(true)}
-          recSecs={snap.recSecs}
+          recSecs={pos.recSecs ?? null}
         />
         <DeckZone
           title={d.title}

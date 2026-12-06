@@ -4568,7 +4568,7 @@ export default function App() {
     defaultBlockId,
     rotationValue,
     autoEventLabel: activeAutoEvent ? activeAutoEvent.name || eventSourceLabel(activeAutoEvent, blocks) : null,
-    recSecs,
+    recording: recSecs !== null,
   };
   const mandoLiveKey = JSON.stringify(mandoLive);
   const mandoLiveRef = useRef(mandoLive);
@@ -4577,19 +4577,20 @@ export default function App() {
   useEffect(() => {
     if (mandoOn) void emitEvent("mando://live", mandoLiveRef.current);
   }, [mandoLiveKey, mandoOn]);
-  const mandoPosRef = useRef({ pos, liveRun, paused, playingRow });
-  mandoPosRef.current = { pos, liveRun, paused, playingRow };
+  const mandoPosRef = useRef({ pos, liveRun, paused, playingRow, recSecs });
+  mandoPosRef.current = { pos, liveRun, paused, playingRow, recSecs };
   useEffect(() => {
     if (!mandoOn) return;
     const t = window.setInterval(() => {
-      const { pos: p, liveRun: lr, paused: pa, playingRow: pr } = mandoPosRef.current;
+      const { pos: p, liveRun: lr, paused: pa, playingRow: pr, recSecs: rs } = mandoPosRef.current;
       const now = Date.now();
       void emitEvent("mando://pos", {
         cur: lr ? Math.max(0, (now - lr.startedAt) / 1000) : p.cur,
         total: lr ? (lr.endsAt - lr.startedAt) / 1000 : p.total,
         spinning: lr ? true : !pa && pr >= 0,
+        recSecs: rs,
       });
-    }, 500);
+    }, 1000);
     return () => window.clearInterval(t);
   }, [mandoOn]);
   // ---- Control desde el móvil ----

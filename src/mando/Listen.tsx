@@ -115,31 +115,45 @@ async function makeSink(ctx: AudioContext, dest: AudioNode): Promise<Sink> {
       /* sigue con ScriptProcessor */
     }
   }
+  // Corre en el hilo principal del iPad (que también pinta la consola): colchón
+  // generoso y, si se vacía un momento, se rellena con silencio sin volver a
+  // esperar el colchón entero. La deriva de relojes se corrige poco a poco
+  // (un frame de vez en cuando), no a saltos.
   const sr = ctx.sampleRate;
   const cap = sr * 2 * 4;
   const buf = new Float32Array(cap);
-  const pre = Math.round(sr * 0.15) * 2;
-  const max = Math.round(sr * 0.5) * 2;
-  const keep = Math.round(sr * 0.2) * 2;
+  const pre = Math.round(sr * 0.3) * 2;
+  const high = Math.round(sr * 0.6) * 2;
+  const max = Math.round(sr * 1.5) * 2;
+  const keep = Math.round(sr * 0.4) * 2;
   let r = 0,
     w = 0,
     fill = 0,
-    playing = false;
-  const node = ctx.createScriptProcessor(2048, 0, 2);
+    playing = false,
+    dry = 0;
+  const node = ctx.createScriptProcessor(4096, 0, 2);
   node.onaudioprocess = (e) => {
     const L = e.outputBuffer.getChannelData(0);
     const R = e.outputBuffer.getChannelData(1);
     if (!playing && fill >= pre) playing = true;
+    // Por encima del colchón alto, se salta 1 frame de cada 200 (inaudible).
+    const skipEvery = fill > high ? 200 : 0;
     for (let i = 0; i < L.length; i++) {
       if (playing && fill >= 2) {
         L[i] = buf[r];
         R[i] = buf[(r + 1) % cap];
         r = (r + 2) % cap;
         fill -= 2;
+        if (skipEvery && i % skipEvery === 0 && fill >= 2) {
+          r = (r + 2) % cap;
+          fill -= 2;
+        }
+        dry = 0;
       } else {
         L[i] = 0;
         R[i] = 0;
-        playing = false;
+        // Solo tras medio segundo sin datos se vuelve a esperar el colchón.
+        if (playing && ++dry > sr * 0.5) playing = false;
       }
     }
   };
