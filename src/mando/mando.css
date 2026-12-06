@@ -129,3 +129,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando .plrow-cue { color: var(--accent); }
 .mlib-cue { display: inline-flex; align-items: center; gap: 5px; }
 .mando .playerbar > .pb-preview { flex: 1 1 auto; max-width: none; }
+/* Menú de una canción en el iPad: más ancho, las listas en dos columnas y sin
+   desplazamiento interior, para que se vea entero de un vistazo. */
+.ctx-mando .ctx-blocks { max-height: none; overflow: visible; display: grid; grid-template-columns: 1fr 1fr; }
+.ctx-menu.ctx-mando { width: 420px; }
+.ctx-mando button { min-height: 34px; font-size: 14px; }

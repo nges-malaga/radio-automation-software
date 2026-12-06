@@ -142,12 +142,23 @@ export function PlaylistZone({
   useLayoutEffect(() => {
     const el = ctxMenuRef.current;
     if (!ctx || !el) return;
-    const vh = window.visualViewport?.height ?? window.innerHeight;
-    const vw = window.visualViewport?.width ?? window.innerWidth;
-    el.style.maxHeight = `${vh - 16}px`;
-    const r = el.getBoundingClientRect();
-    el.style.top = `${Math.max(8, Math.min(ctx.y, vh - r.height - 8))}px`;
-    el.style.left = `${Math.max(8, Math.min(ctx.x, vw - r.width - 8))}px`;
+    const place = () => {
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      el.style.maxHeight = `${vh - 16}px`;
+      const r = el.getBoundingClientRect();
+      el.style.top = `${Math.max(8, Math.min(ctx.y, vh - r.height - 8))}px`;
+      el.style.left = `${Math.max(8, Math.min(ctx.x, vw - r.width - 8))}px`;
+    };
+    place();
+    // Si el contenido cambia de tamaño (listas, fuentes), se vuelve a colocar.
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    window.visualViewport?.addEventListener("resize", place);
+    return () => {
+      ro.disconnect();
+      window.visualViewport?.removeEventListener("resize", place);
+    };
   }, [ctx]);
   const endPress = () => {
     if (press.current) window.clearTimeout(press.current.t);
@@ -618,7 +629,7 @@ export function PlaylistZone({
           }}
         >
           <div
-            className="ctx-menu"
+            className={`ctx-menu ${IS_MANDO ? "ctx-mando" : ""}`}
             ref={ctxMenuRef}
             style={{ left: ctx.x, top: ctx.y }}
             onClick={(e) => e.stopPropagation()}
