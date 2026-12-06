@@ -326,8 +326,13 @@ function Fader({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const value = drag ?? db;
+  // Mando: el dedo mueve el fader desde donde está (no salta) y solo cuando el
+  // gesto es vertical; si es horizontal, la consola se desplaza.
+  const touch = useRef<{ x: number; y: number; pos: number; locked: boolean } | null>(null);
   const fromEvent = (e: React.PointerEvent) => {
     const rect = trackRef.current!.getBoundingClientRect();
+    const t = touch.current;
+    if (t) return posToDb(Math.max(0, Math.min(1, t.pos - (e.clientY - t.y) / rect.height)));
     return posToDb(1 - (e.clientY - rect.top) / rect.height);
   };
   const snap = (v: number) => (Math.abs(v) < 0.4 ? 0 : Math.round(v * 2) / 2);
@@ -345,24 +350,49 @@ function Fader({
       title="Doble clic: 0 dB"
       onPointerDown={(e) => {
         if (e.button !== 0) return;
+        if (IS_MANDO) {
+          touch.current = { x: e.clientX, y: e.clientY, pos: dbToPos(db), locked: false };
+          return;
+        }
         e.currentTarget.setPointerCapture(e.pointerId);
         const v = snap(fromEvent(e));
         setDrag(v);
         onLive(v);
       }}
       onPointerMove={(e) => {
+        const t = touch.current;
+        if (t && !t.locked) {
+          const dx = Math.abs(e.clientX - t.x);
+          const dy = Math.abs(e.clientY - t.y);
+          if (dx > 8 && dx > dy) {
+            touch.current = null;
+            return;
+          }
+          if (dy < 6) return;
+          t.locked = true;
+          t.y = e.clientY;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDrag(db);
+          return;
+        }
         if (drag === null) return;
         const v = snap(fromEvent(e));
         setDrag(v);
         onLive(v);
       }}
       onPointerUp={(e) => {
-        if (drag === null) return;
+        const wasTouch = touch.current;
+        if (drag === null) {
+          touch.current = null;
+          return;
+        }
         const v = snap(fromEvent(e));
+        touch.current = null;
         setDrag(null);
-        onCommit(v);
+        if (!wasTouch || wasTouch.locked) onCommit(v);
       }}
       onPointerCancel={() => {
+        touch.current = null;
         if (drag !== null) onCommit(drag);
         setDrag(null);
       }}
@@ -388,6 +418,7 @@ function Fader({
 
 function PanKnob({ pan, onCommit }: { pan: number; onCommit: (pan: number) => void }) {
   const [drag, setDrag] = useState<{ y: number; start: number; v: number } | null>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const value = drag?.v ?? pan;
   const angle = value * 135;
   return (
@@ -402,17 +433,42 @@ function PanKnob({ pan, onCommit }: { pan: number; onCommit: (pan: number) => vo
         aria-valuenow={Math.round(value * 100)}
         title={`Pan ${fmtPan(value)} · arrastra arriba/abajo · doble clic: centro`}
         onPointerDown={(e) => {
+          // Mando: solo un gesto vertical mueve el pan; el horizontal desplaza la consola.
+          if (IS_MANDO) {
+            touch.current = { x: e.clientX, y: e.clientY };
+            return;
+          }
           e.currentTarget.setPointerCapture(e.pointerId);
           setDrag({ y: e.clientY, start: pan, v: pan });
         }}
         onPointerMove={(e) => {
+          const t = touch.current;
+          if (t && !drag) {
+            const dx = Math.abs(e.clientX - t.x);
+            const dy = Math.abs(e.clientY - t.y);
+            if (dx > 8 && dx > dy) {
+              touch.current = null;
+              return;
+            }
+            if (dy < 6) return;
+            touch.current = null;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDrag({ y: e.clientY, start: pan, v: pan });
+            return;
+          }
           if (!drag) return;
           const v = Math.max(-1, Math.min(1, drag.start + (drag.y - e.clientY) / 120));
           setDrag({ ...drag, v: Math.abs(v) < 0.04 ? 0 : v });
         }}
         onPointerUp={() => {
+          touch.current = null;
           if (!drag) return;
           onCommit(drag.v);
+          setDrag(null);
+        }}
+        onPointerCancel={() => {
+          touch.current = null;
+          if (drag) onCommit(drag.v);
           setDrag(null);
         }}
         onDoubleClick={() => onCommit(0)}
@@ -449,11 +505,12 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
       if (!ref.current?.contains(t)) onClose();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    const t = window.setTimeout(() => document.addEventListener(IS_MANDO ? "pointerdown" : "mousedown", onDoc), 0);
+    // Mando: cierra el toque sobre el fondo difuminado (y no llega a lo de debajo).
+    const t = IS_MANDO ? 0 : window.setTimeout(() => document.addEventListener("mousedown", onDoc), 0);
     document.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(t);
-      document.removeEventListener(IS_MANDO ? "pointerdown" : "mousedown", onDoc);
+      document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
@@ -502,7 +559,16 @@ function Pop({ open, onClose, children, wide }: { open: boolean; onClose: () => 
   // En el iPad (mando): en el centro de la pantalla, con el fondo difuminado.
   if (IS_MANDO) {
     return createPortal(
-      <div className="mx-pop-overlay">
+      <div
+        className="mx-pop-overlay"
+        onPointerDown={(e) => e.target === e.currentTarget && e.preventDefault()}
+        onClick={(e) => {
+          if (e.target !== e.currentTarget) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }}
+      >
         <div className={wide ? "mx-pop mx-pop-wide mx-pop-center" : "mx-pop mx-pop-center"} ref={ref}>
           <button type="button" className="mx-pop-x" aria-label="Cerrar" title="Cerrar" onClick={onClose}>
             ×
@@ -666,7 +732,7 @@ const FaderHCtx = createContext<((e: React.PointerEvent) => void) | null>(null);
 function ResizeGrip() {
   const start = useContext(FaderHCtx);
   if (!start) return null;
-  return <div className="mx-grip" role="separator" aria-label="Altura de los faders" title="Arrastra para cambiar la altura de los faders" onPointerDown={start} />;
+  return <div className="mx-fh-grip" role="separator" aria-label="Altura de los faders" title="Arrastra para cambiar la altura de los faders" onPointerDown={start} />;
 }
 
 // ------------------------------------------------------------ PFL

@@ -1,3 +1,4 @@
+import { useRelDrag } from "../relDrag";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { GateSettings } from "../types";
 import { Help } from "./Help";
@@ -133,10 +134,11 @@ export function GatePanel({
 
   // Arrastrar el umbral sobre el medidor
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const rel = useRelDrag();
   const dragTo = (clientX: number) => {
     const r = trackRef.current?.getBoundingClientRect();
     if (!r) return g;
-    const db = Math.round(dbOfPct(((clientX - r.left) / r.width) * 100));
+    const db = Math.round(dbOfPct(((rel.pos(clientX) - r.left) / r.width) * 100));
     return { ...g, thresholdDb: Math.min(0, Math.max(MIN_DB, db)) };
   };
 
@@ -198,6 +200,8 @@ export function GatePanel({
           aria-valuenow={g.thresholdDb}
           onPointerDown={(e) => {
             (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+            const r = e.currentTarget.getBoundingClientRect();
+            rel.start(e.clientX, r.left + ((g.thresholdDb - MIN_DB) / -MIN_DB) * r.width);
             setDraft(dragTo(e.clientX));
           }}
           onPointerMove={(e) => {

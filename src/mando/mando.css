@@ -13,7 +13,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 /* Sin botones de ventana (minimizar, cerrar): no hay ventana. */
 .mando .win-controls, .mando .win-btn { display: none !important; }
 /* Faders y mandos: el dedo los mueve, no desplaza la página. */
-.mando .mx-fader, .mando .mx-knob { touch-action: none; }
+/* El gesto vertical es del fader o el pan; el horizontal desplaza la consola. */
+.mando .mx-fader, .mando .mx-knob { touch-action: pan-x; }
 .mando-conn { position: fixed; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); z-index: 50;
   padding: 6px 14px; border-radius: 16px; background: #b3471d; color: #fff; font-size: 13px; }
 
@@ -75,8 +76,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando .mx-ctrl { flex: 0 0 auto; height: 96px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 2px; }
 .mando .mx-ctrl .mx-buttons { padding: 0; }
 .mando .mx-ctrl .mx-btn.mx-mute, .mando .mx-ctrl .mx-btn.mx-pfl { width: 100%; height: 38px; margin: 0; font-size: 14px; border-radius: 6px; }
-.mx-grip { height: 14px; margin: 0 -2px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
-.mx-grip::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--text-faint, #5b6474); }
+.mx-fh-grip { height: 14px; margin: 0 -2px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
+.mx-fh-grip::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--text-faint, #5b6474); }
 .mx-nofader .mx-fader-row, .mx-nofader .mx-db { display: none; }
 
 /* Directo: barra del programa y lo que suena arriba, la playlist en medio y el transporte abajo. */

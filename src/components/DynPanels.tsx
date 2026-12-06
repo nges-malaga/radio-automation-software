@@ -1,3 +1,4 @@
+import { useRelDrag } from "../relDrag";
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { MAXIMIZER_DEFAULT, VOICE_DEFAULT, type VoiceSettings, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
 import { Help } from "./Help";
@@ -166,9 +167,10 @@ export function LevelerPanel({
 
   // Arrastrar el umbral del detector sobre el medidor de entrada
   const track = useRef<HTMLDivElement | null>(null);
+  const rel = useRelDrag();
   const thrAt = (y: number) => {
     const r = track.current!.getBoundingClientRect();
-    return Math.round(clamp(LV_MIN + (1 - (y - r.top) / r.height) * -LV_MIN, -70, -15));
+    return Math.round(clamp(LV_MIN + (1 - (rel.pos(y) - r.top) / r.height) * -LV_MIN, -70, -15));
   };
 
   const ticks = [-60, -48, -36, -24, -12, 0];
@@ -203,6 +205,8 @@ export function LevelerPanel({
             title="Arrastra: umbral del detector"
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
+              const r = e.currentTarget.getBoundingClientRect();
+              rel.start(e.clientY, r.top + (1 - (lv.detectorDb - LV_MIN) / -LV_MIN) * r.height);
               preview({ ...lv, detectorDb: thrAt(e.clientY) });
             }}
             onPointerMove={(e) => e.buttons & 1 && preview({ ...lv, detectorDb: thrAt(e.clientY) })}
@@ -384,9 +388,10 @@ export function CompressorPanel({
   });
 
   const svg = useRef<SVGSVGElement | null>(null);
+  const rel = useRelDrag();
   const thrAt = (clientX: number) => {
     const r = svg.current!.getBoundingClientRect();
-    return Math.round(clamp(C_MIN + ((clientX - r.left) / r.width) * -C_MIN, C_MIN, 0));
+    return Math.round(clamp(C_MIN + ((rel.pos(clientX) - r.left) / r.width) * -C_MIN, C_MIN, 0));
   };
 
   return (
@@ -417,6 +422,8 @@ export function CompressorPanel({
           aria-valuenow={c.thresholdDb}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
+            const r = e.currentTarget.getBoundingClientRect();
+            rel.start(e.clientX, r.left + ((c.thresholdDb - C_MIN) / -C_MIN) * r.width);
             preview({ ...c, thresholdDb: thrAt(e.clientX) });
           }}
           onPointerMove={(e) => e.buttons & 1 && preview({ ...c, thresholdDb: thrAt(e.clientX) })}
@@ -508,10 +515,11 @@ function VFader({
   onCommit: (v: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const rel = useRelDrag();
   const pct = ((value - min) / (max - min)) * 100;
   const at = (y: number) => {
     const r = ref.current!.getBoundingClientRect();
-    const v = min + (1 - (y - r.top) / r.height) * (max - min);
+    const v = min + (1 - (rel.pos(y) - r.top) / r.height) * (max - min);
     return clamp(Math.round(v / step) * step, min, max);
   };
   return (
@@ -528,6 +536,8 @@ function VFader({
         aria-valuenow={value}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
+          const r = e.currentTarget.getBoundingClientRect();
+          rel.start(e.clientY, r.top + (1 - (value - min) / (max - min)) * r.height);
           onPreview(at(e.clientY));
         }}
         onPointerMove={(e) => e.buttons & 1 && onPreview(at(e.clientY))}
