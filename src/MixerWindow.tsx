@@ -250,13 +250,6 @@ function inputSel(mode: MonoMode, channel: number): string {
   return `m:${channel}`;
 }
 
-/** Al pasar de estéreo a mono (o al revés) se mantiene la misma zona de la tarjeta. */
-function toggleMonoPatch(monoOn: boolean, channel: number): { monoMode: MonoMode; channel: number } {
-  if (monoOn) return { monoMode: "off", channel: channel <= 0 ? 1 : Math.ceil(channel / 2) };
-  const pair = Math.max(1, channel);
-  return { monoMode: "sum", channel: pair === 1 ? 0 : (pair - 1) * 2 + 1 };
-}
-
 function fmtPan(pan: number): string {
   const v = Math.round(pan * 100);
   if (v === 0) return "centro";
@@ -1420,6 +1413,8 @@ function ChannelStrip({
                 const [kind, ...rest] = e.target.value.split(":");
                 const v = rest.join(":");
                 onPatch({
+                  // Las fuentes de la app son estéreo; las tarjetas, según los canales que se elijan.
+                  ...(kind === "app" ? { monoMode: "off" as const } : {}),
                   input:
                     kind === "app"
                       ? { kind: "app", app: v === "preview" ? "preview" : v === "call" ? "call" : "music", deviceId: "" }
@@ -1754,41 +1749,12 @@ function ChannelStrip({
       <div className="mx-buttons">
         <button
           type="button"
-          className={`mx-btn mx-mono ${monoMode !== "off" ? "mx-on" : ""}`}
-          aria-label="Estéreo o mono"
-          title={
-            monoOn
-              ? "Mono: la entrada sale igual por los dos lados · clic: pasar a estéreo (los canales se eligen en la fuente)"
-              : "Estéreo · clic: pasar a mono (sale por los dos lados)"
-          }
-          onClick={() => {
-            const t = toggleMonoPatch(monoOn, ch.input.channel ?? 0);
-            onPatch(
-              ch.input.kind === "device"
-                ? { monoMode: t.monoMode, input: { ...ch.input, channel: t.channel } }
-                : { monoMode: monoOn ? "off" : "sum" },
-            );
-          }}
-        >
-          {monoOn ? "MONO" : "ST"}
-        </button>
-        <button
-          type="button"
-          className={`mx-btn mx-solo ${ch.solo ? "mx-on" : ""}`}
-          aria-pressed={!!ch.solo}
-          title="Solo en sitio: calla los demás canales, también en antena (para escuchar sin tocar el aire, usa PFL)"
-          onClick={() => onPatch({ solo: !ch.solo })}
-        >
-          S
-        </button>
-        <button
-          type="button"
           className={`mx-btn mx-mute ${ch.muted ? "mx-on" : ""}`}
           aria-pressed={ch.muted}
-          title="Silencio"
+          title="Silencio del canal"
           onClick={() => onPatch({ muted: !ch.muted })}
         >
-          M
+          MUTE
         </button>
       </div>
       <PflButton k={`ch:${ch.id}`} label={ch.name} />
@@ -1966,10 +1932,10 @@ function BusStrip({
           type="button"
           className={`mx-btn mx-mute ${bus.muted ? "mx-on" : ""}`}
           aria-pressed={bus.muted}
-          title="Silencio"
+          title="Silencio del bus"
           onClick={() => onPatch({ muted: !bus.muted })}
         >
-          M
+          MUTE
         </button>
       </div>
       <PflButton k={`bus:${bus.id}`} label={bus.name} />

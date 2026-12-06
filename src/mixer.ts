@@ -455,7 +455,8 @@ export class SoundMixer {
     else this.deviceMix(DEFAULT_DEVICE).connect(this.programTap);
     this.monitorTap = monitorTap;
 
-    const anySolo = cfg.mixerChannels.some((c) => c.solo);
+    // Sin solo en sitio: callaba la antena por accidente (para escuchar está el PFL).
+    const anySolo = false;
     for (const ch of cfg.mixerChannels) {
       // Con algun canal en solo, los demas se callan (solo en el sitio).
       const open = !ch.muted && (!anySolo || !!ch.solo);

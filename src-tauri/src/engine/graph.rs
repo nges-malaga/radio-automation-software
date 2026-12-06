@@ -579,7 +579,8 @@ impl Plan {
         }
         let bus_ids: Vec<&str> = cfg.mixer_buses.iter().map(|b| b.id.as_str()).collect();
 
-        let any_solo = cfg.mixer_channels.iter().any(|c| c.solo);
+        // Sin solo en sitio: callaba la antena por accidente (para escuchar está el PFL).
+        let any_solo = false;
         let mut inputs: Vec<String> = Vec::new();
         let mut chans = Vec::new();
         for c in &cfg.mixer_channels {

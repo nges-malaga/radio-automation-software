@@ -116,7 +116,7 @@ fn pan_solo_sends_and_meters() {
     assert!(m.1 < 1e-6 && (m.2 - 0.5).abs() < 1e-3, "{m:?}");
     let s = meters.iter().find(|m| m.0 == "bus:S").unwrap();
     assert!((s.2 - 0.25).abs() < 1e-3);
-    // solo on x: m (and its pre send) go silent, x keeps playing
+    // solo guardado en x: ya no existe (callaba la antena); todo sigue sonando
     apply(&mut c, r#"{"mixerChannels":[
       {"id":"m","input":{"kind":"app","app":"music"},"output":{"kind":"device","id":"cardA"},"gainDb":0,"muted":false,"pan":1,
        "sends":[{"busId":"P","gainDb":0,"pre":true,"muted":false}]},
@@ -125,8 +125,7 @@ fn pan_solo_sends_and_meters() {
     for _ in 0..2 {
         c.render(2048, |plan, _, n| { for o in &plan.outs { lr.insert(o.device.clone(), (o.buf[(n - 1) * 2], o.buf[(n - 1) * 2 + 1])); } });
     }
-    assert_eq!(lr["cardA"], (0.0, 0.0));
-    assert_eq!(lr["cardP"], (0.0, 0.0));
+    assert!((lr["cardA"].1 - 0.5).abs() < 1e-3);
     assert!((lr["cardB"].1 - 0.5).abs() < 1e-3);
 }
 
