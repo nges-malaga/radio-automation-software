@@ -31,3 +31,37 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
 .mando-listen { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
 .mando-listen input[type=range] { width: 120px; }
+
+/* Consola a altura fija: sin desplazamiento vertical, solo horizontal. */
+.mando .mx-window { display: flex; flex-direction: column; }
+.mando .mx-embedded { margin: 0; }
+.mando .mx-bar { flex-wrap: nowrap; padding: 6px 8px 0; min-height: 40px; }
+.mando .mx-bar .tool-title { font-weight: 600; margin-right: 6px; }
+.mando .mx-bar-fill { flex: 1; }
+.mando .mx-bar .btn { min-height: 34px; }
+.mando .mx-strips { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.mando .mx-strip { height: 100%; }
+/* La cabecera (entrada, proceso, envíos) se reparte el sitio; si no cabe, se desliza dentro de la tira. */
+.mando .mx-top { flex: 1 1 0; min-height: 0 !important; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.mando .mx-fader-row { flex: 0 0 clamp(150px, 36vh, 330px); min-height: 0; }
+
+/* FX recogido: solo lo que está activo. */
+.mx-compact .mx-top .mx-label,
+.mx-compact .mx-fx-idle,
+.mx-compact .mx-fx-add,
+.mx-compact .mx-fx-off,
+.mx-compact .mx-send-add,
+.mx-compact .mx-lat,
+.mx-compact .mx-sec-insert:not(:has(.mx-slot-on)) { display: none !important; }
+.mx-compact .mx-fx-cell:not(:has(.mx-slot-on, .mx-fx-bypass)) { display: none; }
+.mx-compact .mx-section { gap: 2px; }
+.mx-compact .mx-top { gap: 3px; }
+
+/* Rueda de herramientas */
+.mx-gear-wrap { position: relative; }
+.mx-gear { font-size: 18px; width: 40px; padding: 0; }
+.mx-gear-shade { position: fixed; inset: 0; z-index: 60; }
+.mx-gear-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 61; display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  min-width: 200px; background: #171b22; border: 1px solid #2c3340; border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.mx-gear-menu .btn { justify-content: flex-start; min-height: 40px; font-size: 15px; }
+.mando .mx-board:not(.mx-compact) .mx-fader-row { flex-basis: clamp(120px, 26vh, 240px); }

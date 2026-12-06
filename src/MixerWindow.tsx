@@ -796,8 +796,9 @@ export function MixerWindow() {
   return (
     <PflCtx.Provider value={isNative ? pflApi : null}>
       <div className="tool-window mx-window">
-        <MixerTitle>{IS_MANDO && isNative && <MandoListen listening={listening} onToggle={setListening} />}</MixerTitle>
+        {!IS_MANDO && <MixerTitle />}
         <MixerBoard
+          lead={IS_MANDO ? <><span className="tool-title">Mixer</span>{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
           s={s}
           commit={commit}
           meters={meters}
@@ -863,7 +864,9 @@ function MixerBoard({
   insertInputs,
   outputs,
   onDetect,
+  lead,
 }: {
+  lead?: ReactNode;
   s: Settings;
   commit: (next: Settings) => void;
   meters: React.MutableRefObject<MeterMap>;
@@ -879,6 +882,12 @@ function MixerBoard({
   setVstHidden(s.vst?.hidden);
   // Latencia de los plugins (motor nativo): se mira cada 2 s.
   const [matching, setMatching] = useState(false);
+  // Mando: efectos recogidos (solo los activos) y herramientas en la rueda.
+  const [fxOpen, setFxOpen] = useState(() => IS_MANDO && localStorage.getItem("omnicaster.mando.fx") === "1");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  useEffect(() => {
+    if (IS_MANDO) localStorage.setItem("omnicaster.mando.fx", fxOpen ? "1" : "0");
+  }, [fxOpen]);
   const [lat, setLat] = useState<Record<string, number>>({});
   const anyPlugins = channels.some((c) => (c.plugins ?? []).length > 0) || buses.some((b) => (b.plugins ?? []).length > 0);
   useEffect(() => {
@@ -1069,9 +1078,29 @@ function MixerBoard({
   const masterDb = s.masterVolume <= 0.001 ? MIN_GAIN_DB : 20 * Math.log10(s.masterVolume);
 
   return (
-    <div className="mx-board">
+    <div className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""}`}>
       {matching && <MatchMics s={s} commit={commit} onClose={() => setMatching(false)} />}
       <div className="mx-bar">
+        {lead}
+        {IS_MANDO ? (
+          <>
+            <span className="mx-bar-fill" />
+            <button
+              type="button"
+              className={`btn btn-sm ${fxOpen ? "btn-accent" : ""}`}
+              title="Muestra todas las ranuras de proceso (insert, FX y envíos). Recogido solo se ven las activas."
+              onClick={() => setFxOpen((v) => !v)}
+            >
+              FX {fxOpen ? "▴" : "▾"}
+            </button>
+            <span className="mx-gear-wrap">
+              <button type="button" className={`btn btn-sm mx-gear ${toolsOpen ? "btn-accent" : ""}`} aria-label="Herramientas" title="Herramientas" onClick={() => setToolsOpen((v) => !v)}>
+                ⚙
+              </button>
+              {toolsOpen && (
+                <>
+                  <div className="mx-gear-shade" onClick={() => setToolsOpen(false)} />
+                  <div className="mx-gear-menu" onClick={() => setToolsOpen(false)}>
         <button type="button" className="btn btn-sm" onClick={() => addChannel()}>
           + Canal
         </button>
@@ -1090,6 +1119,34 @@ function MixerBoard({
           <button type="button" className="btn btn-sm" title="Mide la voz de cada locutor y deja todos los micros al mismo nivel y con el mismo color" onClick={() => setMatching(true)}>
             Igualar micros
           </button>
+        )}
+                  </div>
+                </>
+              )}
+            </span>
+          </>
+        ) : (
+          <>
+        <button type="button" className="btn btn-sm" onClick={() => addChannel()}>
+          + Canal
+        </button>
+        <button type="button" className="btn btn-sm" onClick={addBus}>
+          + Bus
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          title="Pide permiso para ver los nombres de las entradas y vuelve a buscar tarjetas"
+          onClick={onDetect}
+        >
+          Detectar entradas
+        </button>
+        {isNative && (
+          <button type="button" className="btn btn-sm" title="Mide la voz de cada locutor y deja todos los micros al mismo nivel y con el mismo color" onClick={() => setMatching(true)}>
+            Igualar micros
+          </button>
+        )}
+          </>
         )}
         {!IS_MANDO && <label className="mx-engine" title="Nativo: todo el audio (música, entradas, cue, llamadas) se mezcla en OmniCaster y va a las tarjetas por su nombre del sistema. Web: el motor de la ventana (solo estéreo por tarjeta).">
           Motor{" "}
@@ -1143,7 +1200,7 @@ function MixerBoard({
             </button>
           </div>
         ))}
-        <div className="mx-note">
+        {!IS_MANDO && <div className="mx-note">
           <span>
             <strong>Streaming recibe:</strong>{" "}
             {streamFeeds.length > 0
@@ -1151,7 +1208,7 @@ function MixerBoard({
               : "nada enrutado; los encoders reciben una copia de la salida predeterminada"}
             . El detector de silencio mide esta señal.
           </span>
-        </div>
+        </div>}
       </div>
       <div className="mx-strips" ref={stripsRef}>
         {channels.length === 0 && buses.length === 0 && (
@@ -1458,7 +1515,7 @@ function ChannelStrip({
         </Pop>
       </div>
 
-      <div className="mx-section">
+      <div className="mx-section mx-sec-insert">
         <span className="mx-label">INSERT</span>
         <button
           type="button"
@@ -1562,7 +1619,7 @@ function ChannelStrip({
             <button
               key={i}
               type="button"
-              className={`mx-slot ${sd ? (sd.muted ? "mx-slot-muted" : "mx-slot-send") : ""}`}
+              className={`mx-slot ${sd ? (sd.muted ? "mx-slot-muted" : "mx-slot-send") : "mx-send-add"}`}
               title={sd ? (sd.busId === IA_SEND ? "Envío a la escucha de la IA (Whisper)" : undefined) : "Añadir un envío a un bus o a la IA"}
               onClick={() => setPop(sd ? `send:${i}` : pop === "send:new" ? "" : "send:new")}
             >
@@ -1811,7 +1868,7 @@ function BusStrip({
           Bus {bus.name}
         </span>
       </div>
-      <div className="mx-section">
+      <div className="mx-section mx-sec-insert">
         <span className="mx-label">INSERT</span>
         <button
           type="button"
