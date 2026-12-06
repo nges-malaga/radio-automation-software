@@ -76,6 +76,10 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
       onToggle(false);
       return;
     }
+    // iOS: con el modo silencio activado, Web Audio solo suena por cascos.
+    // Se pide sesión de «reproducción» (como una app de música), que suena
+    // por el altavoz aunque el iPad esté en silencio.
+    unmuteIos();
     // Safari: el audio se arranca al tocar.
     if (!ctxRef.current) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -158,4 +162,39 @@ async function makeSink(ctx: AudioContext, dest: AudioNode): Promise<Sink> {
       node.disconnect();
     },
   };
+}
+
+let silentEl: HTMLAudioElement | null = null;
+function unmuteIos() {
+  const nav = navigator as Navigator & { audioSession?: { type: string } };
+  try {
+    if (nav.audioSession) nav.audioSession.type = "playback";
+  } catch {
+    /* Safari antiguo */
+  }
+  // Safari < 17: un <audio> en bucle (silencio) cambia la sesión a reproducción.
+  if (!silentEl) {
+    const sr = 8000;
+    const n = sr / 2;
+    const b = new ArrayBuffer(44 + n);
+    const v = new DataView(b);
+    const w = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF");
+    v.setUint32(4, 36 + n, true);
+    w(8, "WAVEfmt ");
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true);
+    v.setUint32(28, sr, true);
+    v.setUint16(32, 1, true);
+    v.setUint16(34, 8, true);
+    w(36, "data");
+    v.setUint32(40, n, true);
+    new Uint8Array(b, 44).fill(128);
+    silentEl = new Audio(URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
+    silentEl.loop = true;
+    silentEl.setAttribute("playsinline", "");
+  }
+  void silentEl.play().catch(() => undefined);
 }
