@@ -96,3 +96,30 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando-live-head { display: flex; gap: 8px; align-items: stretch; }
 .mando-live-head > .mando-tabs { flex-direction: column; justify-content: center; }
 .mando-live-head > .livebar { flex: 1; min-width: 0; }
+
+/* Biblioteca en el directo del iPad: a la derecha de la playlist. */
+.mando-lib-btn { flex: 0 0 auto; width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--line-strong, #2c3340); border-radius: 10px; background: var(--panel, #151a21); color: var(--text-dim); font-size: 13px; font-weight: 600; }
+.mando-lib-btn span { font-size: 22px; line-height: 1; }
+.mando-lib-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mando-live-list.with-lib { flex-direction: row; gap: 8px; }
+.mando-live-list.with-lib > :first-child { flex: 1 1 auto; min-width: 0; }
+.mlib { flex: 0 0 min(400px, 42vw); display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line, #232a35); border-radius: 10px; background: var(--panel, #151a21); overflow: hidden; }
+.mlib-head { display: flex; gap: 6px; padding: 8px; }
+.mlib-head input { flex: 1; height: 38px; font-size: 16px; padding: 0 10px; }
+.mlib-hint { padding: 0 10px 6px; font-size: 11.5px; color: var(--text-faint); }
+.mlib-list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.mlib-empty { padding: 20px; text-align: center; color: var(--text-faint); }
+.mlib-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--line, #232a35); }
+.mlib-drag { flex: 0 0 auto; width: 28px; height: 36px; display: grid; place-items: center; font-size: 18px; color: var(--text-faint); touch-action: none; }
+.mlib-cover { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 4px; background: var(--panel-2, #1b1f27); overflow: hidden; }
+.mlib-cover img { width: 100%; height: 100%; object-fit: cover; }
+.mlib-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mlib-title, .mlib-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlib-title { font-size: 13.5px; font-weight: 600; }
+.mlib-artist { font-size: 11.5px; color: var(--text-faint); }
+.mlib-acts { display: flex; gap: 4px; flex: 0 0 auto; }
+.mlib-acts .btn { min-height: 34px; padding: 0 9px; }
+.mlib-ok { flex: 0 0 auto; color: var(--live, #22c55e); font-weight: 600; font-size: 13px; }
+/* Asa para arrastrar filas de la playlist con el dedo. */
+.mando .plrow-drag { touch-action: none; font-size: 16px; cursor: grab; display: inline-grid; place-items: center; }

@@ -32,7 +32,8 @@ export function LiveBar({
   recSecs = null,
 }: LiveBarProps) {
   const active = programs.find((program) => program.id === activeId) ?? null;
-  const others = programs.filter((program) => program.id !== activeId);
+  // Todos los programas, en el orden de Ajustes › Programas; el elegido se resalta.
+  const others = programs;
 
   return (
     <div className={`livebar ${live ? "live" : "idle"}`} role="region" aria-label="Programa en directo">
@@ -57,9 +58,10 @@ export function LiveBar({
             <button
               key={program.id}
               type="button"
-              className="livebar-chip"
-              title={`Poner «${program.name}» en antena`}
-              onClick={() => onSelect(program.id)}
+              className={`livebar-chip ${program.id === activeId ? "livebar-chip-on" : ""}`}
+              aria-pressed={program.id === activeId}
+              title={program.id === activeId ? `«${program.name}» es el programa elegido` : `Poner «${program.name}» en antena`}
+              onClick={() => program.id !== activeId && onSelect(program.id)}
             >
               {program.cover ? (
                 <img src={trackUrl({ file: program.cover })} alt="" />

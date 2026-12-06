@@ -1,5 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
+import { MandoLibrary } from "./Library";
+import { trackUrl } from "../api";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
 import { LiveBar } from "../components/LiveBar";
@@ -52,7 +54,12 @@ const run = (what: string, ...args: unknown[]) =>
 /** Directo en el mando: programa, lo que suena, la playlist y el transporte, como en Studio. */
 export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   const [snap, setSnap] = useState<LiveSnap | null>(null);
-  const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null }>({ cur: 0, total: 0, spinning: false });
+  type Cue = { title: string; artist: string; cover: string; playing: boolean; pos: number; from: number; to: number } | null;
+  const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null; preview?: Cue }>({ cur: 0, total: 0, spinning: false });
+  const [lib, setLib] = useState(() => localStorage.getItem("omnicaster.mando.lib") === "1");
+  useEffect(() => {
+    localStorage.setItem("omnicaster.mando.lib", lib ? "1" : "0");
+  }, [lib]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
   const tabs = useContext(MandoTabsCtx);
@@ -76,7 +83,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
     const retry = window.setInterval(() => (gotSnap && gotSettings ? window.clearInterval(retry) : load()), 1000);
     const offs = [
       listen<LiveSnap>("mando://live", (e) => setSnap(e.payload)),
-      listen<{ cur: number; total: number; spinning: boolean; recSecs?: number | null }>("mando://pos", (e) => setPos(e.payload)),
+      listen<{ cur: number; total: number; spinning: boolean; recSecs?: number | null; preview?: Cue }>("mando://pos", (e) => setPos(e.payload)),
       onMainState<{ settings: Settings }>((s) => s?.settings && setSettings(s.settings)),
     ];
     return () => {
@@ -103,6 +110,10 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
           onOpenAudience={() => setAudience(true)}
           recSecs={pos.recSecs ?? null}
         />
+        <button type="button" className={`mando-lib-btn ${lib ? "on" : ""}`} onClick={() => setLib((v) => !v)} aria-pressed={lib}>
+          <span aria-hidden="true">♫</span>
+          Biblioteca
+        </button>
         </div>
         <DeckZone
           title={d.title}
@@ -120,7 +131,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
           onSeek={(s) => run("seek", s)}
         />
       </div>
-      <div className="mando-live-list">
+      <div className={`mando-live-list ${lib ? "with-lib" : ""}`}>
         <PlaylistZone
           playlists={snap.playlists.map((p) => ({ ...p, trackIds: [] }))}
           activeId={snap.viewId}
@@ -153,13 +164,14 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
           onPlayRow={(i) => run("play", i)}
           onReorder={(a, b) => run("reorder", a, b)}
           onRemove={(i) => run("remove", i)}
-          onDropTrack={() => undefined}
           blocks={snap.blocks}
-          onPreview={() => window.alert("La preescucha se hace en Studio.")}
+          onPreview={(i) => run("cue-row", i)}
           onEditMeta={() => window.alert("Los datos de la pista se editan en Studio.")}
           onEditCuts={() => window.alert("Los cortes se editan en Studio.")}
           onToggleBlock={(trackId, blockId) => run("toggle-block", trackId, blockId)}
+          onDropTrack={(trackId, at) => run("add", trackId, at)}
         />
+        {lib && <MandoLibrary onClose={() => setLib(false)} run={run} />}
       </div>
       <PlayerBar
         onOpenMixer={onOpenMixer}
@@ -177,10 +189,10 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
         onAutopilot={(on) => run("autopilot", on)}
         onDefaultBlockChange={(id) => run("rotation", id)}
         onFadeChange={(s) => run("fade", s)}
-        preview={null}
-        onPreviewToggle={() => undefined}
-        onPreviewStop={() => undefined}
-        onPreviewSeek={() => undefined}
+        preview={pos.preview ? { ...pos.preview, cover: pos.preview.cover ? trackUrl({ file: pos.preview.cover }) : "" } : null}
+        onPreviewToggle={() => run("cue-toggle")}
+        onPreviewStop={() => run("cue-stop")}
+        onPreviewSeek={(f) => run("cue-seek", f)}
         autoPreview={false}
         onAutoPreview={() => undefined}
       />

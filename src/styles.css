@@ -1143,6 +1143,8 @@ span.mwait {
   place-items: center;
 }
 .livebar-chip:hover { border-color: var(--accent); }
+.livebar-chip-on { border: 2px solid var(--accent); box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35); cursor: default; transform: scale(1.08); }
+.livebar.live .livebar-chip-on { border-color: var(--live-red, #ef4444); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35); }
 .livebar-chip img { width: 100%; height: 100%; object-fit: cover; }
 .livebar-chip-txt { font-size: 12px; font-weight: 700; }
 
@@ -5510,3 +5512,27 @@ label .help-inline { margin-left: 6px; }
 /* Igualar micros */
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .mx-match-table th, .mx-match-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+
+/* Barra inferior compacta: etiquetas pequeñas encima de cada control, todo a la
+   misma altura y el botón de la consola dentro de la fila (no encima del cue). */
+.playerbar { justify-content: flex-start; gap: 14px; padding: 8px 14px; min-width: 0; }
+.playerbar > .pb-group:first-child { margin-left: auto; }
+.pb-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.pb-stack .seg-btn { padding: 0 11px; height: 30px; }
+.pb-switch.pb-stack { padding: 0 4px; gap: 4px; }
+.pb-switch.pb-stack .switch-track { margin: 6px 0; }
+.pb-autodj-label { display: inline-flex; align-items: center; gap: 3px; }
+.switch-on .pb-autodj-label { color: var(--accent); }
+.pb-autodj { gap: 10px; }
+.pb-select { height: 30px; min-width: 120px; max-width: 170px; }
+.pb-preview { flex: 0 1 360px; min-width: 200px; max-width: 420px; height: 48px; }
+.pb-mixer { position: static; transform: none; flex: 0 0 auto; margin-left: auto; width: 44px; height: 44px; }
+.pb-mixer:active { transform: translateY(1px); }
+@media (max-width: 1150px) {
+  .playerbar { gap: 10px; padding: 8px 10px; }
+  .playerbar .pb-divider { display: none; }
+  .playerbar .round-btn { width: 34px; height: 34px; }
+  .playerbar .big-play { width: 46px; height: 46px; }
+  .pb-select { min-width: 100px; max-width: 140px; }
+  .pb-preview { min-width: 170px; }
+}

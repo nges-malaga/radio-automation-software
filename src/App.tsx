@@ -4180,6 +4180,22 @@ export default function App() {
     },
     // Mando (iPad): el directo (playlist, programas y transporte) como en Studio.
     mandoLive: () => mandoLiveRef.current,
+    // Biblioteca del iPad: busca por título, artista o álbum (sin acentos).
+    mandoSearch: (q: string, limit = 80) => {
+      const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const words = fold(String(q ?? "")).split(/\s+/).filter(Boolean);
+      const out: { id: string; title: string; artist: string; album: string; cover: string; durationSecs: number }[] = [];
+      for (const t of tracksRef.current) {
+        if (t.disabled || t.missing) continue;
+        if (words.length) {
+          const hay = fold(`${t.title} ${t.artist} ${t.album} ${t.genre}`);
+          if (!words.every((w) => hay.includes(w))) continue;
+        }
+        out.push({ id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover ?? "", durationSecs: effectiveDuration(t) });
+        if (out.length >= Math.min(300, Number(limit) || 80)) break;
+      }
+      return out;
+    },
     mandoDo: async (what: string, a: unknown[] = []) => {
       const n = (i: number) => Number(a[i] ?? -1);
       const confirmed = async (fn: () => Promise<void> | void) => {
@@ -4207,6 +4223,25 @@ export default function App() {
         case "clear-list": return confirmed(clearActivePlaylist);
         case "remove-list": return confirmed(removeActivePlaylist);
         case "toggle-block": return toggleRowBlock(String(a[0] ?? ""), String(a[1] ?? ""));
+        // Cue desde el iPad: suena por el canal del cue de Studio.
+        case "cue-row": return previewRow(n(0));
+        case "cue-track": {
+          const t = tracksRef.current.find((x) => x.id === String(a[0] ?? ""));
+          return t ? startPreview(t) : undefined;
+        }
+        case "cue-toggle": return togglePreview();
+        case "cue-stop": return stopPreview();
+        case "cue-seek": return seekPreview(Number(a[0] ?? 0));
+        // Biblioteca del iPad: a la lista que se ve, en `at` (-1 = detrás de la que suena, o al final).
+        case "add": {
+          const id = String(a[0] ?? "");
+          let at = n(1);
+          if (at < 0) {
+            const air = viewIdRef.current === activeIdRef.current;
+            at = air && playingRowRef.current >= 0 ? playingRowRef.current + 1 : viewRowsRef.current.length;
+          }
+          return dropTrackAt(id, at);
+        }
         case "toggle-play": return void togglePlay();
         case "next": return void next();
         case "prev": return void prev();
@@ -4577,18 +4612,21 @@ export default function App() {
   useEffect(() => {
     if (mandoOn) void emitEvent("mando://live", mandoLiveRef.current);
   }, [mandoLiveKey, mandoOn]);
-  const mandoPosRef = useRef({ pos, liveRun, paused, playingRow, recSecs });
-  mandoPosRef.current = { pos, liveRun, paused, playingRow, recSecs };
+  const mandoPosRef = useRef({ pos, liveRun, paused, playingRow, recSecs, preview });
+  mandoPosRef.current = { pos, liveRun, paused, playingRow, recSecs, preview };
   useEffect(() => {
     if (!mandoOn) return;
     const t = window.setInterval(() => {
-      const { pos: p, liveRun: lr, paused: pa, playingRow: pr, recSecs: rs } = mandoPosRef.current;
+      const { pos: p, liveRun: lr, paused: pa, playingRow: pr, recSecs: rs, preview: pv } = mandoPosRef.current;
       const now = Date.now();
       void emitEvent("mando://pos", {
         cur: lr ? Math.max(0, (now - lr.startedAt) / 1000) : p.cur,
         total: lr ? (lr.endsAt - lr.startedAt) / 1000 : p.total,
         spinning: lr ? true : !pa && pr >= 0,
         recSecs: rs,
+        preview: pv
+          ? { title: pv.track.title, artist: pv.track.artist, cover: pv.track.cover ?? "", playing: pv.playing, pos: pv.pos, from: pv.from, to: pv.to }
+          : null,
       });
     }, 1000);
     return () => window.clearInterval(t);

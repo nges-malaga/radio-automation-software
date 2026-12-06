@@ -548,6 +548,20 @@ export function PlaylistZone({
               </div>
               <span className="col-dur">{fmtDur(r.durationSecs)}</span>
               <div className="plrow-acts">
+                {IS_MANDO && (
+                  <span
+                    className="act-btn plrow-drag"
+                    aria-label={`Arrastrar ${r.title}`}
+                    title="Arrastra para moverla en la lista"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      endPress();
+                      beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
+                    }}
+                  >
+                    ⠿
+                  </span>
+                )}
                 <button type="button" className="act-btn" onClick={() => onReorder(i, i - 1)} disabled={i === 0} aria-label={`Subir ${r.title}`}>
                   <IconUp size={13} />
                 </button>

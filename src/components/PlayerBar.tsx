@@ -1,3 +1,4 @@
+import { IS_MANDO } from "../platform";
 import { IconPlay, IconPause, IconNext, IconPrev, IconBolt, IconSliders, IconX } from "../icons";
 import type { Block } from "../types";
 
@@ -90,9 +91,8 @@ export function PlayerBar({
       <div className="pb-divider" />
 
       <div className="pb-autodj">
-      <label className={`pb-switch ${autopilot ? "switch-on" : ""}`} title="Rellena la lista solo, respetando las reglas de rotación">
-        <IconBolt size={15} />
-        <span className="pb-switch-label">AUTODJ</span>
+      <label className={`pb-stack pb-switch ${autopilot ? "switch-on" : ""}`} title="Rellena la lista solo, respetando las reglas de rotación">
+        <span className="pb-mini-label pb-autodj-label"><IconBolt size={11} /> AutoDJ</span>
         <span className="switch-track"><span className="switch-knob" /></span>
         <input
           type="checkbox"
@@ -132,8 +132,8 @@ export function PlayerBar({
 
       <div className="pb-divider" />
 
-      <div className="pb-group-seg" role="group" aria-label="Duración del crossfade">
-        <span className="pb-label">CROSSFADE</span>
+      <div className="pb-stack" role="group" aria-label="Duración del crossfade">
+        <span className="pb-mini-label">Crossfade</span>
         <div className="seg">
           {FADE_OPTIONS.map((s) => (
             <button
@@ -202,15 +202,19 @@ export function PlayerBar({
         ) : (
           <span className="pb-label pb-preview-empty" title="Haz clic en una canción de la biblioteca para escucharla">CUE</span>
         )}
-        <button
+        {!IS_MANDO && <button
           type="button"
           className={`pb-preview-auto ${autoPreview ? "pb-preview-auto-on" : ""}`}
           aria-pressed={autoPreview}
           onClick={() => onAutoPreview(!autoPreview)}
-          title={autoPreview ? "Autoescucha activada: al hacer clic en una canción de la biblioteca suena aquí" : "Autoescucha desactivada"}
+          title={
+            autoPreview
+              ? "Autoescucha activada: un clic en una canción de la biblioteca la pone en el cue (sin doble clic ni menú)"
+              : "Autoescucha desactivada: activa para que un clic en una canción de la biblioteca la ponga en el cue"
+          }
         >
           AUTO
-        </button>
+        </button>}
         {cuePfl !== null && (
           <button
             type="button"
