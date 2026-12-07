@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fold } from "../fold";
 import { fsList, fsPlaces, type FsEntry, type FsListing, type FsPlace } from "../api";
 import { beginDrag } from "../dnd";
 import type { Block, Track } from "../types";
@@ -125,8 +126,8 @@ export function ExplorerView({
 
   const entries = useMemo(() => {
     const list = listing?.entries ?? [];
-    const q = query.trim().toLowerCase();
-    return q ? list.filter((e) => e.name.toLowerCase().includes(q)) : list;
+    const q = fold(query.trim());
+    return q ? list.filter((e) => fold(e.name).includes(q)) : list;
   }, [listing, query]);
   const files = entries.filter((e) => !e.dir);
   const newCount = files.filter((f) => !known.has(norm(f.path))).length;

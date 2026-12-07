@@ -1,4 +1,5 @@
 import { WindowControls } from "./components/WindowControls";
+import { fold } from "./fold";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -5468,12 +5469,12 @@ export default function App() {
         if (!aiRemoteRef.current.busy) setAiRemote({ busy: false, msgs: [] });
         break;
       case "librarySearch": {
-        const q = String(c.q ?? "").trim().toLowerCase();
+        const q = fold(String(c.q ?? "").trim());
         setLibraryHits(
           q.length < 2
             ? []
             : tracksRef.current
-                .filter((t) => !t.missing && !t.disabled && `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q))
+                .filter((t) => !t.missing && !t.disabled && fold(`${t.title} ${t.artist} ${t.album}`).includes(q))
                 .slice(0, 80),
         );
         break;

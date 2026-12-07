@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { fold } from "../fold";
 import type { Playlist, Track } from "../types";
 import { Help } from "../components/Help";
 
@@ -48,9 +49,9 @@ export function PlaylistEditor({
   const total = rows.reduce((a, r) => a + (r.t ? playable(r.t) : 0), 0);
 
   const hits = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const s = fold(q.trim());
     if (s.length < 2) return [];
-    return tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(s)).slice(0, 40);
+    return tracks.filter((t) => fold(`${t.title} ${t.artist} ${t.album}`).includes(s)).slice(0, 40);
   }, [q, tracks]);
 
   const change = (ids: string[], meta: Playlist["meta"]) => pl && onSave({ ...pl, trackIds: ids, meta });

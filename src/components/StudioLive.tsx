@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fold } from "../fold";
 import { cloudNode, type LiveState } from "../cloud";
 import type { Track } from "../types";
 import { closeOnBackdrop } from "../backdrop";
@@ -36,9 +37,9 @@ export function StudioLive({
   }, []);
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const hits = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const s = fold(q.trim());
     if (s.length < 2) return [];
-    return tracks.filter((t) => !t.disabled && `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(s)).slice(0, 30);
+    return tracks.filter((t) => !t.disabled && fold(`${t.title} ${t.artist} ${t.album}`).includes(s)).slice(0, 30);
   }, [q, tracks]);
 
   const send = async (cmd: Record<string, unknown>, ok?: string) => {

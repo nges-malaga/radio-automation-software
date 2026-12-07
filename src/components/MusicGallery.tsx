@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { fold } from "../fold";
 import { artistImage, trackUrl } from "../api";
 import type { Track } from "../types";
 
@@ -257,8 +258,8 @@ export function MusicGallery({
       }
       list = [...map.values()];
     }
-    const q = query.trim().toLowerCase();
-    if (q) list = list.filter((c) => `${c.title} ${c.sub}`.toLowerCase().includes(q));
+    const q = fold(query.trim());
+    if (q) list = list.filter((c) => fold(`${c.title} ${c.sub}`).includes(q));
     return list.sort((a, b) =>
       view === "genres" ? b.count - a.count || a.title.localeCompare(b.title, "es") : a.title.localeCompare(b.title, "es"),
     );

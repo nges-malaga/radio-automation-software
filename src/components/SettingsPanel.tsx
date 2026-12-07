@@ -1,4 +1,5 @@
 import { CloudTab } from "./CloudTab";
+import { fold } from "../fold";
 import { ApiTab } from "./ApiTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { BackupTab } from "./BackupTab";
@@ -1349,7 +1350,7 @@ function CampaignEditor({
   importing: boolean;
   onImport: () => Promise<void>;
 }) {
-  const q = search.trim().toLowerCase();
+  const q = fold(search.trim());
   const [spotBlock, setSpotBlock] = useState("");
   const options = useMemo(
     () =>
@@ -1359,7 +1360,7 @@ function CampaignEditor({
         .filter(
           (t) =>
             !q ||
-            [t.title, t.artist, t.album].join(" ").toLowerCase().includes(q),
+            fold([t.title, t.artist, t.album].join(" ")).includes(q),
         )
         .slice(0, 80),
     [byId, draft.trackIds, q, spotBlock],

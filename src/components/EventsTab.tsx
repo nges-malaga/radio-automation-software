@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fold } from "../fold";
 import { eventToCampaign, eventToCampaignBlocker } from "../convertSchedule";
 import { DEFAULT_AIR_MINS, DEFAULT_EVENT_DAYS, DEFAULT_SLOT_DAYS, isArchive, isLatest, isPooled, pickLatest, randomPool } from "../eventPick";
 import type {
@@ -592,7 +593,7 @@ function EventEditor({
   importing: boolean;
   onImport: () => Promise<void>;
 }) {
-  const q = search.trim().toLowerCase();
+  const q = fold(search.trim());
   const selected = byId.get(draft.trackId);
   const [trackBlock, setTrackBlock] = useState("");
   const random = isPooled(draft);
@@ -605,7 +606,7 @@ function EventEditor({
         .filter((track) => !trackBlock || track.blocks.includes(trackBlock))
         .filter(
           (track) =>
-            !q || [track.title, track.artist, track.album].join(" ").toLowerCase().includes(q),
+            !q || fold([track.title, track.artist, track.album].join(" ")).includes(q),
         )
         .slice(0, 80),
     [byId, draft.trackId, q, trackBlock],

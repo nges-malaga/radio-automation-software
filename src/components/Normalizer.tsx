@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { fold } from "../fold";
 import type { DragEvent } from "react";
 import { analyzeTrack, confirmAsk, moveTracksBlock, setTrackBlocks, trackLinksLookup, updateTrack } from "../api";
 import { PLATFORMS, linksCount } from "../platformLinks";
@@ -55,9 +56,8 @@ function normDir(p: string): string {
 function matchesSearch(t: Track, q: string): boolean {
   if (!q) return true;
   const hay = [t.title, t.artist, t.album, t.genre, t.year, ...t.tags, t.file]
-    .join(" ")
-    .toLowerCase();
-  return hay.includes(q);
+    .join(" ");
+  return fold(hay).includes(q);
 }
 
 function fmtTrim(secs: number): string {
@@ -150,6 +150,8 @@ function Pane({
   const [dups, setDups] = useState<{ key: string; label: string } | "all" | null>(null);
   // Fusionar: las fichas que se van a juntar en una.
   const [merging, setMerging] = useState<Track[] | null>(null);
+  const dupOf = useMemo(() => dupGroups(tracks), [tracks]);
+  const dupKey = (t: Track) => dupOf.get(t.id) ?? "";
   const dupsOf = (t: Track) => {
     const k = dupKey(t);
     return k ? tracks.filter((x) => dupKey(x) === k) : [t];
@@ -171,7 +173,7 @@ function Pane({
       if (k) m.set(k, (m.get(k) ?? 0) + 1);
     }
     return m;
-  }, [tracks]);
+  }, [tracks, dupOf]);
   const ctxRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const el = ctxRef.current;
@@ -225,7 +227,7 @@ function Pane({
   }, [mode, pick, blocks]);
   useEffect(() => onView(side, view), [side, view, onView]);
 
-  const q = search.trim().toLowerCase();
+  const q = fold(search.trim());
 
   const base = useMemo(() => {
     if (!pick) return tracks;
@@ -573,7 +575,7 @@ function Pane({
             <div className="ndups">
               <span>
                 {dups === "all"
-                  ? `Canciones repetidas en la biblioteca (mismo título y artista): ${visible.length}`
+                  ? `Canciones repetidas en la biblioteca (mismo título, artista y duración): ${visible.length}`
                   : `Duplicados de «${dups.label}»: ${visible.length}`}{" "}
                 · la de mejor calidad, arriba en cada grupo
               </span>
@@ -859,23 +861,59 @@ function Pane({
   );
 }
 
-/** Clave para detectar repetidas: título y artista principal, sin acentos,
- *  mayúsculas, signos ni «(feat. …)», «(Official Video)», «- Remastered»… */
-function dupKey(t: Track): string {
-  const fold = (x: string) =>
-    x
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/\((feat|ft|con|with|official|video|audio|lyric|letra|remaster|live|en vivo)[^)]*\)/g, " ")
-      .replace(/\[[^\]]*\]/g, " ")
-      .replace(/\s-\s.*(remaster|radio edit).*$/g, " ")
-      .replace(/\b(feat|ft)\.?\s.*$/g, " ")
-      .replace(/[^a-z0-9ñ]+/g, " ")
-      .trim();
-  const title = fold(t.title || "");
-  const artist = fold((t.artist || "").split(/,|&|\sy\s|\sx\s|\bfeat\b|\bft\b/i)[0] || "");
-  return title ? `${title}|${artist}` : "";
+/** Repetidas: mismo título (sin tildes, mayúsculas, signos ni lo que va entre
+ *  paréntesis o corchetes o tras « - »: «(live)», «- Live», «(feat. …)»,
+ *  «- Remastered 2011»…), mismo artista principal (o sin artista) y la misma
+ *  duración (±3 s). Devuelve el grupo de cada ficha (vacío = sin grupo). */
+const DUP_SECS = 3;
+function dupTitle(t: Track): string {
+  const raw = t.title || (t.originalName || "").replace(/\.[a-z0-9]{2,5}$/i, "");
+  return fold(raw)
+    .replace(/^\s*\d{1,3}\s*[-.)_]?\s+/, " ")
+    .replace(/\([^)]*\)?/g, " ")
+    .replace(/\[[^\]]*\]?/g, " ")
+    .replace(/\s[-–—]\s.*$/, " ")
+    .replace(/\b(feat|ft)\b\.?.*$/, " ")
+    .replace(/[^a-z0-9ñ]+/g, " ")
+    .trim();
+}
+function dupArtist(t: Track): string {
+  return fold((t.artist || "").split(/,|&|;|\/|\sy\s|\sx\s|\bfeat\b|\bft\b|\bvs\b/i)[0] || "")
+    .replace(/^the\s+/, "")
+    .replace(/[^a-z0-9ñ]+/g, " ")
+    .trim();
+}
+export function dupGroups(tracks: Track[]): Map<string, string> {
+  const byTitle = new Map<string, Track[]>();
+  for (const t of tracks) {
+    const k = dupTitle(t);
+    if (!k) continue;
+    const l = byTitle.get(k);
+    if (l) l.push(t);
+    else byTitle.set(k, [t]);
+  }
+  const out = new Map<string, string>();
+  for (const [title, list] of byTitle) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => a.durationSecs - b.durationSecs);
+    const groups: { first: number; artist: string; ids: string[] }[] = [];
+    for (const t of list) {
+      const a = dupArtist(t);
+      const d = t.durationSecs;
+      const g =
+        d > 0
+          ? groups.find((x) => Math.abs(d - x.first) <= DUP_SECS && (!a || !x.artist || a === x.artist))
+          : undefined;
+      if (g) {
+        g.ids.push(t.id);
+        if (!g.artist) g.artist = a;
+      } else groups.push({ first: d, artist: a, ids: [t.id] });
+    }
+    groups.forEach((g, n) => {
+      if (g.ids.length > 1) for (const id of g.ids) out.set(id, `${title}#${n}`);
+    });
+  }
+  return out;
 }
 
 type LibSort = "title" | "artist" | "album" | "genre" | "quality" | "duration" | "added" | "lufs" | "energy";

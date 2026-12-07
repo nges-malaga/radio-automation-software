@@ -1,4 +1,5 @@
 import { DeezerSearch } from "./DeezerSearch";
+import { fold } from "../fold";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { languageFlag, languageName } from "../languages";
 import type { AiSettings, Block, HistoryEntry, HourWindow, MediaType, PlaylistImportReport, Track, TrackLinks, TrackPatch } from "../types";
@@ -734,17 +735,10 @@ function MusicBrowserBase({
 
     if (filterCount(qfilter)) list = list.filter((t) => matchFilter(t, qfilter));
 
-    const q = query.trim().toLowerCase();
+    const q = fold(query.trim());
     if (q) {
-      list = list.filter(
-        (t) =>
-          t.title.toLowerCase().includes(q) ||
-          t.artist.toLowerCase().includes(q) ||
-          t.album.toLowerCase().includes(q) ||
-          t.genre.toLowerCase().includes(q) ||
-          t.year.includes(q) ||
-          t.tags.some((tag) => tag.toLowerCase().includes(q)) ||
-          t.originalName.toLowerCase().includes(q),
+      list = list.filter((t) =>
+        fold([t.title, t.artist, t.album, t.genre, t.year, ...t.tags, t.originalName].join("\u0002")).includes(q),
       );
     }
 
