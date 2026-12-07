@@ -15,7 +15,7 @@ import {
 } from "./components/MixerControls";
 import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
-import { callMain, onMainState } from "./bridge";
+import { callMain, onMainState, toolKind } from "./bridge";
 import { MandoTabsCtx } from "./platform";
 import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
@@ -1214,7 +1214,7 @@ function MixerBoard({
   return (
     <FaderHCtx.Provider value={startResize}>
     <div
-      className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""} ${IS_MANDO && faderH < 40 ? "mx-nofader" : ""}`}
+      className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""} ${IS_MANDO && faderH < 40 ? "mx-nofader" : ""} ${!IS_MANDO && toolKind() === "mixer" ? "mx-desk" : ""}`}
       style={IS_MANDO ? ({ "--mx-fh": `${faderH}px` } as React.CSSProperties) : undefined}
     >
       {matching && <MatchMics s={s} commit={commit} onClose={() => setMatching(false)} />}
