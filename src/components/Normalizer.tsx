@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fold } from "../fold";
 import type { DragEvent } from "react";
 import { analyzeTrack, confirmAsk, moveTracksBlock, setTrackBlocks, trackLinksLookup, updateTrack } from "../api";
@@ -19,6 +19,9 @@ import { EMPTY_FILTER, filterCount, matchFilter } from "../trackFilters";
 import type { TrackFilter } from "../trackFilters";
 import { languageFlag, languageName } from "../languages";
 import { MergeDialog } from "./MergeDialog";
+import { ContextMenu } from "./ContextMenu";
+import { TrackMetaEditor } from "./TrackMetaEditor";
+import { TrackDetailsModal } from "./TrackDetailsModal";
 
 /** Fecha de alta en la biblioteca, dd/mm/aa. */
 const fmtAlta = (secs?: number) =>
@@ -66,6 +69,12 @@ function fmtTrim(secs: number): string {
   return `${m}:${s.padStart(4, "0")}`;
 }
 
+function fmtMin(secs: number): string {
+  if (!Number.isFinite(secs) || secs <= 0) return "—";
+  const m = Math.floor(secs / 60);
+  return `${m}:${Math.floor(secs % 60).toString().padStart(2, "0")}`;
+}
+
 function fmtGain(v: number | null): string {
   if (v == null || !Number.isFinite(v)) return "—";
   const s = Math.abs(v).toFixed(1);
@@ -103,6 +112,9 @@ interface PaneProps {
   /** Quitar estas canciones de una lista (no se borran de la biblioteca) */
   onRemoveFromList: (ids: string[], blockId: string) => void;
   onToast: (msg: string) => void;
+  languages: string[];
+  /** Tras guardar metadatos: volver a leer la biblioteca */
+  onSavedMeta: () => Promise<void> | void;
 }
 
 function Pane({
@@ -125,6 +137,8 @@ function Pane({
   onFindLinks,
   onRemoveFromList,
   onToast,
+  languages,
+  onSavedMeta,
 }: PaneProps) {
   const [mode, setMode] = useState<Mode>("blocks");
   const [search, setSearch] = useState("");
@@ -174,25 +188,14 @@ function Pane({
     }
     return m;
   }, [tracks, dupOf]);
-  const ctxRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const el = ctxRef.current;
-    if (!ctx || !el) return;
-    const r = el.getBoundingClientRect();
-    el.style.top = `${Math.max(6, Math.min(ctx.y, window.innerHeight - r.height - 6))}px`;
-    el.style.left = `${Math.max(6, Math.min(ctx.x, window.innerWidth - r.width - 6))}px`;
-  }, [ctx]);
-  useEffect(() => {
-    if (!ctx) return;
-    const close = () => setCtx(null);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("blur", close);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", close);
-    };
-  }, [ctx]);
+  const [propsId, setPropsId] = useState("");
+  const [editMeta, setEditMeta] = useState<{ id: string; n: number } | null>(null);
+  // ‹ › en propiedades y en el editor: por lo que se ve en esta columna.
+  const navIds = (id: string) => {
+    const ids = visibleRef.current.map((t) => t.id);
+    return ids.includes(id) ? ids : [id];
+  };
+  const visibleRef = useRef<Track[]>([]);
   const [filter, setFilter] = useState<TrackFilter>(EMPTY_FILTER);
   const [pick, setPick] = useState(initialBlock);
   const firstMode = useRef(true);
@@ -342,6 +345,7 @@ function Pane({
     return map;
   }, [tracks]);
 
+  visibleRef.current = visible;
   const allVisibleSelected = visible.length > 0 && visible.every((t) => selected.has(t.id));
 
   const toggle = (id: string) => {
@@ -593,6 +597,7 @@ function Pane({
             />
             <span />
             <span>Canción</span>
+            <span className="nright">Tiempo</span>
             <span className="nright">LUFS</span>
             <span className="nright">Ganancia</span>
             <span />
@@ -677,6 +682,9 @@ function Pane({
                       {t.trimManual && <em> · recorte manual</em>}
                     </span>
                   </div>
+                  <span className="ntime" title={t.trimStart > 0.05 || t.trimEnd != null ? `Archivo ${fmtTrim(t.durationSecs)} · suena ${fmtTrim(effectiveDuration(t))}` : undefined}>
+                    {fmtMin(effectiveDuration(t))}
+                  </span>
                   <span
                     className={`nlufs ${
                       t.limited ? "nlufs-limited" : t.lufs == null ? "nlufs-none" : ""
@@ -716,9 +724,7 @@ function Pane({
       </div>
 
       {ctx && (
-        <div className="ctx-backdrop" onMouseDown={() => setCtx(null)} onContextMenu={(e) => (e.preventDefault(), setCtx(null))}>
-          <div className="ctx-menu" ref={ctxRef} style={{ left: ctx.x, top: ctx.y }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="ctx-title">{ctx.t.title || ctx.t.originalName || "Sin título"}</div>
+        <ContextMenu x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} title={ctx.t.title || ctx.t.originalName || "Sin título"}>
             {(() => {
               const t = ctx.t;
               const go = (fn: () => void) => () => {
@@ -739,7 +745,10 @@ function Pane({
                     Añadir al final de la playlist
                   </button>
                   <div className="ctx-sep" />
-                  <button type="button" className="ctx-item" onClick={go(() => main("edit-meta", t.id))}>
+                  <button type="button" className="ctx-item" onClick={go(() => setPropsId(t.id))}>
+                    Propiedades…
+                  </button>
+                  <button type="button" className="ctx-item" onClick={go(() => setEditMeta({ id: t.id, n: Date.now() }))}>
                     Editar metadatos…
                   </button>
                   <button type="button" className="ctx-item" onClick={go(() => onTrim(t.id))}>
@@ -805,8 +814,32 @@ function Pane({
                 </>
               );
             })()}
-          </div>
-        </div>
+        </ContextMenu>
+      )}
+      {propsId && (
+        <TrackDetailsModal
+          trackId={propsId}
+          navIds={navIds(propsId)}
+          onNavigate={setPropsId}
+          onClose={() => setPropsId("")}
+          onEdit={(id) => {
+            setPropsId("");
+            setEditMeta({ id, n: Date.now() });
+          }}
+        />
+      )}
+      {editMeta && (
+        <TrackMetaEditor
+          key={editMeta.n}
+          trackId={editMeta.id}
+          navIds={navIds(editMeta.id)}
+          tracks={tracks}
+          blocks={blocks}
+          languages={languages}
+          onClose={() => setEditMeta(null)}
+          onSaved={onSavedMeta}
+          showToast={onToast}
+        />
       )}
 
       <div className="npane-foot">
@@ -960,6 +993,8 @@ interface NormalizerProps {
   onStatus: (status: NormalizerStatus | null) => void;
   apiRef: { current: NormalizerApi | null };
   onRefresh: () => Promise<void>;
+  /** Idiomas de la emisora (para el editor de metadatos) */
+  languages?: string[];
   onPick: () => void;
   onTarget: (lufs: number, peak: number) => void;
   showToast: (msg: string) => void;
@@ -995,6 +1030,7 @@ export function Normalizer({
   onStatus,
   apiRef,
   onRefresh,
+  languages = [],
   onPick,
   onTarget,
   showToast,
@@ -1368,6 +1404,8 @@ export function Normalizer({
           onFindLinks={(ids) => void findLinks(ids)}
           onRemoveFromList={(ids, blockId) => void removeFromList(ids, blockId)}
           onToast={showToast}
+          languages={languages}
+          onSavedMeta={onRefresh}
         />
 
         <div className="norm-move">
@@ -1434,6 +1472,8 @@ export function Normalizer({
           onFindLinks={(ids) => void findLinks(ids)}
           onRemoveFromList={(ids, blockId) => void removeFromList(ids, blockId)}
           onToast={showToast}
+          languages={languages}
+          onSavedMeta={onRefresh}
         />
       </div>
 

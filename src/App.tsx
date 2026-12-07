@@ -47,6 +47,7 @@ import {
   fetchMonitorDiag,
 } from "./api";
 import { mergeTracks as mergeTracksApi } from "./api";
+import { ContextMenu } from "./components/ContextMenu";
 import type { MonitorDiagData } from "./api";
 import type {
   Program,
@@ -6091,6 +6092,7 @@ export default function App() {
           onStatus={setNormStatus}
           apiRef={normApiRef}
           onRefresh={refreshTracksAndBlocks}
+          languages={settings.languages ?? DEFAULT_SETTINGS.languages}
           onPick={() => void pickFiles()}
           onTarget={(lufs, peak) =>
             updateSettings({ ...settings, targetLufs: lufs, truePeakDb: peak })
@@ -6217,16 +6219,7 @@ export default function App() {
         const t = tracks.find((x) => x.id === blockMenu.trackId);
         if (!t) return null;
         return (
-          <div
-            className="ctx-backdrop"
-            onClick={() => setBlockMenu(null)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setBlockMenu(null);
-            }}
-          >
-            <div className="ctx-menu" style={{ left: blockMenu.x, top: blockMenu.y }} onClick={(e) => e.stopPropagation()} role="menu">
-              <div className="ctx-title" title={t.title}>{t.title}</div>
+          <ContextMenu x={blockMenu.x} y={blockMenu.y} onClose={() => setBlockMenu(null)} title={t.title}>
               <div className="ctx-title">Añadir a una lista</div>
               <div className="ctx-blocks">
                 {blocks.length === 0 && <span className="hint">No hay listas creadas.</span>}
@@ -6237,8 +6230,7 @@ export default function App() {
                   </button>
                 ))}
               </div>
-            </div>
-          </div>
+          </ContextMenu>
         );
       })()}
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ContextMenu } from "./ContextMenu";
 import { fold } from "../fold";
 import { fsList, fsPlaces, type FsEntry, type FsListing, type FsPlace } from "../api";
 import { beginDrag } from "../dnd";
@@ -305,19 +306,12 @@ export function ExplorerView({
       </div>
 
       {ctx && (
-        <div
-          className="ctx-backdrop"
-          onClick={(e) => {
-            e.stopPropagation();
-            setCtx(null);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setCtx(null);
-          }}
+        <ContextMenu
+          x={ctx.x}
+          y={ctx.y}
+          onClose={() => setCtx(null)}
+          title={ctx.paths.length === 1 ? ctx.paths[0].split(/[\\/]/).pop() : `${ctx.paths.length} archivos`}
         >
-          <div className="ctx-menu" style={{ left: ctx.x, top: ctx.y }} onClick={(e) => e.stopPropagation()} role="menu">
-            <div className="ctx-title">{ctx.paths.length === 1 ? ctx.paths[0].split(/[\\/]/).pop() : `${ctx.paths.length} archivos`}</div>
             <button
               type="button"
               className="ctx-item"
@@ -369,8 +363,7 @@ export function ExplorerView({
                 </button>
               ))}
             </div>
-          </div>
-        </div>
+        </ContextMenu>
       )}
     </div>
   );

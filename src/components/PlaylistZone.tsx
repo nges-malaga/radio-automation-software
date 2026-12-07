@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type { Block, Playlist, PlaylistRow } from "../types";
 import { mediaRule, mediaTypeLabel } from "../mediaTypes";
 import { trackUrl } from "../api";
 import { IconUp, IconDown, IconX, IconPlus, IconNote, IconPlay, IconTag, IconWave, IconNext, IconGrip, IconCue } from "../icons";
 import { TrackDetailsModal } from "./TrackDetailsModal";
+import { ContextMenu } from "./ContextMenu";
 import { beginDrag, registerDropZone } from "../dnd";
 import { IS_MANDO } from "../platform";
 
@@ -136,30 +136,6 @@ export function PlaylistZone({
   const [ctx, setCtx] = useState<{ index: number; x: number; y: number } | null>(null);
   // Mando (iPad): sin clic derecho; el menú de la fila sale con una pulsación larga.
   const press = useRef<{ t: number; x: number; y: number } | null>(null);
-  // El menú contextual siempre entero en pantalla: si no cabe debajo, sube;
-  // si no cabe en ningún sitio, ocupa el alto disponible y se desplaza dentro.
-  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const el = ctxMenuRef.current;
-    if (!ctx || !el) return;
-    const place = () => {
-      const vh = window.visualViewport?.height ?? window.innerHeight;
-      const vw = window.visualViewport?.width ?? window.innerWidth;
-      el.style.maxHeight = `${vh - 16}px`;
-      const r = el.getBoundingClientRect();
-      el.style.top = `${Math.max(8, Math.min(ctx.y, vh - r.height - 8))}px`;
-      el.style.left = `${Math.max(8, Math.min(ctx.x, vw - r.width - 8))}px`;
-    };
-    place();
-    // Si el contenido cambia de tamaño (listas, fuentes), se vuelve a colocar.
-    const ro = new ResizeObserver(place);
-    ro.observe(el);
-    window.visualViewport?.addEventListener("resize", place);
-    return () => {
-      ro.disconnect();
-      window.visualViewport?.removeEventListener("resize", place);
-    };
-  }, [ctx]);
   const endPress = () => {
     if (press.current) window.clearTimeout(press.current.t);
     press.current = null;
@@ -200,7 +176,6 @@ export function PlaylistZone({
   }, [rows]);
   const blockMenuRef = useRef<HTMLDivElement | null>(null);
   // El menú «añadir a una lista» se pinta encima de todo (fuera del desplazamiento de la lista).
-  const blockMenuEl = useRef<HTMLDivElement | null>(null);
   const [blockPos, setBlockPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const rowsRef = useRef<HTMLDivElement | null>(null);
   const [showAllPast, setShowAllPast] = useState(false);
@@ -274,16 +249,6 @@ export function PlaylistZone({
     return () => document.removeEventListener("keydown", onKey);
   }, [ctx]);
 
-  // Cierra el menu de bloques al pulsar fuera.
-  useEffect(() => {
-    if (!blockMenu) return;
-    const onDoc = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!blockMenuRef.current?.contains(t) && !blockMenuEl.current?.contains(t)) setBlockMenu(null);
-    };
-    document.addEventListener("pointerdown", onDoc);
-    return () => document.removeEventListener("pointerdown", onDoc);
-  }, [blockMenu]);
 
   return (
     <section className="panel flex-1 playlist-panel" aria-label="Lista de emisión">
@@ -579,17 +544,20 @@ export function PlaylistZone({
                   onClick={(e) => {
                     e.stopPropagation();
                     const b = e.currentTarget.getBoundingClientRect();
-                    setBlockPos({
-                      left: Math.max(8, Math.min(b.left, window.innerWidth - 220)),
-                      top: b.bottom + 250 > window.innerHeight ? Math.max(8, b.top - 250) : b.bottom + 4,
-                    });
+                    setBlockPos({ left: b.left, top: b.bottom + 4 });
                     setBlockMenu((prev) => (prev === r.id ? null : r.id));
                   }}
                 >
                   <IconPlus size={11} />
                 </button>
-                {blockMenu === r.id && createPortal(
-                  <div className="plrow-block-menu plrow-block-menu-fixed" role="menu" ref={blockMenuEl} style={{ left: blockPos.left, top: blockPos.top }}>
+                {blockMenu === r.id && (
+                  <ContextMenu
+                    x={blockPos.left}
+                    y={blockPos.top}
+                    onClose={() => setBlockMenu(null)}
+                    className={IS_MANDO ? "ctx-mando" : ""}
+                    title="Añadir a una lista"
+                  >
                     {blocks.length === 0 && (
                       <span className="hint">Todavía no hay listas. Créalas en Música › Listas.</span>
                     )}
@@ -600,7 +568,7 @@ export function PlaylistZone({
                         <button
                           key={block.id}
                           type="button"
-                          className="plrow-block-item"
+                          className="ctx-item"
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleBlock(r, block.id);
@@ -613,8 +581,7 @@ export function PlaylistZone({
                         </button>
                       );
                     })}
-                  </div>,
-                  document.body,
+                  </ContextMenu>
                 )}
               </div>
               <span className="col-dur">{fmtDur(r.durationSecs)}</span>
@@ -655,22 +622,8 @@ export function PlaylistZone({
         </div>
       )}
 
-      {ctx && rows[ctx.index] && createPortal(
-        <div
-          className="ctx-backdrop"
-          onClick={() => setCtx(null)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setCtx(null);
-          }}
-        >
-          <div
-            className={`ctx-menu ${IS_MANDO ? "ctx-mando" : ""}`}
-            ref={ctxMenuRef}
-            style={{ left: ctx.x, top: ctx.y }}
-            onClick={(e) => e.stopPropagation()}
-            role="menu"
-          >
+      {ctx && rows[ctx.index] && (
+        <ContextMenu x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} className={IS_MANDO ? "ctx-mando" : ""}>
             <div className="ctx-title" title={rows[ctx.index].title}>
               {rows[ctx.index].title}
             </div>
@@ -749,9 +702,7 @@ export function PlaylistZone({
             >
               <IconX size={13} /> Quitar de la lista
             </button>
-          </div>
-        </div>,
-        document.body,
+        </ContextMenu>
       )}
 
       {detailsId && (

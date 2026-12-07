@@ -110,6 +110,7 @@ export function LibraryWindow() {
         tracks={tracks}
         blocks={blocks}
         targetLufs={s?.targetLufs ?? -16}
+        languages={s?.languages ?? []}
         truePeakDb={s?.truePeakDb ?? -1}
         hidden={false}
         onHide={() => void getCurrentWindow().close()}
