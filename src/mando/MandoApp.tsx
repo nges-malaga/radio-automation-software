@@ -4,7 +4,7 @@ import { callMain } from "../bridge";
 import { applyAppearance } from "../appearance";
 import type { Settings } from "../types";
 import { connect, login, onConnection, token } from "./transport";
-import { MandoLive } from "./Live";
+import { MandoLive, useIsPhone } from "./Live";
 import { MandoTabsCtx } from "../platform";
 
 type Conn = "connecting" | "on" | "off";
@@ -14,10 +14,16 @@ export function MandoApp() {
   const [authed, setAuthed] = useState(() => !!token());
   const [conn, setConn] = useState<Conn>("connecting");
   const [brand, setBrand] = useState("OmniCaster Studio");
-  const [tab, setTab] = useState<"live" | "mixer">(() => (localStorage.getItem("omnicaster.mando.tab") === "mixer" ? "mixer" : "live"));
+  const [tabSaved, setTab] = useState<"live" | "programs" | "mixer">(() => {
+    const t = localStorage.getItem("omnicaster.mando.tab");
+    return t === "mixer" || t === "programs" ? t : "live";
+  });
+  const phone = useIsPhone();
+  // «Programas» es una pestaña solo en el móvil; en el iPad están en la barra del directo.
+  const tab = tabSaved === "programs" && !phone ? "live" : tabSaved;
   useEffect(() => {
-    localStorage.setItem("omnicaster.mando.tab", tab);
-  }, [tab]);
+    localStorage.setItem("omnicaster.mando.tab", tabSaved);
+  }, [tabSaved]);
 
   useEffect(() => {
     void fetch("/api/brand")
@@ -56,6 +62,11 @@ export function MandoApp() {
         <button type="button" role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
           Directo
         </button>
+        {phone && (
+          <button type="button" role="tab" aria-selected={tab === "programs"} className={tab === "programs" ? "on" : ""} onClick={() => setTab("programs")}>
+            Programas
+          </button>
+        )}
         <button type="button" role="tab" aria-selected={tab === "mixer"} className={tab === "mixer" ? "on" : ""} onClick={() => setTab("mixer")}>
           Consola
         </button>
@@ -66,8 +77,8 @@ export function MandoApp() {
     <MandoTabsCtx.Provider value={tabsNode}>
     <div className="mando">
       {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
-      <div className="mando-pane" hidden={tab !== "live"}>
-        <MandoLive onOpenMixer={() => setTab("mixer")} />
+      <div className="mando-pane" hidden={tab === "mixer"}>
+        <MandoLive onOpenMixer={() => setTab("mixer")} view={tab === "programs" ? "programs" : "live"} />
       </div>
       {/* La consola sigue montada: la escucha no se corta al cambiar de pestaña. */}
       <div className="mando-pane" hidden={tab !== "mixer"}>

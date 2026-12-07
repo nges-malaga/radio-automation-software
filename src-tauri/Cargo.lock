@@ -2448,7 +2448,7 @@ dependencies = [
 
 [[package]]
 name = "miradio"
-version = "1.2.86"
+version = "1.2.87"
 dependencies = [
  "asio-sys",
  "base64 0.22.1",

@@ -55,7 +55,7 @@ const run = (what: string, ...args: unknown[]) =>
   void callMain("mandoDo", what, args).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
 
 /** Directo en el mando: programa, lo que suena, la playlist y el transporte, como en Studio. */
-export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
+export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => void; view?: "live" | "programs" }) {
   const [snap, setSnap] = useState<LiveSnap | null>(null);
   type Cue = { title: string; artist: string; cover: string; playing: boolean; pos: number; from: number; to: number } | null;
   const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null; preview?: Cue }>({ cur: 0, total: 0, spinning: false });
@@ -103,6 +103,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
     return (
       <PhoneLive
         tabs={tabs}
+        view={view}
         snap={snap}
         pos={pos}
         settings={settings}
@@ -235,7 +236,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
 }
 
 /** Móvil: pantalla estrecha (vertical). */
-function useIsPhone(): boolean {
+export function useIsPhone(): boolean {
   const q = "(max-width: 700px)";
   const [m, setM] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
@@ -255,11 +256,13 @@ const mmss = (s: number) => {
 /** Directo en el móvil: solo lo básico y en columna, para usar con el pulgar. */
 function PhoneLive({
   tabs,
+  view,
   snap,
   pos,
   settings,
 }: {
   tabs: React.ReactNode;
+  view: "live" | "programs";
   snap: LiveSnap;
   pos: { cur: number; total: number; spinning: boolean };
   settings: Settings;
@@ -267,6 +270,55 @@ function PhoneLive({
   const d = snap.deck;
   const programs = (settings.programs ?? []).filter((p) => p.enabled);
   const pct = pos.total > 0 ? Math.min(100, (pos.cur / pos.total) * 100) : 0;
+  if (view === "programs") {
+    // Todos los programas en una sola pantalla, botones grandes, sin desplazar.
+    const n = Math.max(1, programs.length);
+    // Columnas para que cada botón salga lo más cuadrado posible (las portadas lo son).
+    const W = window.innerWidth - 24;
+    const H = window.innerHeight - 150;
+    let cols = 1;
+    let best = Infinity;
+    for (let c = 1; c <= Math.min(n, 5); c++) {
+      const r = Math.ceil(n / c);
+      const ratio = W / c / (H / r);
+      const score = Math.abs(Math.log(ratio));
+      if (score < best) {
+        best = score;
+        cols = c;
+      }
+    }
+    return (
+      <div className="mph">
+        <div className="mph-tabs">{tabs}</div>
+        <div className="mph-prog-head">
+          <span className="mph-kicker">PROGRAMA EN ANTENA</span>
+          <button
+            type="button"
+            className={`mph-live ${settings.liveMode ? "on" : ""}`}
+            onClick={() => run("live", !settings.liveMode)}
+            aria-pressed={settings.liveMode}
+          >
+            ● LIVE
+          </button>
+        </div>
+        <div className="mph-pgrid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${Math.ceil(n / cols)}, 1fr)` }}>
+          {programs.length === 0 && <div className="mph-empty">No hay programas. Se crean en Studio, en Ajustes › Programas.</div>}
+          {programs.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`mph-pbtn ${p.id === settings.liveProgramId ? "on" : ""} ${p.id === settings.liveProgramId && settings.liveMode ? "live" : ""}`}
+              aria-pressed={p.id === settings.liveProgramId}
+              onClick={() => p.id !== settings.liveProgramId && run("program", p.id)}
+              style={p.cover ? { backgroundImage: `url("${trackUrl({ file: p.cover })}")` } : undefined}
+            >
+              <span className="mph-pname">{p.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="mph">
       <div className="mph-tabs">{tabs}</div>
@@ -350,35 +402,6 @@ function PhoneLive({
         </label>
       </section>
 
-      {programs.length > 0 && (
-        <section className="mph-card">
-          <div className="mph-prog-head">
-            <span className="mph-kicker">PROGRAMA</span>
-            <button
-              type="button"
-              className={`mph-live ${settings.liveMode ? "on" : ""}`}
-              onClick={() => run("live", !settings.liveMode)}
-              aria-pressed={settings.liveMode}
-            >
-              ● LIVE
-            </button>
-          </div>
-          <div className="mph-progs">
-            {programs.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`mph-prog ${p.id === settings.liveProgramId ? "on" : ""}`}
-                aria-pressed={p.id === settings.liveProgramId}
-                onClick={() => p.id !== settings.liveProgramId && run("program", p.id)}
-              >
-                <span className="mph-cover">{p.cover && <img src={trackUrl({ file: p.cover })} alt="" />}</span>
-                <span className="mph-prog-name">{p.name}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }
