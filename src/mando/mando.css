@@ -3,7 +3,7 @@ html, body, #root { height: 100%; margin: 0; overscroll-behavior: none; }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 input, textarea { -webkit-user-select: text; user-select: text; }
 .mando { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); }
-.mando { display: flex; flex-direction: column; }
+.mando { display: flex; flex-direction: column; box-sizing: border-box; }
 /* Safari móvil: que siga el alto real al esconder o mostrar sus barras. */
 @supports (height: 100dvh) { .mando { bottom: auto; height: 100dvh; } }
 .mando .tool-window { position: absolute; inset: 0; }
@@ -199,3 +199,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando-tabs .mando-fs { min-width: 0; width: 38px; padding: 0; display: grid; place-items: center; }
 .mando-live-head > .mando-tabs .mando-fs { width: 100%; height: 28px; }
 .mph-tabs .mando-tabs { grid-template-columns: 1fr 1fr 44px; }
+
+/* App instalada (pantalla de inicio): ocupa toda la pantalla y la barra de
+   estado queda encima del fondo; los márgenes seguros evitan notch, isla y
+   la barra de inicio, en vertical y en horizontal. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body { background: var(--bg); }
+  .mando { height: 100vh; height: 100dvh;
+    padding: max(env(safe-area-inset-top), 4px) max(env(safe-area-inset-right), 6px) max(env(safe-area-inset-bottom), 4px) max(env(safe-area-inset-left), 6px); }
+}

@@ -330,8 +330,8 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
     if method == "GET" && path == "/mando/manifest.webmanifest" {
         let (name, _) = brand(app);
         let m = serde_json::json!({
-            "name": format!("{name} · Mando"), "short_name": name, "start_url": "/mando/", "display": "fullscreen",
-            "orientation": "landscape", "background_color": "#0e1116", "theme_color": "#0e1116",
+            "name": format!("{name} · Mando"), "short_name": name, "start_url": "/mando/", "scope": "/mando/", "display": "fullscreen",
+            "display_override": ["fullscreen", "standalone"], "orientation": "any", "background_color": "#0e1116", "theme_color": "#0e1116",
             "icons": [{"src": "/logo", "sizes": "512x512", "type": "image/png"}]
         });
         return reply(req, 200, "application/manifest+json", m.to_string().into_bytes());
