@@ -298,6 +298,14 @@ pub struct Settings {
     pub broadcast_archive: crate::archive::ArchiveConfig,
     /// Entradas de red (estudios amigos) como canales de la mesa
     pub net_inputs: Vec<serde_json::Value>,
+    /// Botón HABLAR del mando: micros que abre, música que baja, cuánto y fundido
+    pub talk: Option<serde_json::Value>,
+    /// HABLAR activo: lo que había antes (para dejarlo igual al cerrar)
+    pub talk_active: Option<serde_json::Value>,
+    /// Escucha (PFL) del estudio: tarjeta por la que sale
+    pub pfl_device_id: String,
+    /// La escucha del estudio lleva el máster cuando no hay ningún PFL pulsado
+    pub pfl_master: bool,
     /// Programa que esta en antena en modo LIVE.
     pub live_program_id: String,
     /// Programas preparados de antemano.
@@ -1289,6 +1297,10 @@ impl Default for Settings {
             events_enabled: true,
             mixer_channels: Vec::new(),
             mixer_buses: Vec::new(),
+            talk: None,
+            talk_active: None,
+            pfl_device_id: String::new(),
+            pfl_master: false,
             audio_devices: Vec::new(),
             ai: AiSettings::default(),
             platform_api: PlatformApi::default(),

@@ -12,6 +12,7 @@ import { IS_LINUX } from "../api";
  */
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
+  const [full, setFull] = useState(false);
   // En la principal la X no cierra la emisora: la manda a la barra de tareas.
   const isMain = (() => {
     try {
@@ -30,6 +31,10 @@ export function WindowControls() {
         void win
           .isMaximized()
           .then((m) => alive && setMaximized(m))
+          .catch(() => undefined);
+        void win
+          .isFullscreen()
+          .then((f) => alive && setFull(f))
           .catch(() => undefined);
       };
       sync();
@@ -58,10 +63,47 @@ export function WindowControls() {
       }
     };
 
+  // Pantalla completa (también con F11): solo la ventana principal.
+  const toggleFull = () => {
+    try {
+      const w = getCurrentWindow();
+      void w
+        .isFullscreen()
+        .then((f) => w.setFullscreen(!f).then(() => setFull(!f)))
+        .catch(() => undefined);
+    } catch {
+      /* fuera de Tauri */
+    }
+  };
+  useEffect(() => {
+    if (!isMain) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        toggleFull();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isMain]);
+
   if (IS_LINUX && isMain) return null;
 
   return (
     <div className="win-controls">
+      {isMain && (
+        <button
+          type="button"
+          className="win-btn"
+          title={full ? "Salir de pantalla completa (F11)" : "Pantalla completa (F11)"}
+          aria-label={full ? "Salir de pantalla completa" : "Pantalla completa"}
+          onClick={toggleFull}
+        >
+          <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.1">
+            {full ? <path d="M4 0.5v3.5H0.5M8 0.5v3.5h3.5M4 11.5V8H0.5M8 11.5V8h3.5" /> : <path d="M0.5 4V0.5H4M11.5 4V0.5H8M0.5 8v3.5H4M11.5 8v3.5H8" />}
+          </svg>
+        </button>
+      )}
       {!IS_LINUX && (
         <button
           type="button"
