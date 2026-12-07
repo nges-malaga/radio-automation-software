@@ -320,6 +320,7 @@ function PhoneLive({
             </button>
           ))}
         </div>
+        <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
       </div>
     );
   }
