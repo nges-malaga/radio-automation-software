@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { IconList } from "./icons";
 import { invoke } from "@tauri-apps/api/core";
 import { WindowControls } from "./components/WindowControls";
 import {
@@ -725,6 +727,32 @@ function useDevices(isNative: boolean) {
   return { inputs, webInputs, insertInputs, outputs, detect };
 }
 
+// ------------------------------------------------------------ volver al panel
+
+/** Mismo sitio que el botón de la consola en el panel (abajo a la derecha):
+ *  vuelve al panel principal y esconde la consola. */
+function BackToPanel() {
+  const go = async () => {
+    try {
+      const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+      const main = await WebviewWindow.getByLabel("main");
+      await main?.unminimize().catch(() => undefined);
+      await main?.show().catch(() => undefined);
+      await main?.setFocus().catch(() => undefined);
+      const me = getCurrentWindow();
+      if (await me.isFullscreen().catch(() => false)) await me.setFullscreen(false).catch(() => undefined);
+      await me.hide().catch(() => undefined);
+    } catch {
+      /* fuera de Tauri */
+    }
+  };
+  return (
+    <button type="button" className="mx-to-panel" onClick={() => void go()} title="Volver al panel" aria-label="Volver al panel">
+      <IconList size={24} />
+    </button>
+  );
+}
+
 // ------------------------------------------------------------ altura de los faders (mando)
 
 /** Mando: arrastrando el asa se cambia la altura de la zona de faders de todas las tiras. */
@@ -873,6 +901,7 @@ export function MixerWindow() {
     <PflCtx.Provider value={isNative ? pflApi : null}>
       <div className="tool-window mx-window">
         {!IS_MANDO && <MixerTitle />}
+        {!IS_MANDO && <BackToPanel />}
         <MixerBoard
           lead={IS_MANDO ? <>{mandoTabs}{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
           s={s}

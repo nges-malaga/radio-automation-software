@@ -317,11 +317,34 @@ export function readStateSnapshot<T>(): T | null {
 /** Abre (o trae al frente) una ventana de herramienta. */
 export async function openToolWindow(kind: ToolKind): Promise<boolean> {
   try {
+    // La consola, con la principal a pantalla completa, también a pantalla completa (en la misma pantalla).
+    let full = false;
+    let at: { x: number; y: number } | null = null;
+    if (kind === "mixer") {
+      try {
+        const me = getCurrentWindow();
+        full = await me.isFullscreen();
+        if (full) {
+          const sf = await me.scaleFactor();
+          const p = await me.outerPosition();
+          at = { x: p.x / sf + 40, y: p.y / sf + 40 };
+        }
+      } catch {
+        /* fuera de Tauri */
+      }
+    }
     const existing = await WebviewWindow.getByLabel(kind);
     if (existing) {
       await existing.unminimize().catch(() => undefined);
-      await fitToScreen(existing as unknown as Window);
-      await existing.show().catch(() => undefined);
+      if (full) {
+        if (at) await existing.setPosition(new LogicalPosition(at.x, at.y)).catch(() => undefined);
+        await existing.show().catch(() => undefined);
+        await existing.setFullscreen(true).catch(() => undefined);
+      } else {
+        if (await existing.isFullscreen().catch(() => false)) await existing.setFullscreen(false).catch(() => undefined);
+        await fitToScreen(existing as unknown as Window);
+        await existing.show().catch(() => undefined);
+      }
       await existing.setFocus().catch(() => undefined);
       return true;
     }
@@ -335,7 +358,8 @@ export async function openToolWindow(kind: ToolKind): Promise<boolean> {
       minHeight: size.minHeight,
       decorations: false,
       shadow: true,
-      center: true,
+      center: !at,
+      ...(at ? { x: at.x, y: at.y, fullscreen: true } : {}),
       dragDropEnabled: false,
     });
     return await new Promise<boolean>((resolve) => {
