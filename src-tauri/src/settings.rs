@@ -1354,6 +1354,31 @@ fn read_history(data_dir: &PathBuf) -> Vec<HistoryEntry> {
         .unwrap_or_default()
 }
 
+/// Cambia ids de pistas en el historial y en la sesión (al fusionar duplicados).
+pub(crate) fn remap_track_ids(data_dir: &PathBuf, map: &HashMap<String, String>) -> Result<usize, String> {
+    let mut history = read_history(data_dir);
+    let mut n = 0;
+    for h in history.iter_mut() {
+        if let Some(to) = map.get(&h.track_id) {
+            h.track_id = to.clone();
+            n += 1;
+        }
+    }
+    if n > 0 {
+        write_history(data_dir, &history)?;
+    }
+    let file = data_dir.join(SESSION_FILE);
+    if let Some(mut ses) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<SessionState>(&b).ok()) {
+        if let Some(to) = map.get(&ses.track_id) {
+            ses.track_id = to.clone();
+            if let Ok(json) = serde_json::to_vec_pretty(&ses) {
+                let _ = std::fs::write(&file, json);
+            }
+        }
+    }
+    Ok(n)
+}
+
 fn write_history(data_dir: &PathBuf, h: &[HistoryEntry]) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(h).map_err(|e| e.to_string())?;
     std::fs::write(data_dir.join(HISTORY_FILE), json).map_err(|e| e.to_string())

@@ -85,6 +85,31 @@ fn store(data_dir: &PathBuf, pl: &Playlist) -> Result<(), String> {
     fs::write(playlist_file(data_dir, &pl.id), json).map_err(|e| e.to_string())
 }
 
+/// Cambia ids de pistas en todas las listas guardadas (al fusionar duplicados).
+/// Devuelve cuántas listas cambiaron.
+pub(crate) fn remap_track_ids(data_dir: &PathBuf, map: &std::collections::HashMap<String, String>) -> usize {
+    let Ok(entries) = fs::read_dir(playlists_dir(data_dir)) else { return 0 };
+    let mut changed = 0;
+    for e in entries.filter_map(|e| e.ok()) {
+        let path = e.path();
+        if path.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(mut pl) = fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Playlist>(&b).ok()) else { continue };
+        let mut any = false;
+        for id in pl.track_ids.iter_mut() {
+            if let Some(to) = map.get(id) {
+                *id = to.clone();
+                any = true;
+            }
+        }
+        if any && store(data_dir, &pl).is_ok() {
+            changed += 1;
+        }
+    }
+    changed
+}
+
 /// Crea o actualiza una lista de reproduccion.
 #[tauri::command]
 pub fn save_playlist(state: State<'_, AppState>, playlist: Playlist) -> Result<(), String> {

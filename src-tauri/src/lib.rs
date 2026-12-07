@@ -276,6 +276,7 @@ pub fn run() {
             monitor::monitor_diag,
             library::relink_track,
             library::delete_track,
+            library::merge_tracks,
             library::list_blocks,
             library::create_block,
             library::rename_block,

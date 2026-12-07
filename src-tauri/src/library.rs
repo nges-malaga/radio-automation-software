@@ -2196,6 +2196,180 @@ pub fn delete_track(state: State<'_, AppState>, id: String) -> Result<(), String
     write_library(&state.data_dir, &remaining)
 }
 
+/// Fusiona fichas duplicadas en una sola. `keep` es la ficha que queda (la
+/// del archivo de audio elegido); `drop` las que desaparecen. `picks` dice de
+/// qué ficha sale cada grupo de datos (cortes, título, portada…). Listas,
+/// etiquetas y enlaces se suman. Devuelve la biblioteca resultante.
+pub(crate) fn apply_merge(
+    mut tracks: Vec<Track>,
+    keep: &str,
+    drop: &[String],
+    picks: &HashMap<String, String>,
+) -> Result<Vec<Track>, String> {
+    let drop: Vec<&String> = drop.iter().filter(|d| d.as_str() != keep).collect();
+    if drop.is_empty() {
+        return Err("Elige al menos dos canciones para fusionar".into());
+    }
+    let src: HashMap<String, Track> = tracks
+        .iter()
+        .filter(|t| t.id == keep || drop.iter().any(|d| **d == t.id))
+        .map(|t| (t.id.clone(), t.clone()))
+        .collect();
+    if !src.contains_key(keep) {
+        return Err("La canción que se queda ya no está en la biblioteca".into());
+    }
+    if src.len() < 2 {
+        return Err("Las demás canciones ya no están en la biblioteca".into());
+    }
+    let from = |k: &str| -> &Track { picks.get(k).and_then(|id| src.get(id)).unwrap_or(&src[keep]) };
+    let mut m = src[keep].clone();
+    let c = from("cuts");
+    m.trim_start = c.trim_start;
+    m.trim_end = c.trim_end;
+    m.auto_trim_start = c.auto_trim_start;
+    m.auto_trim_end = c.auto_trim_end;
+    m.trim_manual = c.trim_manual;
+    m.intro_point = c.intro_point;
+    m.mix_point = c.mix_point;
+    m.fade_out_start = c.fade_out_start;
+    m.markers_auto = c.markers_auto;
+    m.chapters = c.chapters.clone();
+    m.title = from("title").title.clone();
+    m.artist = from("artist").artist.clone();
+    m.album = from("album").album.clone();
+    m.album_artist = from("albumArtist").album_artist.clone();
+    m.genre = from("genre").genre.clone();
+    m.year = from("year").year.clone();
+    m.isrc = from("isrc").isrc.clone();
+    m.language = from("language").language.clone();
+    let cv = from("cover");
+    m.cover = cv.cover.clone();
+    m.cover_checked = cv.cover_checked;
+    m.media_type = from("mediaType").media_type.clone();
+    m.hours = from("hours").hours.clone();
+    let ai = from("ai");
+    m.energy = ai.energy;
+    m.mood = ai.mood.clone();
+    m.themes = ai.themes.clone();
+    // Sumar listas, etiquetas y enlaces; la más antigua manda en la fecha de alta.
+    let order: Vec<&Track> = std::iter::once(&src[keep]).chain(src.values().filter(|t| t.id != keep)).collect();
+    for t in &order {
+        for b in &t.blocks {
+            if !m.blocks.contains(b) {
+                m.blocks.push(b.clone());
+            }
+        }
+        for g in &t.tags {
+            if !m.tags.iter().any(|x| x.eq_ignore_ascii_case(g)) {
+                m.tags.push(g.clone());
+            }
+        }
+        let l = &t.links;
+        for (dst, v) in [
+            (&mut m.links.spotify, &l.spotify),
+            (&mut m.links.apple_music, &l.apple_music),
+            (&mut m.links.youtube, &l.youtube),
+            (&mut m.links.youtube_music, &l.youtube_music),
+            (&mut m.links.tidal, &l.tidal),
+            (&mut m.links.amazon_music, &l.amazon_music),
+        ] {
+            if dst.is_empty() {
+                *dst = v.clone();
+            }
+        }
+        if t.added_at > 0 && (m.added_at == 0 || t.added_at < m.added_at) {
+            m.added_at = t.added_at;
+        }
+    }
+    m.disabled = order.iter().all(|t| t.disabled);
+    tracks.retain(|t| !drop.iter().any(|d| **d == t.id));
+    if let Some(slot) = tracks.iter_mut().find(|t| t.id == keep) {
+        *slot = m;
+    }
+    Ok(tracks)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeDone {
+    pub removed: usize,
+    pub playlists: usize,
+    pub plays: usize,
+}
+
+/// Fusiona duplicados: deja una ficha con lo mejor de cada una y pasa a ella
+/// las listas de reproducción, el historial y la sesión. Los archivos de audio
+/// no se tocan (las fichas descartadas solo salen de la biblioteca).
+#[tauri::command]
+pub fn merge_tracks(
+    state: State<'_, AppState>,
+    keep: String,
+    drop: Vec<String>,
+    picks: HashMap<String, String>,
+) -> Result<MergeDone, String> {
+    let _guard = lock_library();
+    let before = read_library_internal(&state.data_dir);
+    let n0 = before.len();
+    let merged = apply_merge(before, &keep, &drop, &picks)?;
+    let removed = n0 - merged.len();
+    write_library(&state.data_dir, &merged)?;
+    cleanup_covers(&state.data_dir, &merged);
+    let map: HashMap<String, String> = drop.iter().filter(|d| **d != keep).map(|d| (d.clone(), keep.clone())).collect();
+    let playlists = crate::playlists::remap_track_ids(&state.data_dir, &map);
+    let plays = crate::settings::remap_track_ids(&state.data_dir, &map).unwrap_or(0);
+    Ok(MergeDone { removed, playlists, plays })
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    fn t(id: &str) -> Track {
+        Track { id: id.into(), title: id.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn merges_best_of_each_and_unions_lists() {
+        let mut a = t("a");
+        a.file = "/m/a.flac".into();
+        a.blocks = vec!["b1".into()];
+        a.tags = vec!["Verano".into()];
+        a.added_at = 500;
+        a.links.spotify = "sp".into();
+        let mut b = t("b");
+        b.file = "/m/b.mp3".into();
+        b.title = "Título bueno".into();
+        b.cover = "covers/b.jpg".into();
+        b.trim_start = 1.5;
+        b.intro_point = 12.0;
+        b.trim_manual = true;
+        b.blocks = vec!["b2".into(), "b1".into()];
+        b.tags = vec!["verano".into(), "Pop".into()];
+        b.added_at = 100;
+        b.links.youtube = "yt".into();
+        let other = t("c");
+        let picks: HashMap<String, String> =
+            [("cuts", "b"), ("title", "b"), ("cover", "b")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let out = apply_merge(vec![a, b, other], "a", &["b".into()], &picks).unwrap();
+        assert_eq!(out.len(), 2);
+        let m = out.iter().find(|x| x.id == "a").unwrap();
+        assert_eq!(m.file, "/m/a.flac");
+        assert_eq!(m.title, "Título bueno");
+        assert_eq!(m.cover, "covers/b.jpg");
+        assert_eq!((m.trim_start, m.intro_point, m.trim_manual), (1.5, 12.0, true));
+        assert_eq!(m.blocks, vec!["b1".to_string(), "b2".to_string()]);
+        assert_eq!(m.tags, vec!["Verano".to_string(), "Pop".to_string()]);
+        assert_eq!((m.links.spotify.as_str(), m.links.youtube.as_str()), ("sp", "yt"));
+        assert_eq!(m.added_at, 100);
+        assert!(out.iter().any(|x| x.id == "c"));
+    }
+
+    #[test]
+    fn needs_two() {
+        assert!(apply_merge(vec![t("a")], "a", &["a".into()], &HashMap::new()).is_err());
+    }
+}
+
 /// Mueve fichas entre la biblioteca A y la B. No toca los archivos:
 /// solo cambia a que coleccion pertenece el registro.
 #[tauri::command]

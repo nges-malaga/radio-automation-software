@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { analyzeTrack, confirmAsk, moveTracksBlock, setTrackBlocks, trackLinksLookup, updateTrack } from "../api";
 import { PLATFORMS, linksCount } from "../platformLinks";
@@ -17,6 +17,7 @@ import { FilterBar } from "./FilterBar";
 import { EMPTY_FILTER, filterCount, matchFilter } from "../trackFilters";
 import type { TrackFilter } from "../trackFilters";
 import { languageFlag, languageName } from "../languages";
+import { MergeDialog } from "./MergeDialog";
 
 /** Fecha de alta en la biblioteca, dd/mm/aa. */
 const fmtAlta = (secs?: number) =>
@@ -101,6 +102,7 @@ interface PaneProps {
   onFindLinks: (ids: string[]) => void;
   /** Quitar estas canciones de una lista (no se borran de la biblioteca) */
   onRemoveFromList: (ids: string[], blockId: string) => void;
+  onToast: (msg: string) => void;
 }
 
 function Pane({
@@ -122,6 +124,7 @@ function Pane({
   onSkipAnalyzed,
   onFindLinks,
   onRemoveFromList,
+  onToast,
 }: PaneProps) {
   const [mode, setMode] = useState<Mode>("blocks");
   const [search, setSearch] = useState("");
@@ -145,6 +148,22 @@ function Pane({
   const [ctx, setCtx] = useState<{ t: Track; x: number; y: number } | null>(null);
   // Duplicados: los de una canción, o todos los de la biblioteca.
   const [dups, setDups] = useState<{ key: string; label: string } | "all" | null>(null);
+  // Fusionar: las fichas que se van a juntar en una.
+  const [merging, setMerging] = useState<Track[] | null>(null);
+  const dupsOf = (t: Track) => {
+    const k = dupKey(t);
+    return k ? tracks.filter((x) => dupKey(x) === k) : [t];
+  };
+  const doMerge = async (keep: string, drop: string[], picks: Record<string, string>) => {
+    const r = await callMain<{ removed: number; playlists: number; plays: number }>("mergeTracks", keep, drop, picks);
+    setMerging(null);
+    const next = new Set(selected);
+    for (const id of drop) next.delete(id);
+    onSelected(next);
+    onToast(
+      `Fusionadas en una (${r.removed + 1} → 1)${r.playlists ? ` · ${r.playlists} lista(s) de reproducción actualizadas` : ""}`,
+    );
+  };
   const dupCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const t of tracks) {
@@ -577,13 +596,33 @@ function Pane({
             <span />
           </div>
           <div className="nrows">
-            {visible.map((t) => {
+            {visible.map((t, i) => {
               const err = errors.get(t.id);
+              const groupHead =
+                dups && (i === 0 || dupKey(visible[i - 1]) !== dupKey(t))
+                  ? visible.filter((x) => dupKey(x) === dupKey(t))
+                  : null;
               const isSel = selected.has(t.id);
               const trimmed = t.trimStart > 0.05 || t.trimEnd != null;
               return (
+                <Fragment key={t.id}>
+                {groupHead && (
+                  <div className="ndup-head">
+                    <span>
+                      {t.title || t.originalName} · {t.artist || "Artista desconocido"} <em>({groupHead.length} copias)</em>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-accent"
+                      disabled={groupHead.length < 2}
+                      title="Juntar las copias en una, eligiendo lo mejor de cada una"
+                      onClick={() => setMerging(groupHead)}
+                    >
+                      Fusionar…
+                    </button>
+                  </div>
+                )}
                 <div
-                  key={t.id}
                   className={`nrow ${isSel ? "nrow-sel" : ""} ${t.missing ? "nrow-missing" : ""} ${
                     err ? "nrow-error" : ""
                   }`}
@@ -658,6 +697,7 @@ function Pane({
                     <IconWave size={13} />
                   </button>
                 </div>
+                </Fragment>
               );
             })}
             {visible.length === 0 && (
@@ -739,6 +779,20 @@ function Pane({
                   >
                     Buscar duplicados de esta{(dupCounts.get(dupKey(t)) ?? 0) > 1 ? ` (${dupCounts.get(dupKey(t))})` : ""}
                   </button>
+                  {(dupCounts.get(dupKey(t)) ?? 0) > 1 && (
+                    <button type="button" className="ctx-item" onClick={go(() => setMerging(dupsOf(t)))}>
+                      Fusionar con sus duplicados ({dupCounts.get(dupKey(t))})…
+                    </button>
+                  )}
+                  {selected.size > 1 && selected.has(t.id) && (
+                    <button
+                      type="button"
+                      className="ctx-item"
+                      onClick={go(() => setMerging(tracks.filter((x) => selected.has(x.id))))}
+                    >
+                      Fusionar las seleccionadas ({selected.size})…
+                    </button>
+                  )}
                   <button type="button" className="ctx-item" onClick={go(() => setDups("all"))}>
                     Ver todas las repetidas de la biblioteca
                   </button>
@@ -798,6 +852,9 @@ function Pane({
           {side === "a" ? `Pasar a «${other.blockId ? other.label : "…"}» →` : `← Pasar a «${other.blockId ? other.label : "…"}»`}
         </button>
       </div>
+      {merging && merging.length > 1 && (
+        <MergeDialog tracks={merging} blocks={blocks} onClose={() => setMerging(null)} onMerge={doMerge} />
+      )}
     </section>
   );
 }
@@ -1272,6 +1329,7 @@ export function Normalizer({
           onSkipAnalyzed={setSkipAnalyzed}
           onFindLinks={(ids) => void findLinks(ids)}
           onRemoveFromList={(ids, blockId) => void removeFromList(ids, blockId)}
+          onToast={showToast}
         />
 
         <div className="norm-move">
@@ -1337,6 +1395,7 @@ export function Normalizer({
           onSkipAnalyzed={setSkipAnalyzed}
           onFindLinks={(ids) => void findLinks(ids)}
           onRemoveFromList={(ids, blockId) => void removeFromList(ids, blockId)}
+          onToast={showToast}
         />
       </div>
 

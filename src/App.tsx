@@ -45,6 +45,7 @@ import {
   syncStreamMonitors,
   fetchMonitorDiag,
 } from "./api";
+import { mergeTracks as mergeTracksApi } from "./api";
 import type { MonitorDiagData } from "./api";
 import type {
   Program,
@@ -4267,6 +4268,33 @@ export default function App() {
     launchEvent: (event: StationEvent) => launchEvent(event),
     muteCaller: (muted: boolean) => muteCaller(muted),
     refreshLibrary: () => refreshTracksAndBlocks(),
+    // Fusionar duplicados: la biblioteca, las listas guardadas y el historial
+    // los cambia el motor; aquí se pasan a la que queda las listas abiertas,
+    // las campañas y los eventos.
+    mergeTracks: async (keep: string, drop: string[], picks: Record<string, string>) => {
+      const res = await mergeTracksApi(keep, drop, picks);
+      const gone = new Set(drop.filter((d) => d !== keep));
+      const fix = (id: string) => (gone.has(id) ? keep : id);
+      setPlaylists((prev) =>
+        prev.map((p) => (p.trackIds.some((id) => gone.has(id)) ? { ...p, trackIds: p.trackIds.map(fix) } : p)),
+      );
+      const touches =
+        settings.campaigns.some((c) => c.trackIds.some((id) => gone.has(id))) ||
+        settings.events.some((e) => gone.has(e.trackId) || (e.pickLog ?? []).some((x) => gone.has(x.trackId)));
+      if (touches) {
+        updateSettings({
+          ...settings,
+          campaigns: settings.campaigns.map((c) => ({ ...c, trackIds: c.trackIds.map(fix) })),
+          events: settings.events.map((e) => ({
+            ...e,
+            trackId: fix(e.trackId),
+            pickLog: (e.pickLog ?? []).map((x) => ({ ...x, trackId: fix(x.trackId) })),
+          })),
+        });
+      }
+      await refreshTracksAndBlocks();
+      return res;
+    },
     pickFiles: () => pickFiles(),
     playPreview: async (file: string, start: number, end: number) => {
       const mixer = mixerRef.current;

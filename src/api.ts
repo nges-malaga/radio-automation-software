@@ -284,6 +284,15 @@ export function deleteTrack(id: string): Promise<void> {
   return invoke("delete_track", { id });
 }
 
+/** Fusiona duplicados: queda `keep`; `picks` dice de qué ficha sale cada dato. */
+export function mergeTracks(
+  keep: string,
+  drop: string[],
+  picks: Record<string, string>,
+): Promise<{ removed: number; playlists: number; plays: number }> {
+  return invoke("merge_tracks", { keep, drop, picks });
+}
+
 export function listBlocks(): Promise<Block[]> {
   return invoke<Block[]>("list_blocks");
 }
