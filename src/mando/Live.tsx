@@ -231,6 +231,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         onAutoPreview={() => undefined}
         cuePfl={cueKeys.length ? cueOn : null}
         onCuePfl={() => void toggleCuePfl()}
+        extra={snap.talkReady ? <TalkButton on={!!snap.talkOn} /> : undefined}
       />
       {audience && <AudienceModal onClose={() => setAudience(false)} />}
     </div>

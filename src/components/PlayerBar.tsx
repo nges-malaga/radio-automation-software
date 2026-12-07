@@ -1,3 +1,4 @@
+import type React from "react";
 import { IS_MANDO } from "../platform";
 import { IconPlay, IconPause, IconNext, IconPrev, IconBolt, IconSliders, IconX } from "../icons";
 import type { Block } from "../types";
@@ -38,6 +39,8 @@ interface PlayerBarProps {
   /** PFL del canal de la consola que recibe el cue (null = no hay canal de cue) */
   cuePfl?: boolean | null;
   onCuePfl?: () => void;
+  /** Algo más al final de la barra (en el mando: el botón HABLAR) */
+  extra?: React.ReactNode;
 }
 
 const FADE_OPTIONS = [3, 6, 10];
@@ -66,6 +69,7 @@ export function PlayerBar({
   onOpenMixer,
   cuePfl = null,
   onCuePfl,
+  extra,
 }: PlayerBarProps) {
   return (
     <footer className="playerbar" aria-label="Controles de emisión">
@@ -236,6 +240,7 @@ export function PlayerBar({
         )}
       </div>
 
+      {extra}
       {!IS_MANDO && <button
         type="button"
         className="pb-mixer"

@@ -246,3 +246,4 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando-live-head > .mando-talk { flex: 0 0 auto; width: 150px; font-size: 17px; }
 .mph-discard { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-strong, #2c3340); background: transparent; color: var(--text-dim); display: grid; place-items: center; }
 .mph-discard:active { background: var(--live-red, #ef4444); color: #fff; }
+.playerbar > .mando-talk { flex: 0 0 auto; height: 48px; padding: 0 16px; font-size: 15px; gap: 6px; border-radius: 10px; }
