@@ -163,7 +163,12 @@ function Pane({
   // Duplicados: los de una canción, o todos los de la biblioteca.
   const [dups, setDups] = useState<{ key: string; label: string } | "all" | null>(null);
   // Fusionar: las fichas que se van a juntar en una.
-  const [merging, setMerging] = useState<Track[] | null>(null);
+  const [merging, setMerging] = useState<{ list: Track[]; initial?: string[] } | null>(null);
+  /** Fusionar un grupo: si hay dos o más seleccionadas en él, entran solo esas. */
+  const mergeGroup = (list: Track[]) => {
+    const sel = list.filter((x) => selected.has(x.id)).map((x) => x.id);
+    setMerging({ list, initial: sel.length >= 2 ? sel : undefined });
+  };
   const dupOf = useMemo(() => dupGroups(tracks), [tracks]);
   const dupKey = (t: Track) => dupOf.get(t.id) ?? "";
   const dupsOf = (t: Track) => {
@@ -623,9 +628,12 @@ function Pane({
                       className="btn btn-sm btn-accent"
                       disabled={groupHead.length < 2}
                       title="Juntar las copias en una, eligiendo lo mejor de cada una"
-                      onClick={() => setMerging(groupHead)}
+                      onClick={() => mergeGroup(groupHead)}
                     >
-                      Fusionar…
+                      {(() => {
+                        const n = groupHead.filter((x) => selected.has(x.id)).length;
+                        return n >= 2 && n < groupHead.length ? `Fusionar ${n} seleccionadas…` : "Fusionar…";
+                      })()}
                     </button>
                   </div>
                 )}
@@ -791,7 +799,7 @@ function Pane({
                     Buscar duplicados de esta{(dupCounts.get(dupKey(t)) ?? 0) > 1 ? ` (${dupCounts.get(dupKey(t))})` : ""}
                   </button>
                   {(dupCounts.get(dupKey(t)) ?? 0) > 1 && (
-                    <button type="button" className="ctx-item" onClick={go(() => setMerging(dupsOf(t)))}>
+                    <button type="button" className="ctx-item" onClick={go(() => mergeGroup(dupsOf(t)))}>
                       Fusionar con sus duplicados ({dupCounts.get(dupKey(t))})…
                     </button>
                   )}
@@ -799,7 +807,7 @@ function Pane({
                     <button
                       type="button"
                       className="ctx-item"
-                      onClick={go(() => setMerging(tracks.filter((x) => selected.has(x.id))))}
+                      onClick={go(() => setMerging({ list: tracks.filter((x) => selected.has(x.id)) }))}
                     >
                       Fusionar las seleccionadas ({selected.size})…
                     </button>
@@ -887,8 +895,8 @@ function Pane({
           {side === "a" ? `Pasar a «${other.blockId ? other.label : "…"}» →` : `← Pasar a «${other.blockId ? other.label : "…"}»`}
         </button>
       </div>
-      {merging && merging.length > 1 && (
-        <MergeDialog tracks={merging} blocks={blocks} onClose={() => setMerging(null)} onMerge={doMerge} />
+      {merging && merging.list.length > 1 && (
+        <MergeDialog tracks={merging.list} initial={merging.initial} blocks={blocks} onClose={() => setMerging(null)} onMerge={doMerge} />
       )}
     </section>
   );

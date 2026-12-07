@@ -5668,3 +5668,9 @@ label .help-inline { margin-left: 6px; }
 .mg-same { margin: 0; font-size: 11px; }
 .mg-sum { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .mg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.mg-inc { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.mg-inc input { margin: 0; accent-color: var(--accent); }
+.mg-inc em { font-weight: 400; font-style: normal; color: var(--text-faint); }
+.mg-col-out small { opacity: .5; }
+.mg-cell-out { opacity: .35; cursor: default; }
+.mg-cell-out:hover { border-color: var(--line); }

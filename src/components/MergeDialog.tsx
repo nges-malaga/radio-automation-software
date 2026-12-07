@@ -134,21 +134,43 @@ function defaults(list: Track[]): Record<string, string> {
 }
 
 export function MergeDialog({
-  tracks,
+  tracks: all,
+  initial,
   blocks,
   onClose,
   onMerge,
 }: {
   tracks: Track[];
+  /** Las que entran al abrir (las seleccionadas); sin indicar = todas */
+  initial?: string[];
   blocks: Block[];
   onClose: () => void;
   onMerge: (keep: string, drop: string[], picks: Record<string, string>) => Promise<void>;
 }) {
-  const [picks, setPicks] = useState<Record<string, string>>(() => defaults(tracks));
+  // Qué copias entran en la fusión (se puede quitar o volver a poner cada una).
+  const [inc, setInc] = useState<Set<string>>(() => {
+    const ok = (initial ?? []).filter((id) => all.some((t) => t.id === id));
+    return new Set(ok.length >= 2 ? ok : all.map((t) => t.id));
+  });
+  const tracks = useMemo(() => all.filter((t) => inc.has(t.id)), [all, inc]);
+  const [chosen, setPicks] = useState<Record<string, string>>({});
+  // Lo elegido a mano, si sigue dentro; si no, lo mejor de las que entran.
+  const picks = useMemo(() => {
+    const d = defaults(tracks.length ? tracks : all);
+    for (const [k, v] of Object.entries(chosen)) if (inc.has(v)) d[k] = v;
+    return d;
+  }, [tracks, all, chosen, inc]);
+  const toggleInc = (id: string) =>
+    setInc((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
-  const audio = byId.get(picks.audio) ?? tracks[0];
+  const byId = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
+  const audio = byId.get(picks.audio) ?? tracks[0] ?? all[0];
   const cuts = byId.get(picks.cuts) ?? audio;
   const differ = FIELDS.filter((f) => new Set(tracks.map(f.key)).size > 1);
   const same = FIELDS.filter((f) => !differ.includes(f));
@@ -170,14 +192,15 @@ export function MergeDialog({
   }, [tracks, audio]);
 
   const pick = (field: string, id: string) => setPicks((p) => ({ ...p, [field]: id }));
-  const cols = { gridTemplateColumns: `130px repeat(${tracks.length}, minmax(150px, 1fr))` };
+  const cols = { gridTemplateColumns: `130px repeat(${all.length}, minmax(150px, 1fr))` };
 
   const cell = (field: string, t: Track, body: ReactNode) => (
     <button
       key={t.id}
       type="button"
-      className={`mg-cell ${picks[field] === t.id ? "mg-cell-on" : ""}`}
+      className={`mg-cell ${inc.has(t.id) && picks[field] === t.id ? "mg-cell-on" : ""} ${inc.has(t.id) ? "" : "mg-cell-out"}`}
       onClick={() => pick(field, t.id)}
+      disabled={!inc.has(t.id)}
       aria-pressed={picks[field] === t.id}
     >
       <span className="mg-radio" aria-hidden="true" />
@@ -204,30 +227,34 @@ export function MergeDialog({
     <div className="modal-backdrop" {...closeOnBackdrop(busy ? () => undefined : onClose)}>
       <div className="modal mg-modal" role="dialog" aria-modal="true" aria-label="Fusionar duplicados">
         <div className="modal-head">
-          <h3>Fusionar {tracks.length} canciones en una</h3>
+          <h3>{tracks.length === all.length ? `Fusionar ${all.length} canciones en una` : `Fusionar ${tracks.length} de ${all.length} copias en una`}</h3>
           <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Cerrar">
             <IconX size={14} />
           </button>
         </div>
         <div className="mg-body">
           <p className="mg-help">
-            Toca en cada fila lo que quieres conservar. La ficha que queda es la del <b>archivo de audio</b> elegido; las demás salen de la
+            Marca arriba qué copias entran y toca en cada fila lo que quieres conservar. La ficha que queda es la del <b>archivo de audio</b> elegido; las demás salen de la
             biblioteca (los archivos no se borran del disco).
           </p>
           <div className="mg-grid" style={cols}>
             <span className="mg-label" />
-            {tracks.map((t, i) => (
-              <span key={t.id} className="mg-colhead" title={t.file}>
-                Copia {i + 1}
+            {all.map((t, i) => (
+              <label key={t.id} className={`mg-colhead ${inc.has(t.id) ? "" : "mg-col-out"}`} title={t.file}>
+                <span className="mg-inc">
+                  <input type="checkbox" checked={inc.has(t.id)} onChange={() => toggleInc(t.id)} />
+                  Copia {i + 1}
+                  {!inc.has(t.id) && <em> · no entra</em>}
+                </span>
                 <small>{t.file.replace(/\\/g, "/").split("/").pop()}</small>
-              </span>
+              </label>
             ))}
 
             <span className="mg-label">
               Archivo de audio
               <small>la ficha que queda</small>
             </span>
-            {tracks.map((t) =>
+            {all.map((t) =>
               cell(
                 "audio",
                 t,
@@ -253,11 +280,11 @@ export function MergeDialog({
               Cortes
               <small>inicio, final, intro, mix y fade</small>
             </span>
-            {tracks.map((t) => cell("cuts", t, cutsText(t)))}
+            {all.map((t) => cell("cuts", t, cutsText(t)))}
 
             {differ.map((f) => (
               <FieldRow key={f.id} f={f}>
-                {tracks.map((t) => cell(f.id, t, f.show(t)))}
+                {all.map((t) => cell(f.id, t, f.show(t)))}
               </FieldRow>
             ))}
           </div>
@@ -293,8 +320,8 @@ export function MergeDialog({
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Cancelar
           </button>
-          <button type="button" className="btn btn-accent" onClick={() => void run()} disabled={busy}>
-            {busy ? "Fusionando…" : `Fusionar en una`}
+          <button type="button" className="btn btn-accent" onClick={() => void run()} disabled={busy || tracks.length < 2}>
+            {busy ? "Fusionando…" : tracks.length < 2 ? "Marca al menos dos" : `Fusionar ${tracks.length} en una`}
           </button>
         </div>
       </div>
