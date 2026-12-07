@@ -1,4 +1,5 @@
 import { WindowControls } from "./components/WindowControls";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listTracks,
@@ -4350,6 +4351,13 @@ export default function App() {
         case "remove-list": return confirmed(removeActivePlaylist);
         case "toggle-block": return toggleRowBlock(String(a[0] ?? ""), String(a[1] ?? ""));
         case "talk": return setTalk(!!a[0]);
+        // Desde la Librería: abrir el editor de metadatos en la ventana principal.
+        case "edit-meta": {
+          setPendingEdit({ id: String(a[0] ?? ""), n: Date.now() });
+          void getCurrentWindow().unminimize().catch(() => undefined);
+          void getCurrentWindow().setFocus().catch(() => undefined);
+          return;
+        }
         // Quitar la siguiente de la lista (el AutoDJ rellena cuando quedan pocas).
         case "discard-next": {
           const pick = nextPickRef.current;

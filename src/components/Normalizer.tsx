@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
-import { analyzeTrack, moveTracksBlock, trackLinksLookup, updateTrack } from "../api";
+import { analyzeTrack, confirmAsk, moveTracksBlock, setTrackBlocks, trackLinksLookup, updateTrack } from "../api";
 import { PLATFORMS, linksCount } from "../platformLinks";
 import type { AnalysisResult, Block, Track } from "../types";
 import { effectiveDuration } from "../types";
@@ -99,6 +99,8 @@ interface PaneProps {
   onSkipAnalyzed: (skip: boolean) => void;
   /** Buscar los enlaces a plataformas de estas canciones */
   onFindLinks: (ids: string[]) => void;
+  /** Quitar estas canciones de una lista (no se borran de la biblioteca) */
+  onRemoveFromList: (ids: string[], blockId: string) => void;
 }
 
 function Pane({
@@ -119,6 +121,7 @@ function Pane({
   skipAnalyzed,
   onSkipAnalyzed,
   onFindLinks,
+  onRemoveFromList,
 }: PaneProps) {
   const [mode, setMode] = useState<Mode>("blocks");
   const [search, setSearch] = useState("");
@@ -140,6 +143,16 @@ function Pane({
     }
   }, [side, sort]);
   const [ctx, setCtx] = useState<{ t: Track; x: number; y: number } | null>(null);
+  // Duplicados: los de una canción, o todos los de la biblioteca.
+  const [dups, setDups] = useState<{ key: string; label: string } | "all" | null>(null);
+  const dupCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of tracks) {
+      const k = dupKey(t);
+      if (k) m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  }, [tracks]);
   const ctxRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const el = ctxRef.current;
@@ -224,6 +237,14 @@ function Pane({
 
   const visible = useMemo(() => {
     const on = filterCount(filter) > 0;
+    if (dups) {
+      // Los duplicados se buscan en toda la biblioteca y se agrupan juntos.
+      const list = tracks.filter((t) => {
+        const k = dupKey(t);
+        return dups === "all" ? !!k && (dupCounts.get(k) ?? 0) > 1 : k === dups.key;
+      });
+      return list.sort((a, b) => dupKey(a).localeCompare(dupKey(b)) || qualityScore(b) - qualityScore(a));
+    }
     const list = base.filter((t) => matchesSearch(t, q) && (!on || matchFilter(t, filter)));
     const txt = (x: string | undefined) => x || "";
     const cmp: Record<LibSort, (a: Track, b: Track) => number> = {
@@ -240,7 +261,7 @@ function Pane({
     const f = cmp[sort.key];
     const byTitle = cmp.title;
     return list.sort((a, b) => sort.dir * f(a, b) || byTitle(a, b));
-  }, [base, q, filter, sort]);
+  }, [base, q, filter, sort, dups, tracks, dupCounts]);
 
   const folders = useMemo(() => {
     const map = new Map<string, { path: string; count: number }>();
@@ -529,6 +550,19 @@ function Pane({
         <div className="nside">{sidebarRows()}</div>
 
         <div className="nlist-wrap">
+          {dups && (
+            <div className="ndups">
+              <span>
+                {dups === "all"
+                  ? `Canciones repetidas en la biblioteca (mismo título y artista): ${visible.length}`
+                  : `Duplicados de «${dups.label}»: ${visible.length}`}{" "}
+                · la de mejor calidad, arriba en cada grupo
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setDups(null)}>
+                Quitar
+              </button>
+            </div>
+          )}
           <div className="ncols">
             <input
               type="checkbox"
@@ -663,6 +697,9 @@ function Pane({
                     Añadir al final de la playlist
                   </button>
                   <div className="ctx-sep" />
+                  <button type="button" className="ctx-item" onClick={go(() => main("edit-meta", t.id))}>
+                    Editar metadatos…
+                  </button>
                   <button type="button" className="ctx-item" onClick={go(() => onTrim(t.id))}>
                     Marcadores y recorte…
                   </button>
@@ -681,6 +718,30 @@ function Pane({
                       Pasar a «{other.label}»{selected.has(t.id) && selected.size > 1 ? ` (${selected.size})` : ""}
                     </button>
                   )}
+                  {view.blockId && (
+                    <button
+                      type="button"
+                      className="ctx-item ctx-danger"
+                      onClick={go(() => {
+                        const ids = selected.has(t.id) ? Array.from(selected) : [t.id];
+                        onRemoveFromList(ids, view.blockId!);
+                      })}
+                    >
+                      Quitar de «{view.label}»{selected.has(t.id) && selected.size > 1 ? ` (${selected.size})` : ""}
+                    </button>
+                  )}
+                  <div className="ctx-sep" />
+                  <button
+                    type="button"
+                    className="ctx-item"
+                    onClick={go(() => setDups({ key: dupKey(t), label: t.title || t.originalName || "" }))}
+                    disabled={!dupKey(t)}
+                  >
+                    Buscar duplicados de esta{(dupCounts.get(dupKey(t)) ?? 0) > 1 ? ` (${dupCounts.get(dupKey(t))})` : ""}
+                  </button>
+                  <button type="button" className="ctx-item" onClick={go(() => setDups("all"))}>
+                    Ver todas las repetidas de la biblioteca
+                  </button>
                   <div className="ctx-sep" />
                   <button type="button" className="ctx-item" onClick={go(() => toggle(t.id))}>
                     {selected.has(t.id) ? "Quitar de la selección" : "Seleccionar"}
@@ -739,6 +800,25 @@ function Pane({
       </div>
     </section>
   );
+}
+
+/** Clave para detectar repetidas: título y artista principal, sin acentos,
+ *  mayúsculas, signos ni «(feat. …)», «(Official Video)», «- Remastered»… */
+function dupKey(t: Track): string {
+  const fold = (x: string) =>
+    x
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\((feat|ft|con|with|official|video|audio|lyric|letra|remaster|live|en vivo)[^)]*\)/g, " ")
+      .replace(/\[[^\]]*\]/g, " ")
+      .replace(/\s-\s.*(remaster|radio edit).*$/g, " ")
+      .replace(/\b(feat|ft)\.?\s.*$/g, " ")
+      .replace(/[^a-z0-9ñ]+/g, " ")
+      .trim();
+  const title = fold(t.title || "");
+  const artist = fold((t.artist || "").split(/,|&|\sy\s|\sx\s|\bfeat\b|\bft\b/i)[0] || "");
+  return title ? `${title}|${artist}` : "";
 }
 
 type LibSort = "title" | "artist" | "album" | "genre" | "quality" | "duration" | "added" | "lufs" | "energy";
@@ -973,6 +1053,26 @@ export function Normalizer({
     }
   };
 
+  // Quitar canciones de una lista (siguen en la biblioteca y en sus otras listas).
+  const removeFromList = async (ids: string[], blockId: string) => {
+    const name = blocks.find((b) => b.id === blockId)?.name ?? "la lista";
+    const list = all.filter((t) => ids.includes(t.id) && t.blocks.includes(blockId));
+    if (list.length === 0) return;
+    if (!(await confirmAsk(`¿Quitar ${list.length === 1 ? `«${list[0].title}»` : `${list.length} canciones`} de «${name}»? Siguen en la biblioteca.`, "Quitar")))
+      return;
+    try {
+      for (const t of list) await setTrackBlocks(t.id, t.blocks.filter((b) => b !== blockId));
+      const set = new Set(list.map((t) => t.id));
+      setAll((prev) => prev.map((t) => (set.has(t.id) ? { ...t, blocks: t.blocks.filter((b) => b !== blockId) } : t)));
+      setSelA(new Set());
+      setSelB(new Set());
+      showToast(`${list.length} ${list.length === 1 ? "canción quitada" : "canciones quitadas"} de «${name}»`);
+      void onRefresh();
+    } catch (e) {
+      showToast(`No se pudo quitar: ${String(e)}`);
+    }
+  };
+
   const run = async (ids: string[]) => {
     if (running || busyRef.current) return;
     busyRef.current = true;
@@ -1171,6 +1271,7 @@ export function Normalizer({
           skipAnalyzed={skipAnalyzed}
           onSkipAnalyzed={setSkipAnalyzed}
           onFindLinks={(ids) => void findLinks(ids)}
+          onRemoveFromList={(ids, blockId) => void removeFromList(ids, blockId)}
         />
 
         <div className="norm-move">
@@ -1235,6 +1336,7 @@ export function Normalizer({
           skipAnalyzed={skipAnalyzed}
           onSkipAnalyzed={setSkipAnalyzed}
           onFindLinks={(ids) => void findLinks(ids)}
+          onRemoveFromList={(ids, blockId) => void removeFromList(ids, blockId)}
         />
       </div>
 
