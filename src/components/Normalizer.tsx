@@ -315,9 +315,14 @@ function Pane({
     const on = filterCount(filter) > 0;
     if (dups) {
       // Los duplicados se buscan en toda la biblioteca y se agrupan juntos.
+      // Viendo una lista (o carpeta, estilo…): solo los grupos con alguna
+      // canción de ahí, pero con todas sus copias de la biblioteca.
+      const scoped = dups === "all" && !!pick ? new Set(base.map(dupKey).filter(Boolean)) : null;
       const list = tracks.filter((t) => {
         const k = dupKey(t);
-        return dups === "all" ? !!k && (dupCounts.get(k) ?? 0) > 1 : k === dups.key;
+        if (dups !== "all") return k === dups.key;
+        if (!k || (dupCounts.get(k) ?? 0) < 2) return false;
+        return !scoped || scoped.has(k);
       });
       return list.sort((a, b) => dupKey(a).localeCompare(dupKey(b)) || qualityScore(b) - qualityScore(a));
     }
@@ -337,7 +342,7 @@ function Pane({
     const f = cmp[sort.key];
     const byTitle = cmp.title;
     return list.sort((a, b) => sort.dir * f(a, b) || byTitle(a, b));
-  }, [base, q, filter, sort, dups, tracks, dupCounts]);
+  }, [base, q, filter, sort, dups, tracks, dupCounts, pick]);
 
   const folders = useMemo(() => {
     const map = new Map<string, { path: string; count: number }>();
@@ -398,6 +403,7 @@ function Pane({
   }, [tracks]);
 
   visibleRef.current = visible;
+  const inBase = useMemo(() => new Set(base.map((t) => t.id)), [base]);
   const allVisibleSelected = visible.length > 0 && visible.every((t) => selected.has(t.id));
 
   const toggle = (id: string) => {
@@ -614,6 +620,18 @@ function Pane({
         </label>
         <button
           type="button"
+          className={`btn btn-sm ${dups === "all" ? "btn-accent" : ""}`}
+          onClick={() => setDups(dups === "all" ? null : "all")}
+          title={
+            pick
+              ? `Repetidas de «${view.label}»: busca sus copias en toda la biblioteca`
+              : "Canciones repetidas en toda la biblioteca"
+          }
+        >
+          Repetidas
+        </button>
+        <button
+          type="button"
           className="btn btn-sm"
           disabled={busy || visible.length === 0}
           onClick={() => onAnalyze(visible.map((t) => t.id))}
@@ -631,7 +649,9 @@ function Pane({
             <div className="ndups">
               <span>
                 {dups === "all"
-                  ? `Canciones repetidas en la biblioteca (mismo título, artista y duración): ${visible.length}`
+                  ? pick
+                    ? `Repetidas de «${view.label}» en toda la biblioteca (mismo título, artista y duración): ${visible.length}`
+                    : `Canciones repetidas en la biblioteca (mismo título, artista y duración): ${visible.length}`
                   : `Duplicados de «${dups.label}»: ${visible.length}`}{" "}
                 · la de mejor calidad, arriba en cada grupo
               </span>
@@ -752,6 +772,7 @@ function Pane({
                       {qualityBadge(t)}
                     </span>
                     <span className="nrow-sub">
+                      {dups && pick && inBase.has(t.id) && <span className="ndup-here">en «{view.label}»</span>}
                       {t.mediaType ? (
                         <span
                           className="ntype-chip"
@@ -896,7 +917,7 @@ function Pane({
                     </button>
                   )}
                   <button type="button" className="ctx-item" onClick={go(() => setDups("all"))}>
-                    Ver todas las repetidas de la biblioteca
+                    {pick ? `Ver las repetidas de «${view.label}»` : "Ver todas las repetidas de la biblioteca"}
                   </button>
                   <div className="ctx-sep" />
                   <button
