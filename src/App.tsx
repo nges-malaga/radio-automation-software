@@ -2685,12 +2685,18 @@ export default function App() {
   }, []);
 
   // ---- Luz ON AIR: sigue a HABLAR o a los micros abiertos (Ajustes › Botón HABLAR).
-  const lightWant = (() => {
+  // ON AIR: con HABLAR, o con cualquiera de sus micros abierto (según Ajustes).
+  const onAir = (() => {
     const t = settings.talk;
-    if (!t || (!t.lightOn && !t.lightOff)) return null;
+    if (!t) return false;
     if (t.lightMode === "mics") return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
     return !!settings.talkActive;
   })();
+  const lightWant = settings.talk && (settings.talk.lightOn || settings.talk.lightOff) ? onAir : null;
+  // El cartel /onair (cualquier pantalla o tableta del estudio) lo lee de aquí.
+  useEffect(() => {
+    void invoke("onair_set", { on: onAir }).catch(() => undefined);
+  }, [onAir]);
   const lightSentRef = useRef<boolean | null>(null);
   useEffect(() => {
     if (lightWant === null || !dataLoadedRef.current || lightSentRef.current === lightWant) return;
@@ -4735,6 +4741,7 @@ export default function App() {
     recording: recSecs !== null,
     talkReady: !!settings.talk && settings.talk.mics.length > 0 && settings.talk.music.length > 0,
     talkOn: !!settings.talkActive,
+    onAir: onAir && settings.talk?.screenFrame !== false,
   };
   const mandoLiveKey = JSON.stringify(mandoLive);
   const mandoLiveRef = useRef(mandoLive);
@@ -6034,6 +6041,11 @@ export default function App() {
         }
       />
 
+      {onAir && settings.talk?.screenFrame !== false && (
+        <div className="onair-frame" aria-hidden="true">
+          <span className="onair-sign">ON AIR</span>
+        </div>
+      )}
       {normalizerMounted && (
         <Normalizer
           tracks={tracks}

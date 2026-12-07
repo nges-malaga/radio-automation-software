@@ -261,3 +261,5 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     .mando { padding-bottom: calc(env(safe-area-inset-bottom) + 64px); }
   }
 }
+/* En el mando el marco respeta el notch y las esquinas redondeadas. */
+.mando ~ .onair-frame, body > .onair-frame { border-radius: max(env(safe-area-inset-top), 0px); }

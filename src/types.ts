@@ -1079,6 +1079,8 @@ export interface TalkSettings {
   lightOff?: string;
   /** Cuándo se enciende: con HABLAR o con cualquiera de esos micros abierto */
   lightMode?: "talk" | "mics";
+  /** Marco rojo y cartel ON AIR en la pantalla de Studio y de los mandos (por defecto, sí) */
+  screenFrame?: boolean;
 }
 
 /** HABLAR activo: lo que había antes, para dejarlo igual al cerrar (sobrevive a un reinicio). */

@@ -41,6 +41,14 @@ const EMIT_OK: &[&str] = &["bridge://call"];
 
 /// Conexiones del mando abiertas: cada una con su cola (si no da abasto, se
 /// descartan mensajes: casi todo son medidores).
+/// ON AIR (micros abiertos / HABLAR): lo pone la ventana principal; lo lee el cartel /onair.
+static ON_AIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+pub fn onair_set(on: bool) {
+    ON_AIR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 static BUS: Mutex<Vec<(u64, std::sync::mpsc::SyncSender<Arc<String>>)>> = Mutex::new(Vec::new());
 static BUS_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -397,6 +405,22 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
         std::thread::sleep(Duration::from_millis(600));
         return json(req, 401, serde_json::json!({"error": "PIN incorrecto"}));
     }
+    // Cartel ON AIR para cualquier pantalla o tableta del estudio: /onair?pin=PIN
+    if method == "GET" && path == "/onair" {
+        return reply(req, 200, "text/html; charset=utf-8", ONAIR_HTML.as_bytes().to_vec());
+    }
+    if method == "GET" && path == "/api/onair" {
+        let pin = query(&url, "pin").unwrap_or_default();
+        let ok = {
+            let (lock, _) = &**shared;
+            let sh = lock.lock().unwrap_or_else(|e| e.into_inner());
+            !sh.pin.is_empty() && same(pin.trim(), &sh.pin)
+        };
+        if !ok {
+            return json(req, 401, serde_json::json!({"error": "PIN incorrecto"}));
+        }
+        return json(req, 200, serde_json::json!({"on": ON_AIR.load(std::sync::atomic::Ordering::Relaxed)}));
+    }
     // Botón HABLAR desde un pulsador o interruptor (Shelly u otro aparato que
     // llame a una dirección web): /api/talk?pin=PIN&do=on|off|toggle
     if method == "GET" && path == "/api/talk" {
@@ -689,3 +713,31 @@ pub async fn http_ping(url: String) -> Result<u16, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+
+/// Cartel ON AIR a pantalla completa (se enciende con los micros / HABLAR).
+const ONAIR_HTML: &str = r#"<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<title>ON AIR</title><style>
+html,body{margin:0;height:100%;background:#0a0a0a;overflow:hidden;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+#s{position:fixed;inset:0;display:grid;place-items:center;transition:background .25s}
+#t{font-size:min(19vw,42vh);white-space:nowrap;font-weight:900;letter-spacing:.04em;color:#2a1212;border:min(1.6vw,3vh) solid #2a1212;border-radius:min(4vw,6vh);
+padding:0 .25em;line-height:1.15;transition:all .25s;user-select:none}
+body.on #s{background:#1a0000}
+body.on #t{color:#ff2a2a;border-color:#ff2a2a;text-shadow:0 0 .12em #ff0000,0 0 .4em #ff000088;box-shadow:0 0 .3em #ff000066,inset 0 0 .3em #ff000044}
+#m{position:fixed;left:0;right:0;bottom:10px;text-align:center;color:#555;font-size:13px}
+form{position:fixed;inset:0;display:none;place-items:center;background:#0a0a0a}
+form div{display:flex;gap:8px}input,button{font-size:22px;padding:10px 14px;border-radius:10px;border:1px solid #333;background:#151515;color:#eee}
+</style></head><body><div id="s"><div id="t">ON AIR</div></div><div id="m"></div>
+<form id="f"><div><input id="p" type="password" inputmode="numeric" placeholder="PIN"><button>Entrar</button></div></form>
+<script>
+const q=new URLSearchParams(location.search);let pin=q.get("pin")||localStorage.getItem("onair.pin")||"";
+const f=document.getElementById("f"),m=document.getElementById("m");
+f.onsubmit=e=>{e.preventDefault();pin=document.getElementById("p").value.trim();localStorage.setItem("onair.pin",pin);f.style.display="none";};
+if(!pin)f.style.display="grid";
+let wake=null;async function keep(){try{wake=await navigator.wakeLock.request("screen")}catch{}}keep();document.addEventListener("visibilitychange",()=>document.visibilityState==="visible"&&keep());
+async function tick(){if(!pin)return setTimeout(tick,1000);try{const r=await fetch("/api/onair?pin="+encodeURIComponent(pin),{cache:"no-store"});
+if(r.status===401){localStorage.removeItem("onair.pin");pin="";f.style.display="grid";m.textContent="PIN incorrecto";}
+else{const j=await r.json();document.body.classList.toggle("on",!!j.on);m.textContent="";localStorage.setItem("onair.pin",pin);}}
+catch{m.textContent="Sin conexión con Studio";}setTimeout(tick,400)}tick();
+</script></body></html>"#;

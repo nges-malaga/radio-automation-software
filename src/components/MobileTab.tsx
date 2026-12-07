@@ -220,13 +220,10 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          3 · Luz ON AIR <span className="talk-opt">opcional</span>{" "}
-          <Help>
-            Studio llama a una dirección web para encender y otra para apagar: sirve una Shelly (pastilla o enchufe) o cualquier aparato de la
-            red que se maneje así. La Shelly tiene que estar en la misma red y con IP fija (resérvala en el router).
-          </Help>
+          3 · Aviso ON AIR{" "}
+          <Help>Avisa a todos en el estudio de que hay micros al aire: en pantalla, en un cartel y, si quieres, con una luz de verdad.</Help>
         </h4>
-        <div className="talk-seg" role="radiogroup" aria-label="Cuándo se enciende la luz">
+        <div className="talk-seg" role="radiogroup" aria-label="Cuándo se enciende el aviso">
           <button type="button" className={t.lightMode !== "mics" ? "on" : ""} onClick={() => set({ lightMode: "talk" })}>
             Con HABLAR
           </button>
@@ -239,6 +236,25 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
             ? "Se enciende siempre que alguno de los micrófonos del paso 1 esté abierto, también si se abre a mano desde la consola."
             : "Se enciende al pulsar HABLAR y se apaga al cerrarlo."}
         </p>
+        <label className="check-field">
+          <input type="checkbox" checked={t.screenFrame !== false} onChange={(e) => set({ screenFrame: e.target.checked })} />
+          Marco rojo y cartel «ON AIR» en la pantalla de Studio y de los mandos
+        </label>
+        <div className="talk-sub">
+          Cartel ON AIR a pantalla completa{" "}
+          <Help>
+            Abre esta dirección en cualquier pantalla del estudio (una tableta vieja, una tele con navegador, otro ordenador): se ve «ON AIR»
+            apagado y se ilumina en rojo cuando hay micros al aire. En una tableta, añádela a la pantalla de inicio para tenerla sin barras.
+          </Help>
+        </div>
+        <CopyUrl label="Cartel" url={`${base}/onair?pin=${pin}`} />
+        <div className="talk-sub">
+          Luz de verdad (Shelly u otro aparato){" "}
+          <Help>
+            Studio llama a una dirección web para encender y otra para apagar: sirve una Shelly (pastilla o enchufe) o cualquier aparato de la
+            red que se maneje así. La Shelly tiene que estar en la misma red y con IP fija (resérvala en el router).
+          </Help>
+        </div>
         <div className="talk-shelly">
           <input value={shelly} onChange={(e) => setShelly(e.target.value)} placeholder="IP de la Shelly, p. ej. 10.10.1.50" />
           <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(2)}>

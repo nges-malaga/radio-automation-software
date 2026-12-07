@@ -5588,3 +5588,11 @@ label .help-inline { margin-left: 6px; }
 .talk-url { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 8px; margin-bottom: 6px; }
 .talk-url-label { font-size: 12px; font-weight: 700; color: var(--text-dim); }
 .talk-url code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 5px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+
+/* Aviso ON AIR en pantalla: marco rojo alrededor de la ventana y cartel arriba. */
+.onair-frame { position: fixed; inset: 0; z-index: 5000; pointer-events: none; border: 6px solid #ff2a2a;
+  box-shadow: inset 0 0 28px rgba(255, 30, 30, .55); animation: onair-glow 2s ease-in-out infinite; }
+.onair-sign { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); padding: 3px 16px 5px; border-radius: 0 0 10px 10px;
+  background: #ff2a2a; color: #fff; font-weight: 900; font-size: 15px; letter-spacing: .14em; box-shadow: 0 0 18px rgba(255, 30, 30, .8); }
+@keyframes onair-glow { 50% { box-shadow: inset 0 0 14px rgba(255, 30, 30, .35); } }
+.talk-sub { margin: 12px 0 6px; font-size: 12.5px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 6px; }
