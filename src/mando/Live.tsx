@@ -144,7 +144,6 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           onOpenAudience={() => setAudience(true)}
           recSecs={pos.recSecs ?? null}
         />
-        {snap.talkReady && <TalkButton on={!!snap.talkOn} />}
         <button type="button" className={`mando-lib-btn ${lib ? "on" : ""}`} onClick={() => setLib((v) => !v)} aria-pressed={lib}>
           <span aria-hidden="true">♫</span>
           Biblioteca
