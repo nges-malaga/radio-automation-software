@@ -24,7 +24,7 @@
   header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
   header b { font-size: 16px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hlogo { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; }
-  .login .llogo { width: 120px; height: 120px; object-fit: contain; display: block; margin: 0 auto 14px; }
+  .login .llogo { width: 84px; height: 84px; object-fit: contain; display: block; margin: 0 auto 14px; }
   .audchip { display: none; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line);
     background: var(--panel2); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; }
   .audchip svg { width: 16px; height: 16px; color: var(--dim); }
@@ -118,7 +118,19 @@
   .stat b { font: 13px ui-monospace, monospace; }
   .line { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; color: var(--dim); }
   .line b { color: var(--text); font: 13px ui-monospace, monospace; }
-  .login { max-width: 320px; margin: 18vh auto 0; text-align: center; }
+  .login { max-width: 320px; margin: 10vh auto 0; text-align: center; }
+  .login .pin { display: flex; justify-content: center; align-items: center; gap: 14px; height: 48px; margin: 18px 0 10px; }
+  .login .pdot { width: 16px; height: 16px; border-radius: 50%; background: var(--text, #fff); }
+  .login .pempty { color: var(--dim); font-size: 28px; letter-spacing: 8px; }
+  .login .shake { animation: shake .35s; }
+  @keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 290px; margin: 0 auto; }
+  .keypad .key { height: 68px; border-radius: 16px; border: 1px solid var(--line, #2c2c2e); background: var(--panel, #1c1c1e); color: var(--text, #fff);
+    font-size: 28px; font-weight: 500; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .keypad .key:active:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+  .keypad .key:disabled { opacity: .35; }
+  .keypad .key-del { font-size: 22px; }
+  .keypad .key-ok { font-size: 17px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: #fff; }
   .login input { width: 100%; font-size: 28px; letter-spacing: .4em; text-align: center; padding: 12px; border-radius: 12px;
     border: 1px solid var(--line); background: var(--panel); color: var(--text); margin: 16px 0; }
   .err { color: #ff8b8e; min-height: 1.3em; }
@@ -470,26 +482,65 @@ function logout() {
 function showLogin(err = "") {
   $("#nav").innerHTML = "";
   $("#conn").className = "conn";
-  $("#main").innerHTML = `<div class="login"><img class="llogo" src="/logo" alt=""><h2 id="lname">${esc(brandName)}</h2><div style="color:var(--dim)">Escribe el PIN que aparece en Ajustes › Control desde el móvil</div>
-    <input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="12" autofocus>
-    <button class="btn" id="go" style="background:var(--accent);border-color:var(--accent)">Entrar</button><div class="err" id="err">${esc(err)}</div></div>`;
+  const keys = ["1","2","3","4","5","6","7","8","9","del","0","ok"];
+  $("#main").innerHTML = `<div class="login"><img class="llogo" src="/logo" alt=""><h2 id="lname">${esc(brandName)}</h2><div style="color:var(--dim)">PIN de Ajustes › Control desde el móvil</div>
+    <div class="pin" id="pin" aria-live="polite"></div>
+    <div class="keypad">${keys.map((k) => `<button type="button" class="key${k === "ok" ? " key-ok" : ""}${k === "del" ? " key-del" : ""}" data-k="${k}" aria-label="${k === "del" ? "Borrar" : k === "ok" ? "Entrar" : k}">${k === "del" ? "⌫" : k === "ok" ? "Entrar" : k}</button>`).join("")}</div>
+    <div class="err" id="err">${esc(err)}</div></div>`;
+  // Teclado numérico propio: no abre el teclado del teléfono.
+  let pin = "";
+  let busy = false;
+  const paint = () => {
+    $("#pin").innerHTML = pin ? [...pin].map(() => '<span class="pdot"></span>').join("") : '<span class="pempty">····</span>';
+    document.querySelectorAll(".keypad .key").forEach((b) => {
+      const k = b.dataset.k;
+      b.disabled = busy || ((k === "ok" || k === "del") && !pin);
+    });
+  };
   const go = async () => {
-    const pin = $("#pin").value.trim();
-    if (!pin) return;
+    if (!pin || busy) return;
+    busy = true;
+    paint();
     try {
       const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { $("#err").textContent = j.error || "No se pudo entrar"; return; }
+      if (!r.ok) {
+        $("#err").textContent = j.error || "No se pudo entrar";
+        pin = "";
+        $("#pin").classList.remove("shake");
+        void $("#pin").offsetWidth;
+        $("#pin").classList.add("shake");
+        return;
+      }
       token = j.token;
       localStorage.setItem("oc.token", token);
+      document.removeEventListener("keydown", onKey);
       start();
-    } catch { $("#err").textContent = "Sin conexión con el estudio"; }
+    } catch {
+      $("#err").textContent = "Sin conexión con el estudio";
+    } finally {
+      busy = false;
+      if ($("#pin")) paint();
+    }
   };
-  $("#go").onclick = go;
-  // Solo Intro hace algo (devolver false en onkeydown impedía escribir)
-  $("#pin").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") go();
-  });
+  const press = (k) => {
+    if (busy) return;
+    $("#err").textContent = "";
+    if (k === "del") pin = pin.slice(0, -1);
+    else if (k === "ok") return void go();
+    else if (pin.length < 12) pin += k;
+    paint();
+  };
+  document.querySelectorAll(".keypad .key").forEach((b) => (b.onclick = () => press(b.dataset.k)));
+  // Con teclado físico también vale.
+  const onKey = (e) => {
+    if (!$("#pin")) return document.removeEventListener("keydown", onKey);
+    if (/^[0-9]$/.test(e.key)) press(e.key);
+    else if (e.key === "Backspace") press("del");
+    else if (e.key === "Enter") press("ok");
+  };
+  document.addEventListener("keydown", onKey);
+  paint();
 }
 
 function start() {
