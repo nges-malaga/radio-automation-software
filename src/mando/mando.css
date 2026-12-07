@@ -205,7 +205,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 @media (display-mode: standalone), (display-mode: fullscreen) {
   html, body { background: var(--bg); }
   .mando { top: 0; bottom: 0; height: auto;
-    padding: 0 max(env(safe-area-inset-right), 6px) max(env(safe-area-inset-bottom), 4px) max(env(safe-area-inset-left), 6px); }
+    padding: env(safe-area-inset-top) max(env(safe-area-inset-right), 6px) max(env(safe-area-inset-bottom), 6px) max(env(safe-area-inset-left), 6px); }
 }
 
 /* Móvil: cada pestaña cabe en una pantalla; sin desplazamiento ni zoom. */
@@ -236,11 +236,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mph-empty { grid-column: 1 / -1; display: grid; place-items: center; color: var(--text-faint); text-align: center; }
 .mph-now .mph-next .mph-cover { width: 48px; height: 48px; }
 
-/* HABLAR: botón grande; rojo mientras los micros están abiertos. */
-.mando-talk { display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; border: 2px solid var(--live-red, #ef4444);
-  background: transparent; color: var(--live-red, #ef4444); font-size: 20px; font-weight: 800; letter-spacing: .06em; -webkit-tap-highlight-color: transparent; }
-.mando-talk.on { background: var(--live-red, #ef4444); color: #fff; box-shadow: 0 0 22px rgba(239, 68, 68, .55); }
-.mando-talk.wait { opacity: .6; }
 .mph > .mando-talk { flex: 0 0 auto; height: clamp(58px, 9vh, 76px); }
 .mando-live-head > .mando-talk { flex: 0 0 auto; width: 150px; font-size: 17px; }
 .mph-discard { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-strong, #2c3340); background: transparent; color: var(--text-dim); display: grid; place-items: center; }
@@ -257,4 +252,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .mando .mx-bar > .mando-tabs { flex: 0 0 100%; display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 6px; }
   .mando .mx-bar > .mando-tabs button { width: 100%; min-width: 0; height: 40px; font-size: 15px; }
   .mando .mx-bar > .mando-tabs .mando-fs { width: 44px; }
+}
+
+/* Safari en el iPhone (sin instalar): su barra de abajo flota encima de la
+   página; se deja ese hueco para que HABLAR quede a la vista. */
+@media (max-width: 700px) and (display-mode: browser) {
+  @supports (-webkit-touch-callout: none) {
+    .mando { padding-bottom: calc(env(safe-area-inset-bottom) + 64px); }
+  }
 }

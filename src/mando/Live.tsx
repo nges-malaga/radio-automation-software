@@ -1,10 +1,11 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
+import { TalkButton } from "../components/TalkButton";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
-import { IconBolt, IconMic, IconNext, IconPause, IconPlay, IconPrev, IconX } from "../icons";
+import { IconBolt, IconNext, IconPause, IconPlay, IconPrev, IconX } from "../icons";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
 import { LiveBar } from "../components/LiveBar";
@@ -231,7 +232,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         onAutoPreview={() => undefined}
         cuePfl={cueKeys.length ? cueOn : null}
         onCuePfl={() => void toggleCuePfl()}
-        extra={snap.talkReady ? <TalkButton on={!!snap.talkOn} /> : undefined}
+        extra={<TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />}
       />
       {audience && <AudienceModal onClose={() => setAudience(false)} />}
     </div>
@@ -415,28 +416,8 @@ function PhoneLive({
           </select>
         </label>
       </section>
-      {snap.talkReady && <TalkButton on={!!snap.talkOn} />}
+      <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
     </div>
   );
 }
 
-/** Botón HABLAR: abre los micros y baja la música (se configura en Studio). */
-function TalkButton({ on }: { on: boolean }) {
-  const [wait, setWait] = useState(false);
-  useEffect(() => setWait(false), [on]);
-  return (
-    <button
-      type="button"
-      className={`mando-talk ${on ? "on" : ""} ${wait ? "wait" : ""}`}
-      aria-pressed={on}
-      onClick={() => {
-        setWait(true);
-        run("talk", !on);
-        window.setTimeout(() => setWait(false), 4000);
-      }}
-    >
-      <IconMic size={26} />
-      {on ? "AL AIRE · CERRAR" : "HABLAR"}
-    </button>
-  );
-}

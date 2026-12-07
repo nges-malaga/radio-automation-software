@@ -179,7 +179,9 @@ function FullscreenButton() {
       document.removeEventListener("webkitfullscreenchange", f);
     };
   }, [doc]);
-  if (standalone) return null;
+  // En iPhone/iPad no hace falta: allí se instala en la pantalla de inicio.
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (standalone || ios) return null;
   const toggle = async () => {
     if (!can) {
       window.alert("Este navegador no deja usar pantalla completa. Para tenerla sin barras: Compartir › «Añadir a pantalla de inicio» y abre el mando desde ese icono.");

@@ -5546,3 +5546,10 @@ label .help-inline { margin-left: 6px; }
 .plrow-block-menu.plrow-block-menu-fixed { position: fixed; z-index: 1200; }
 .ctx-backdrop { z-index: 1150; }
 .talk-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+
+/* HABLAR: botón grande; rojo mientras los micros están abiertos. */
+.mando-talk { display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; border: 2px solid var(--live-red, #ef4444);
+  background: transparent; color: var(--live-red, #ef4444); font-size: 20px; font-weight: 800; letter-spacing: .06em; -webkit-tap-highlight-color: transparent; }
+.mando-talk.on { background: var(--live-red, #ef4444); color: #fff; box-shadow: 0 0 22px rgba(239, 68, 68, .55); }
+.mando-talk.wait { opacity: .6; }
+.playerbar > .mando-talk { flex: 0 0 auto; height: 48px; padding: 0 16px; font-size: 15px; gap: 6px; border-radius: 10px; }
