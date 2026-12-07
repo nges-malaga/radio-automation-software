@@ -383,6 +383,7 @@ function MusicBrowserBase({
   /** Filtro discreto del operario: idioma y energía */
   const [qfilter, setQfilter] = useState<TrackFilter>(EMPTY_FILTER);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "title", dir: 1 });
+  const [show, setShow] = useShowPrefs();
   const [selectedId, setSelectedId] = useState("");
   const [ctx, setCtx] = useState<CtxMenu | null>(null);
   /** Selección múltiple (Ctrl+clic, Mayús+clic, Ctrl+A) */
@@ -1239,6 +1240,13 @@ function MusicBrowserBase({
                   <div className="bcell bcol-name">
                     <span className="brow-title">
                       {t.title}
+                      {show.language && t.language && (
+                        <span className="lang-flag" title={languageName(t.language)}>
+                          {languageFlag(t.language)}
+                        </span>
+                      )}
+                      {show.quality && qualityBadge(t)}
+                      {show.type && t.mediaType && <span className="badge-type">{mediaTypeLabel(t.mediaType)}</span>}
                       {isVideoFile(t.file) && <span className="badge-video">VÍDEO</span>}
                       {t.missing &&
                         (t.file.trim() ? (
@@ -1255,7 +1263,18 @@ function MusicBrowserBase({
                         ))}
                       {t.disabled && <span className="badge-missing">desactivada</span>}
                     </span>
-                    <span className="brow-sub">{t.artist}</span>
+                    <span className="brow-sub">
+                      {show.energy && (t.energy ?? 0) > 0 && (
+                        <span className="energy-dots brow-energy" title={`Energía ${t.energy} de 5`}>
+                          {"●".repeat(t.energy!)}
+                          <span className="off">{"●".repeat(5 - t.energy!)}</span>
+                        </span>
+                      )}
+                      {t.artist}
+                      {show.genre && t.genre && <span className="brow-extra"> · {t.genre}</span>}
+                      {show.year && t.year ? <span className="brow-extra"> · {t.year}</span> : null}
+                      {show.tags && t.tags.length > 0 && <span className="brow-extra"> · {t.tags.join(", ")}</span>}
+                    </span>
                   </div>
                   <span className="bcell bcol-album" title={t.album}>{t.album || "—"}</span>
                   <span className="bcell bcol-added">{fmtAdded(t.addedAt)}</span>
@@ -1324,6 +1343,7 @@ function MusicBrowserBase({
           />
         </div>
         <FilterBar tracks={tracks} filter={qfilter} onChange={setQfilter} simple />
+        <ShowPicker show={show} onChange={setShow} />
         <button
           type="button"
           className="btn btn-sm icon-only"
@@ -2541,3 +2561,73 @@ function MusicBrowserBase({
 }
 
 export const MusicBrowser = memo(MusicBrowserBase);
+
+// ------------------------------------------------------------ qué se ve en cada canción
+
+type ShowPrefs = { quality: boolean; language: boolean; energy: boolean; type: boolean; genre: boolean; year: boolean; tags: boolean };
+const SHOW_DEFAULT: ShowPrefs = { quality: true, language: true, energy: true, type: false, genre: false, year: false, tags: false };
+const SHOW_LABELS: [keyof ShowPrefs, string][] = [
+  ["quality", "Calidad (FLAC, Hi-Res, kbps)"],
+  ["language", "Idioma"],
+  ["energy", "Energía"],
+  ["type", "Tipo (cuña, sintonía…)"],
+  ["genre", "Estilo"],
+  ["year", "Año"],
+  ["tags", "Etiquetas"],
+];
+
+function useShowPrefs(): [ShowPrefs, (v: ShowPrefs) => void] {
+  const [v, setV] = useState<ShowPrefs>(() => {
+    try {
+      return { ...SHOW_DEFAULT, ...(JSON.parse(localStorage.getItem("omnicaster.browser.show") ?? "{}") as Partial<ShowPrefs>) };
+    } catch {
+      return SHOW_DEFAULT;
+    }
+  });
+  const set = (n: ShowPrefs) => {
+    setV(n);
+    try {
+      localStorage.setItem("omnicaster.browser.show", JSON.stringify(n));
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
+  return [v, set];
+}
+
+/** Botón junto al buscador: elegir qué etiquetas se ven en cada canción. */
+function ShowPicker({ show, onChange }: { show: ShowPrefs; onChange: (v: ShowPrefs) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", off);
+    return () => document.removeEventListener("mousedown", off);
+  }, [open]);
+  const n = SHOW_LABELS.filter(([k]) => show[k]).length;
+  return (
+    <div className="show-picker" ref={ref}>
+      <button
+        type="button"
+        className={`btn btn-sm show-picker-btn ${open ? "btn-accent" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        title="Qué etiquetas se ven en cada canción"
+        aria-expanded={open}
+      >
+        Ver <span className="show-picker-n">{n}</span>
+      </button>
+      {open && (
+        <div className="show-picker-menu" role="menu">
+          <div className="show-picker-head">Mostrar en cada canción</div>
+          {SHOW_LABELS.map(([k, label]) => (
+            <label key={k} className="show-picker-item">
+              <input type="checkbox" checked={show[k]} onChange={(e) => onChange({ ...show, [k]: e.target.checked })} />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
