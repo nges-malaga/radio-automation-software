@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { installMenuFit } from "./fitMenus";
 import App from "./App";
 import { SettingsWindow } from "./SettingsWindow";
 import { MixerWindow } from "./MixerWindow";
@@ -12,12 +13,10 @@ import "./styles.css";
 import "./theme-light.css";
 import { uiStateRestore, uiStateSave } from "./api";
 import { IS_WEB } from "./platform";
-import { installMenuFit } from "./ctxfit";
 import { getSettings } from "./api";
 import { setMediaTypes } from "./mediaTypes";
 import { applyAppearance } from "./appearance";
 
-installMenuFit();
 // Ventanas secundarias (biblioteca…): los tipos de medio de los ajustes.
 if (!IS_WEB)
   void getSettings()
@@ -48,3 +47,5 @@ const ready = !kind && !IS_WEB ? uiStateRestore().finally(() => {
 void ready.then(() => ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : <App />}</React.StrictMode>,
 ));
+
+installMenuFit();

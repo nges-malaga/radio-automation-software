@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { installMenuFit } from "../fitMenus";
 import { MandoApp } from "./MandoApp";
 import "../styles.css";
 import "../theme-light.css";
@@ -17,3 +18,5 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <MandoApp />
   </React.StrictMode>,
 );
+
+installMenuFit();
