@@ -193,3 +193,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mph-prog .mph-cover { width: 100%; height: auto; aspect-ratio: 1; }
 .mph-prog-name { font-size: 12px; text-align: center; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mph-prog.on { border-color: var(--accent); background: rgba(79, 140, 255, .12); }
+/* Pantalla completa: botón pequeño junto a las pestañas. */
+.mando-tabs .mando-fs { min-width: 0; width: 38px; padding: 0; display: grid; place-items: center; }
+.mando-live-head > .mando-tabs .mando-fs { width: 100%; height: 28px; }
+.mph-tabs .mando-tabs { grid-template-columns: 1fr 1fr 44px; }

@@ -59,6 +59,7 @@ export function MandoApp() {
         <button type="button" role="tab" aria-selected={tab === "mixer"} className={tab === "mixer" ? "on" : ""} onClick={() => setTab("mixer")}>
           Consola
         </button>
+        <FullscreenButton />
       </div>
   );
   return (
@@ -143,5 +144,52 @@ function Login({ brand, onDone }: { brand: string; onDone: () => void }) {
       </div>
       {err && <div className="mando-err">{err}</div>}
     </div>
+  );
+}
+
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+
+/** Pantalla completa. En iPad funciona; en iPhone Safari no la permite: allí
+ *  lo que sirve es «Compartir › Añadir a pantalla de inicio» (se abre sin barras). */
+function FullscreenButton() {
+  const doc = document as FsDoc;
+  const el = document.documentElement as FsEl;
+  const can = !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  const standalone =
+    window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const [on, setOn] = useState(() => !!(doc.fullscreenElement || doc.webkitFullscreenElement));
+  useEffect(() => {
+    const f = () => setOn(!!(doc.fullscreenElement || doc.webkitFullscreenElement));
+    document.addEventListener("fullscreenchange", f);
+    document.addEventListener("webkitfullscreenchange", f);
+    return () => {
+      document.removeEventListener("fullscreenchange", f);
+      document.removeEventListener("webkitfullscreenchange", f);
+    };
+  }, [doc]);
+  if (standalone) return null;
+  const toggle = async () => {
+    if (!can) {
+      window.alert("Este navegador no deja usar pantalla completa. Para tenerla sin barras: Compartir › «Añadir a pantalla de inicio» y abre el mando desde ese icono.");
+      return;
+    }
+    try {
+      if (on) await (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.());
+      else await (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.());
+    } catch {
+      /* cancelado */
+    }
+  };
+  return (
+    <button type="button" className="mando-fs" onClick={() => void toggle()} aria-pressed={on} aria-label={on ? "Salir de pantalla completa" : "Pantalla completa"} title={on ? "Salir de pantalla completa" : "Pantalla completa"}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {on ? (
+          <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+        ) : (
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        )}
+      </svg>
+    </button>
   );
 }
