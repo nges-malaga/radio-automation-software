@@ -4,6 +4,8 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 input, textarea { -webkit-user-select: text; user-select: text; }
 .mando { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); }
 .mando { display: flex; flex-direction: column; }
+/* Safari móvil: que siga el alto real al esconder o mostrar sus barras. */
+@supports (height: 100dvh) { .mando { bottom: auto; height: 100dvh; } }
 .mando .tool-window { position: absolute; inset: 0; }
 .mando-pane { position: relative; flex: 1; min-height: 0; }
 .mando-pane[hidden] { display: none; }
@@ -188,8 +190,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mph-prog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .mph-live { height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid var(--line-strong, #2c3340); background: transparent; color: var(--text-dim); font-weight: 700; }
 .mph-live.on { background: var(--live-red, #ef4444); border-color: var(--live-red, #ef4444); color: #fff; }
-.mph-progs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
-.mph-prog { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px; border-radius: 12px; border: 2px solid transparent; background: transparent; color: var(--text); }
+.mph-progs { display: flex; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; margin: 0 -14px; padding: 0 14px 4px; }
+.mph-prog { flex: 0 0 96px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px; border-radius: 12px; border: 2px solid transparent; background: transparent; color: var(--text); }
 .mph-prog .mph-cover { width: 100%; height: auto; aspect-ratio: 1; }
 .mph-prog-name { font-size: 12px; text-align: center; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mph-prog.on { border-color: var(--accent); background: rgba(79, 140, 255, .12); }
