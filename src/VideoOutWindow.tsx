@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -175,6 +175,17 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
  */
 export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean }) {
   const state = useRef<{ s: VideoState; at: number } | null>(null);
+  // Monitor de los locutores: marco rojo ON AIR cuando hay micros al aire
+  // (nunca en la salida de programa, que va a la emisión).
+  const [onAir, setOnAir] = useState(false);
+  useEffect(() => {
+    if (programOnly) return;
+    void invoke<{ on: boolean; frame: boolean }>("onair_get")
+      .then((s) => setOnAir(!!s?.on && !!s?.frame))
+      .catch(() => undefined);
+    const off = listen<{ on: boolean; frame: boolean }>("onair://state", (e) => setOnAir(!!e.payload?.on && !!e.payload?.frame));
+    return () => void off.then((f) => f());
+  }, [programOnly]);
 
   useEffect(() => {
     const off = listen<VideoState>("video://state", (e) => {
@@ -222,6 +233,11 @@ export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean 
       {/* Latido: un punto casi invisible que cambia siempre, para que la
           ventana pinte fotogramas nuevos aunque la imagen sea fija (portada). */}
       <div className="vs-heartbeat" aria-hidden="true" />
+      {onAir && (
+        <div className="onair-frame onair-frame-big" aria-hidden="true">
+          <span className="onair-sign">ON AIR</span>
+        </div>
+      )}
     </div>
   );
 }

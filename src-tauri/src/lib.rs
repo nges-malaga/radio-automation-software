@@ -326,6 +326,7 @@ pub fn run() {
             perflog::perf_note,
             mobile::http_ping,
             mobile::onair_set,
+            mobile::onair_get,
             syncmarks::syncmarks_status,
             engine::engine_feed,
             engine::vst_scan,

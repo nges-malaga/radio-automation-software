@@ -2694,9 +2694,12 @@ export default function App() {
   })();
   const lightWant = settings.talk && (settings.talk.lightOn || settings.talk.lightOff) ? onAir : null;
   // El cartel /onair (cualquier pantalla o tableta del estudio) lo lee de aquí.
+  // El monitor de los locutores dibuja el marco rojo (si está activado en Ajustes).
+  const onAirFrame = onAir && settings.talk?.screenFrame !== false;
   useEffect(() => {
-    void invoke("onair_set", { on: onAir }).catch(() => undefined);
-  }, [onAir]);
+    void invoke("onair_set", { on: onAir, frame: onAirFrame }).catch(() => undefined);
+    void emitEvent("onair://state", { on: onAir, frame: onAirFrame });
+  }, [onAir, onAirFrame]);
   const lightSentRef = useRef<boolean | null>(null);
   useEffect(() => {
     if (lightWant === null || !dataLoadedRef.current || lightSentRef.current === lightWant) return;
@@ -4741,7 +4744,6 @@ export default function App() {
     recording: recSecs !== null,
     talkReady: !!settings.talk && settings.talk.mics.length > 0 && settings.talk.music.length > 0,
     talkOn: !!settings.talkActive,
-    onAir: onAir && settings.talk?.screenFrame !== false,
   };
   const mandoLiveKey = JSON.stringify(mandoLive);
   const mandoLiveRef = useRef(mandoLive);
@@ -6041,11 +6043,6 @@ export default function App() {
         }
       />
 
-      {onAir && settings.talk?.screenFrame !== false && (
-        <div className="onair-frame" aria-hidden="true">
-          <span className="onair-sign">ON AIR</span>
-        </div>
-      )}
       {normalizerMounted && (
         <Normalizer
           tracks={tracks}

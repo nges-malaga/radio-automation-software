@@ -43,10 +43,21 @@ const EMIT_OK: &[&str] = &["bridge://call"];
 /// descartan mensajes: casi todo son medidores).
 /// ON AIR (micros abiertos / HABLAR): lo pone la ventana principal; lo lee el cartel /onair.
 static ON_AIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ON_AIR_FRAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[tauri::command]
-pub fn onair_set(on: bool) {
+pub fn onair_set(on: bool, frame: Option<bool>) {
     ON_AIR.store(on, std::sync::atomic::Ordering::Relaxed);
+    ON_AIR_FRAME.store(frame.unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Para el monitor de los locutores al abrirse: ¿hay que pintar el marco ON AIR?
+#[tauri::command]
+pub fn onair_get() -> serde_json::Value {
+    serde_json::json!({
+        "on": ON_AIR.load(std::sync::atomic::Ordering::Relaxed),
+        "frame": ON_AIR_FRAME.load(std::sync::atomic::Ordering::Relaxed),
+    })
 }
 
 static BUS: Mutex<Vec<(u64, std::sync::mpsc::SyncSender<Arc<String>>)>> = Mutex::new(Vec::new());

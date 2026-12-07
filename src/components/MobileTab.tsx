@@ -238,7 +238,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         </p>
         <label className="check-field">
           <input type="checkbox" checked={t.screenFrame !== false} onChange={(e) => set({ screenFrame: e.target.checked })} />
-          Marco rojo y cartel «ON AIR» en la pantalla de Studio y de los mandos
+          Marco rojo y cartel «ON AIR» en el monitor de los locutores («Monitor encendido»)
         </label>
         <div className="talk-sub">
           Cartel ON AIR a pantalla completa{" "}

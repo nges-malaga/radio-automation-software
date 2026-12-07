@@ -1,5 +1,4 @@
 import { useContext, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
 import { TalkButton } from "../components/TalkButton";
@@ -53,7 +52,6 @@ type LiveSnap = {
   autoEventLabel: string | null;
   talkReady?: boolean;
   talkOn?: boolean;
-  onAir?: boolean;
 };
 
 const run = (what: string, ...args: unknown[]) =>
@@ -104,19 +102,8 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   }, []);
 
   if (!snap || !settings) return <div className="mando-live-wait">Cargando el directo…</div>;
-  // ON AIR: marco rojo en toda la pantalla del mando (también en la pestaña Consola).
-  const frame = snap.onAir
-    ? createPortal(
-        <div className="onair-frame" aria-hidden="true">
-          <span className="onair-sign">ON AIR</span>
-        </div>,
-        document.body,
-      )
-    : null;
   if (phone)
     return (
-      <>
-      {frame}
       <PhoneLive
         tabs={tabs}
         view={view}
@@ -124,7 +111,6 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         pos={pos}
         settings={settings}
       />
-      </>
     );
   const d = snap.deck;
   // PFL del cue en este iPad: el canal (o canales) cuya entrada es el Cue.
@@ -146,7 +132,6 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   };
   return (
     <div className="mando-live">
-      {frame}
       <div className="mando-live-top">
         <div className="mando-live-head">
         {tabs}
