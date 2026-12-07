@@ -200,13 +200,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando-live-head > .mando-tabs .mando-fs { width: 100%; height: 28px; }
 .mph-tabs .mando-tabs { grid-template-columns: 1fr 1fr 44px; }
 
-/* App instalada (pantalla de inicio): ocupa toda la pantalla y la barra de
-   estado queda encima del fondo; los márgenes seguros evitan notch, isla y
-   la barra de inicio, en vertical y en horizontal. */
+/* App instalada (pantalla de inicio): la barra de estado es opaca (no tapa
+   nada ni deja degradados) y el mando ocupa exactamente el resto. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
   html, body { background: var(--bg); }
-  .mando { height: 100vh; height: 100dvh;
-    padding: max(env(safe-area-inset-top), 4px) max(env(safe-area-inset-right), 6px) max(env(safe-area-inset-bottom), 4px) max(env(safe-area-inset-left), 6px); }
+  .mando { top: 0; bottom: 0; height: auto;
+    padding: 0 max(env(safe-area-inset-right), 6px) max(env(safe-area-inset-bottom), 4px) max(env(safe-area-inset-left), 6px); }
 }
 
 /* Móvil: cada pestaña cabe en una pantalla; sin desplazamiento ni zoom. */
@@ -247,3 +246,15 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mph-discard { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-strong, #2c3340); background: transparent; color: var(--text-dim); display: grid; place-items: center; }
 .mph-discard:active { background: var(--live-red, #ef4444); color: #fff; }
 .playerbar > .mando-talk { flex: 0 0 auto; height: 48px; padding: 0 16px; font-size: 15px; gap: 6px; border-radius: 10px; }
+
+/* Móvil: el directo se ajusta al alto disponible, sin huecos ni cortes. */
+.mph-now { flex: 1 1 auto; justify-content: flex-start; overflow: hidden; }
+.mph-now .mph-transport { margin: auto 0; padding: 6px 0; }
+.mando .mx-gear { display: grid; place-items: center; }
+/* Consola en el móvil: pestañas en su fila (como en el directo) y debajo Escuchar, FX y la rueda. */
+@media (max-width: 700px) {
+  .mando .mx-bar { flex-wrap: wrap; row-gap: 8px; padding: 8px 10px 0; }
+  .mando .mx-bar > .mando-tabs { flex: 0 0 100%; display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 6px; }
+  .mando .mx-bar > .mando-tabs button { width: 100%; min-width: 0; height: 40px; font-size: 15px; }
+  .mando .mx-bar > .mando-tabs .mando-fs { width: 44px; }
+}
