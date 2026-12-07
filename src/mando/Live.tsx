@@ -4,6 +4,7 @@ import { MandoLibrary } from "./Library";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
+import { IconBolt, IconNext, IconPause, IconPlay, IconPrev } from "../icons";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
 import { LiveBar } from "../components/LiveBar";
@@ -65,6 +66,7 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
   const tabs = useContext(MandoTabsCtx);
+  const phone = useIsPhone();
   const pfl = useMandoPfl();
 
   useEffect(() => {
@@ -97,6 +99,15 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
   }, []);
 
   if (!snap || !settings) return <div className="mando-live-wait">Cargando el directo…</div>;
+  if (phone)
+    return (
+      <PhoneLive
+        tabs={tabs}
+        snap={snap}
+        pos={pos}
+        settings={settings}
+      />
+    );
   const d = snap.deck;
   // PFL del cue en este iPad: el canal (o canales) cuya entrada es el Cue.
   const cueKeys = (settings.mixerChannels ?? []).filter((c) => c.input?.kind === "app" && c.input.app === "preview").map((c) => `ch:${c.id}`);
@@ -219,6 +230,155 @@ export function MandoLive({ onOpenMixer }: { onOpenMixer: () => void }) {
         onCuePfl={() => void toggleCuePfl()}
       />
       {audience && <AudienceModal onClose={() => setAudience(false)} />}
+    </div>
+  );
+}
+
+/** Móvil: pantalla estrecha (vertical). */
+function useIsPhone(): boolean {
+  const q = "(max-width: 700px)";
+  const [m, setM] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setM(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return m;
+}
+
+const mmss = (s: number) => {
+  const t = Math.max(0, Math.floor(s));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+};
+
+/** Directo en el móvil: solo lo básico y en columna, para usar con el pulgar. */
+function PhoneLive({
+  tabs,
+  snap,
+  pos,
+  settings,
+}: {
+  tabs: React.ReactNode;
+  snap: LiveSnap;
+  pos: { cur: number; total: number; spinning: boolean };
+  settings: Settings;
+}) {
+  const d = snap.deck;
+  const programs = (settings.programs ?? []).filter((p) => p.enabled);
+  const pct = pos.total > 0 ? Math.min(100, (pos.cur / pos.total) * 100) : 0;
+  return (
+    <div className="mph">
+      <div className="mph-tabs">{tabs}</div>
+
+      <section className="mph-card mph-now">
+        <div className="mph-now-top">
+          <span className="mph-cover">{d.cover && <img src={trackUrl({ file: d.cover })} alt="" />}</span>
+          <div className="mph-now-text">
+            <span className="mph-kicker">
+              <span className={`mph-dot ${pos.spinning ? "on" : ""}`} /> {d.live ? "EN DIRECTO" : "AL AIRE"}
+            </span>
+            <span className="mph-title">{d.title || "—"}</span>
+            <span className="mph-sub">{d.artist}</span>
+          </div>
+        </div>
+        <div
+          className="mph-bar"
+          onClick={(e) => {
+            if (d.live || pos.total <= 0) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            if (window.confirm("¿Saltar a ese punto de la canción que está al aire?"))
+              run("seek", ((e.clientX - r.left) / r.width) * pos.total);
+          }}
+        >
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <div className="mph-times">
+          <span>{mmss(pos.cur)}</span>
+          <span className="mph-left">−{mmss(pos.total - pos.cur)}</span>
+          <span>{mmss(pos.total)}</span>
+        </div>
+        <div className="mph-transport">
+          <button type="button" className="mph-tbtn" aria-label="Anterior" onClick={() => run("prev")}>
+            <IconPrev size={22} />
+          </button>
+          <button type="button" className="mph-tbtn mph-play" aria-label={snap.paused ? "Reproducir" : "Pausa"} onClick={() => run("toggle-play")}>
+            {snap.paused ? <IconPlay size={30} /> : <IconPause size={30} />}
+          </button>
+          <button type="button" className="mph-tbtn" aria-label="Siguiente" onClick={() => run("next")}>
+            <IconNext size={22} />
+          </button>
+        </div>
+        {d.next && (
+          <div className="mph-next">
+            <span className="mph-cover sm">{d.nextCover && <img src={trackUrl({ file: d.nextCover })} alt="" />}</span>
+            <div className="mph-now-text">
+              <span className="mph-kicker">A CONTINUACIÓN</span>
+              <span className="mph-next-title">{d.next}</span>
+              <span className="mph-sub">{d.nextArtist}</span>
+            </div>
+            <span className="mph-dur">{d.nextDuration > 0 ? mmss(d.nextDuration) : ""}</span>
+          </div>
+        )}
+      </section>
+
+      <section className="mph-card mph-auto">
+        <label className={`mph-switch ${snap.autopilot ? "on" : ""}`}>
+          <input type="checkbox" checked={snap.autopilot} onChange={(e) => run("autopilot", e.target.checked)} />
+          <span className="mph-switch-track">
+            <span />
+          </span>
+          <span className="mph-switch-label">
+            <IconBolt size={14} /> AutoDJ
+          </span>
+        </label>
+        <label className="mph-field">
+          <span>Rotación</span>
+          <select value={snap.rotationValue ?? snap.defaultBlockId} onChange={(e) => run("rotation", e.target.value)}>
+            <option value="">Automático</option>
+            {snap.rotationValue === "__library" && (
+              <option value="__library" disabled>
+                Toda la biblioteca
+              </option>
+            )}
+            {snap.blocks.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      {programs.length > 0 && (
+        <section className="mph-card">
+          <div className="mph-prog-head">
+            <span className="mph-kicker">PROGRAMA</span>
+            <button
+              type="button"
+              className={`mph-live ${settings.liveMode ? "on" : ""}`}
+              onClick={() => run("live", !settings.liveMode)}
+              aria-pressed={settings.liveMode}
+            >
+              ● LIVE
+            </button>
+          </div>
+          <div className="mph-progs">
+            {programs.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`mph-prog ${p.id === settings.liveProgramId ? "on" : ""}`}
+                aria-pressed={p.id === settings.liveProgramId}
+                onClick={() => p.id !== settings.liveProgramId && run("program", p.id)}
+              >
+                <span className="mph-cover">{p.cover && <img src={trackUrl({ file: p.cover })} alt="" />}</span>
+                <span className="mph-prog-name">{p.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
