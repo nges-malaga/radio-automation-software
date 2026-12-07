@@ -32,8 +32,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mando-login img { width: 84px; height: 84px; border-radius: 18px; object-fit: contain; }
 .mando-login h1 { margin: 0; font-size: 24px; }
 .mando-login p { margin: 0; color: var(--text-dim); max-width: 360px; }
-.mando-login input { width: 220px; height: 48px; font-size: 24px; text-align: center; letter-spacing: 6px; }
-.mando-login .btn { height: 44px; min-width: 220px; font-size: 16px; }
 .mando-err { color: #ff6b6b; }
 
 .mando-listen { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
@@ -134,3 +132,17 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .ctx-mando .ctx-blocks { max-height: none; overflow: visible; display: grid; grid-template-columns: 1fr 1fr; }
 .ctx-menu.ctx-mando { width: 420px; }
 .ctx-mando button { min-height: 34px; font-size: 14px; }
+
+/* PIN con teclado numérico propio (no abre el teclado del iPad). */
+.mando-pin { display: flex; align-items: center; justify-content: center; gap: 14px; height: 48px; min-width: 240px; }
+.mando-pin-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--text); }
+.mando-pin-empty { color: var(--text-faint); font-size: 28px; letter-spacing: 8px; }
+.mando-pin-err { animation: mando-shake .35s; }
+@keyframes mando-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+.mando-keypad { display: grid; grid-template-columns: repeat(3, 84px); gap: 12px; }
+.mando-key { height: 72px; border-radius: 14px; border: 1px solid var(--line-strong, #2c3340); background: var(--panel-2, #1b1f27); color: var(--text);
+  font-size: 30px; font-weight: 500; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.mando-key:active:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+.mando-key:disabled { opacity: .35; }
+.mando-key-del { font-size: 24px; }
+.mando-key-ok { font-size: 17px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: #fff; }

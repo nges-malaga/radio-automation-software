@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MixerWindow } from "../MixerWindow";
 import { callMain } from "../bridge";
 import { applyAppearance } from "../appearance";
@@ -81,35 +81,66 @@ function Login({ brand, onDone }: { brand: string; onDone: () => void }) {
   const [pin, setPin] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const go = async () => {
+  const go = async (p = pin) => {
+    if (!p || busy) return;
     setBusy(true);
     setErr("");
     try {
-      await login(pin.trim());
+      await login(p);
       onDone();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
+      setPin("");
     } finally {
       setBusy(false);
     }
   };
+  const press = (k: string) => {
+    if (busy) return;
+    setErr("");
+    if (k === "del") setPin((v) => v.slice(0, -1));
+    else if (k === "ok") void go();
+    else setPin((v) => (v.length < 12 ? v + k : v));
+  };
+  // Con teclado físico también vale.
+  const pressRef = useRef(press);
+  pressRef.current = press;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) pressRef.current(e.key);
+      else if (e.key === "Backspace") pressRef.current("del");
+      else if (e.key === "Enter") pressRef.current("ok");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"];
   return (
     <div className="mando-login">
       <img src="/logo" alt="" />
       <h1>{brand}</h1>
-      <p>Escribe el PIN que aparece en Studio, en Ajustes › Control remoto.</p>
-      <input
-        type="password"
-        inputMode="numeric"
-        autoFocus
-        value={pin}
-        onChange={(e) => setPin(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && void go()}
-        placeholder="PIN"
-      />
-      <button type="button" className="btn btn-accent" disabled={busy || !pin.trim()} onClick={() => void go()}>
-        Entrar
-      </button>
+      <p>PIN de Studio (Ajustes › Control remoto)</p>
+      <div className={`mando-pin ${err ? "mando-pin-err" : ""}`} aria-label={`PIN, ${pin.length} cifras`}>
+        {pin.length === 0 ? (
+          <span className="mando-pin-empty">····</span>
+        ) : (
+          Array.from(pin).map((_, i) => <span key={i} className="mando-pin-dot" />)
+        )}
+      </div>
+      <div className="mando-keypad" role="group" aria-label="Teclado numérico">
+        {keys.map((k) => (
+          <button
+            key={k}
+            type="button"
+            className={`mando-key ${k === "ok" ? "mando-key-ok" : ""} ${k === "del" ? "mando-key-del" : ""}`}
+            disabled={busy || (k === "ok" && !pin) || (k === "del" && !pin)}
+            onClick={() => press(k)}
+            aria-label={k === "del" ? "Borrar" : k === "ok" ? "Entrar" : k}
+          >
+            {k === "del" ? "⌫" : k === "ok" ? "Entrar" : k}
+          </button>
+        ))}
+      </div>
       {err && <div className="mando-err">{err}</div>}
     </div>
   );
