@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fold } from "../fold";
 import type { DragEvent } from "react";
-import { analyzeTrack, confirmAsk, moveTracksBlock, setTrackBlocks, trackLinksLookup, updateTrack } from "../api";
+import { analyzeTrack, confirmAsk, deleteTrack, moveTracksBlock, setTrackBlocks, trackLinksLookup, updateTrack } from "../api";
 import { PLATFORMS, linksCount } from "../platformLinks";
 import type { AnalysisResult, Block, Track } from "../types";
 import { effectiveDuration } from "../types";
@@ -169,7 +169,54 @@ function Pane({
     const sel = list.filter((x) => selected.has(x.id)).map((x) => x.id);
     setMerging({ list, initial: sel.length >= 2 ? sel : undefined });
   };
-  const dupOf = useMemo(() => dupGroups(tracks), [tracks]);
+  // Grupos descartados («no son la misma canción»): no vuelven a salir
+  // mientras sean las mismas copias (si aparece otra, el grupo vuelve).
+  const [ignored, setIgnored] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("omnicaster.dups.ignored") ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const saveIgnored = (next: Set<string>) => {
+    setIgnored(next);
+    try {
+      localStorage.setItem("omnicaster.dups.ignored", JSON.stringify([...next]));
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
+  const groupSig = (list: Track[]) => list.map((t) => t.id).sort().join("|");
+  const dupOf = useMemo(() => {
+    const g = dupGroups(tracks);
+    if (!ignored.size) return g;
+    const members = new Map<string, string[]>();
+    for (const [id, k] of g) members.set(k, [...(members.get(k) ?? []), id]);
+    for (const ids of members.values()) if (ignored.has([...ids].sort().join("|"))) for (const id of ids) g.delete(id);
+    return g;
+  }, [tracks, ignored]);
+  const ignoredCount = useMemo(() => {
+    const all = new Map<string, string[]>();
+    for (const [id, k] of dupGroups(tracks)) all.set(k, [...(all.get(k) ?? []), id]);
+    let n = 0;
+    for (const ids of all.values()) if (ignored.has([...ids].sort().join("|"))) n++;
+    return n;
+  }, [tracks, ignored]);
+  const removeFromLibrary = async (list: Track[]) => {
+    const what = list.length === 1 ? `«${list[0].title || list[0].originalName}»` : `${list.length} canciones`;
+    if (!(await confirmAsk(`¿Quitar ${what} de la biblioteca? El archivo no se borra del disco; sale de todas las listas.`, "Quitar")))
+      return;
+    try {
+      for (const t of list) await deleteTrack(t.id);
+      const next = new Set(selected);
+      for (const t of list) next.delete(t.id);
+      onSelected(next);
+      await onSavedMeta();
+      onToast(`${list.length === 1 ? "Quitada" : `${list.length} quitadas`} de la biblioteca`);
+    } catch (e) {
+      onToast(`No se pudo quitar: ${String(e)}`);
+    }
+  };
   const dupKey = (t: Track) => dupOf.get(t.id) ?? "";
   const dupsOf = (t: Track) => {
     const k = dupKey(t);
@@ -588,6 +635,16 @@ function Pane({
                   : `Duplicados de «${dups.label}»: ${visible.length}`}{" "}
                 · la de mejor calidad, arriba en cada grupo
               </span>
+              {dups === "all" && ignoredCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title="Volver a mostrar los grupos marcados como «no son la misma»"
+                  onClick={() => saveIgnored(new Set())}
+                >
+                  Ver descartados ({ignoredCount})
+                </button>
+              )}
               <button type="button" className="btn btn-sm" onClick={() => setDups(null)}>
                 Quitar
               </button>
@@ -623,6 +680,31 @@ function Pane({
                     <span>
                       {t.title || t.originalName} · {t.artist || "Artista desconocido"} <em>({groupHead.length} copias)</em>
                     </span>
+                    <span className="ndup-acts">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="Descartar este grupo: no son la misma canción y no vuelve a salir como repetida"
+                      onClick={() => {
+                        saveIgnored(new Set(ignored).add(groupSig(groupHead)));
+                        onToast("Grupo descartado: ya no sale como repetido");
+                      }}
+                    >
+                      No son la misma
+                    </button>
+                    {(() => {
+                      const sel = groupHead.filter((x) => selected.has(x.id));
+                      return sel.length > 0 && sel.length < groupHead.length ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          title="Quitar de la biblioteca las copias marcadas (el archivo no se borra del disco)"
+                          onClick={() => void removeFromLibrary(sel)}
+                        >
+                          Quitar {sel.length === 1 ? "la marcada" : `las ${sel.length} marcadas`}
+                        </button>
+                      ) : null;
+                    })()}
                     <button
                       type="button"
                       className="btn btn-sm btn-accent"
@@ -635,6 +717,7 @@ function Pane({
                         return n >= 2 && n < groupHead.length ? `Fusionar ${n} seleccionadas…` : "Fusionar…";
                       })()}
                     </button>
+                    </span>
                   </div>
                 )}
                 <div
@@ -816,6 +899,13 @@ function Pane({
                     Ver todas las repetidas de la biblioteca
                   </button>
                   <div className="ctx-sep" />
+                  <button
+                    type="button"
+                    className="ctx-item ctx-danger"
+                    onClick={go(() => void removeFromLibrary(selected.has(t.id) && selected.size > 1 ? tracks.filter((x) => selected.has(x.id)) : [t]))}
+                  >
+                    Quitar de la biblioteca{selected.has(t.id) && selected.size > 1 ? ` (${selected.size})` : ""}…
+                  </button>
                   <button type="button" className="ctx-item" onClick={go(() => toggle(t.id))}>
                     {selected.has(t.id) ? "Quitar de la selección" : "Seleccionar"}
                   </button>

@@ -5675,3 +5675,4 @@ label .help-inline { margin-left: 6px; }
 .mg-col-out small { opacity: .5; }
 .mg-cell-out { opacity: .35; cursor: default; }
 .mg-cell-out:hover { border-color: var(--line); }
+.ndup-acts { display: flex; gap: 6px; flex: none; }
