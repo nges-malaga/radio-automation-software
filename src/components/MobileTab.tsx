@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { MobileSettings, Settings } from "../types";
+import type { MobileSettings, Settings, TalkSettings } from "../types";
 import { Help } from "./Help";
 
 interface MobileStatus {
@@ -107,6 +107,81 @@ export function MobileTab({ settings, onChange }: Props) {
           </div>
         )}
       </fieldset>
+      <TalkFields settings={settings} onChange={onChange} />
     </>
+  );
+}
+
+const TALK_DEFAULTS: TalkSettings = { mics: [], music: [], duckDb: -18, fadeMs: 400 };
+
+/** Botón HABLAR del mando: qué micros abre, qué música baja y cuánto. */
+function TalkFields({ settings, onChange }: Props) {
+  const t = { ...TALK_DEFAULTS, ...(settings.talk ?? {}) };
+  const set = (patch: Partial<TalkSettings>) => onChange({ ...settings, talk: { ...t, ...patch } });
+  const chans = settings.mixerChannels ?? [];
+  const buses = settings.mixerBuses ?? [];
+  const toggle = (list: string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+  const active = !!settings.talkActive;
+  return (
+    <fieldset className="fieldset">
+      <legend>
+        Botón HABLAR{" "}
+        <Help>
+          En el mando (iPad o móvil) aparece un botón grande HABLAR. Al pulsarlo se abren los micrófonos elegidos (se les quita
+          el silencio) y la música baja con un fundido, como un «talkover». Al soltarlo (volver a pulsar), los micros vuelven a
+          silencio y la música sube a donde estaba. Si Studio se cierra con HABLAR activo, al volver lo deja como estaba antes.
+        </Help>
+      </legend>
+      {active && <p className="hint">HABLAR está activo ahora: los cambios se aplicarán la próxima vez.</p>}
+      <div className="field">
+        <span className="field-label">Micrófonos que se abren</span>
+        <div className="talk-checks">
+          {chans.length === 0 && <span className="hint">No hay canales en la consola.</span>}
+          {chans.map((c) => (
+            <label key={c.id} className="check-field">
+              <input type="checkbox" checked={t.mics.includes(c.id)} onChange={() => set({ mics: toggle(t.mics, c.id) })} />
+              {c.name || "Canal"}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <span className="field-label">
+          Música que baja{" "}
+          <Help>Elige el canal de la música (el reproductor) o, si la música va por un bus, el bus.</Help>
+        </span>
+        <div className="talk-checks">
+          {chans.map((c) => (
+            <label key={c.id} className="check-field">
+              <input type="checkbox" checked={t.music.includes(`ch:${c.id}`)} onChange={() => set({ music: toggle(t.music, `ch:${c.id}`) })} />
+              {c.name || "Canal"}
+            </label>
+          ))}
+          {buses.map((b) => (
+            <label key={b.id} className="check-field">
+              <input type="checkbox" checked={t.music.includes(`bus:${b.id}`)} onChange={() => set({ music: toggle(t.music, `bus:${b.id}`) })} />
+              Bus {b.name}
+            </label>
+          ))}
+        </div>
+      </div>
+      <label className="field">
+        <span className="field-label">
+          La música baja {Math.abs(t.duckDb)} dB{" "}
+          <Help>Cuánto se reduce la música mientras se habla. 12 a 20 dB es lo habitual para hablar encima; 40 dB casi la quita.</Help>
+        </span>
+        <input type="range" min={-40} max={-6} step={1} value={t.duckDb} onChange={(e) => set({ duckDb: Number(e.target.value) })} />
+      </label>
+      <label className="field">
+        <span className="field-label">
+          Fundido {t.fadeMs} ms{" "}
+          <Help>Lo que tarda la música en bajar y en volver a subir.</Help>
+        </span>
+        <input type="range" min={100} max={2000} step={50} value={t.fadeMs} onChange={(e) => set({ fadeMs: Number(e.target.value) })} />
+      </label>
+      {(t.mics.length === 0 || t.music.length === 0) && (
+        <p className="hint">Elige al menos un micrófono y la música para que el botón aparezca en el mando.</p>
+      )}
+    </fieldset>
   );
 }

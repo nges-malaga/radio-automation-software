@@ -560,6 +560,27 @@ function stationName(name: string | undefined): string {
   return ["MiRadio", "Mi radio", "OmniCaster"].includes(n) ? "" : n;
 }
 
+/** HABLAR: deja micros y música como estaban antes de pulsarlo. */
+function talkRestored(s: Settings): Settings {
+  const st = s.talkActive;
+  if (!st) return s;
+  return {
+    ...s,
+    talkActive: null,
+    mixerChannels: (s.mixerChannels ?? []).map((c) => {
+      const k = `ch:${c.id}`;
+      let out = c;
+      if (st.opened.includes(c.id)) out = { ...out, muted: true };
+      if (k in st.music) out = { ...out, gainDb: st.music[k] };
+      return out;
+    }),
+    mixerBuses: (s.mixerBuses ?? []).map((b) => {
+      const k = `bus:${b.id}`;
+      return k in st.music ? { ...b, gainDb: st.music[k] } : b;
+    }),
+  };
+}
+
 export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -1623,6 +1644,8 @@ export default function App() {
           if (used) loaded = { ...loaded, stationMode: "broadcast" };
           else setShowWelcome(true);
         }
+        // HABLAR se quedó activo (Studio se cerró hablando): se deja como estaba antes.
+        if (loaded.talkActive) loaded = talkRestored(loaded);
         setTracks(t);
         setBlocks(bs);
         setPlaylists(ps);
@@ -2659,6 +2682,71 @@ export default function App() {
     setSettings(s);
     void saveSettings(s).catch(() => undefined);
   }, []);
+
+  // ---- Botón HABLAR (mando): abre los micros y baja la música con fundido.
+  const talkBusyRef = useRef(false);
+  const setTalk = useCallback(
+    async (on: boolean) => {
+      const s0 = settingsRef.current;
+      const t = s0.talk;
+      if (!t || t.mics.length === 0 || t.music.length === 0) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control desde el móvil.");
+      if (talkBusyRef.current || on === !!s0.talkActive) return;
+      talkBusyRef.current = true;
+      const gainOf = (s: Settings, key: string) =>
+        key.startsWith("ch:")
+          ? s.mixerChannels.find((c) => `ch:${c.id}` === key)?.gainDb
+          : s.mixerBuses.find((b) => `bus:${b.id}` === key)?.gainDb;
+      // Fundido con la ganancia en vivo (sin guardar) y al final se guarda.
+      const fade = async (from: Record<string, number>, to: Record<string, number>) => {
+        const steps = Math.max(1, Math.round(t.fadeMs / 30));
+        for (let i = 1; i <= steps; i++) {
+          const k = i / steps;
+          for (const key of Object.keys(from)) {
+            const db = from[key] + (to[key] - from[key]) * k;
+            mixerRef.current?.setLiveGain(key, db);
+            const p = playerRef.current;
+            if (p instanceof NativePlayer) p.liveGain(key, db);
+          }
+          await new Promise((r) => window.setTimeout(r, 30));
+        }
+      };
+      const withGains = (s: Settings, g: Record<string, number>): Settings => ({
+        ...s,
+        mixerChannels: s.mixerChannels.map((c) => (`ch:${c.id}` in g ? { ...c, gainDb: g[`ch:${c.id}`] } : c)),
+        mixerBuses: s.mixerBuses.map((b) => (`bus:${b.id}` in g ? { ...b, gainDb: g[`bus:${b.id}`] } : b)),
+      });
+      try {
+        if (on) {
+          const music: Record<string, number> = {};
+          for (const key of t.music) {
+            const g = gainOf(s0, key);
+            if (g !== undefined) music[key] = g;
+          }
+          const low = Object.fromEntries(Object.entries(music).map(([k, g]) => [k, Math.max(-60, g + t.duckDb)]));
+          const opened = t.mics.filter((id) => s0.mixerChannels.find((c) => c.id === id)?.muted);
+          // Micros abiertos al momento; la música baja con el fundido.
+          updateSettings({
+            ...s0,
+            talkActive: { opened, music },
+            mixerChannels: s0.mixerChannels.map((c) => (opened.includes(c.id) ? { ...c, muted: false } : c)),
+          });
+          await fade(music, low);
+          updateSettings(withGains(settingsRef.current, low));
+        } else {
+          const st = s0.talkActive!;
+          const now: Record<string, number> = {};
+          for (const key of Object.keys(st.music)) now[key] = gainOf(s0, key) ?? st.music[key];
+          // Micros cerrados al momento; la música sube con el fundido.
+          updateSettings({ ...s0, mixerChannels: s0.mixerChannels.map((c) => (st.opened.includes(c.id) ? { ...c, muted: true } : c)) });
+          await fade(now, st.music);
+          updateSettings({ ...withGains(settingsRef.current, st.music), talkActive: null });
+        }
+      } finally {
+        talkBusyRef.current = false;
+      }
+    },
+    [updateSettings],
+  );
 
   const failStreaming = useCallback(
     (message: string) => {
@@ -4228,6 +4316,18 @@ export default function App() {
         case "clear-list": return confirmed(clearActivePlaylist);
         case "remove-list": return confirmed(removeActivePlaylist);
         case "toggle-block": return toggleRowBlock(String(a[0] ?? ""), String(a[1] ?? ""));
+        case "talk": return setTalk(!!a[0]);
+        // Quitar la siguiente de la lista (el AutoDJ rellena cuando quedan pocas).
+        case "discard-next": {
+          const pick = nextPickRef.current;
+          if (pick) {
+            setNextPick(null);
+            return void mutateById(pick.listId, (ids) => ids.filter((_, k) => k !== pick.index));
+          }
+          const i = playingRowRef.current + 1;
+          if (playingRowRef.current < 0 || i >= rowsRef.current.length) return;
+          return void mutateList((ids) => ids.filter((_, k) => k !== i));
+        }
         // Cue desde el iPad: suena por el canal del cue de Studio.
         case "cue-row": return previewRow(n(0));
         case "cue-track": {
@@ -4609,6 +4709,8 @@ export default function App() {
     rotationValue,
     autoEventLabel: activeAutoEvent ? activeAutoEvent.name || eventSourceLabel(activeAutoEvent, blocks) : null,
     recording: recSecs !== null,
+    talkReady: !!settings.talk && settings.talk.mics.length > 0 && settings.talk.music.length > 0,
+    talkOn: !!settings.talkActive,
   };
   const mandoLiveKey = JSON.stringify(mandoLive);
   const mandoLiveRef = useRef(mandoLive);

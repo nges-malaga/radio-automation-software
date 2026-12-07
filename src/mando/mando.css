@@ -236,3 +236,13 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .mph-pbtn:active { transform: scale(.98); }
 .mph-empty { grid-column: 1 / -1; display: grid; place-items: center; color: var(--text-faint); text-align: center; }
 .mph-now .mph-next .mph-cover { width: 48px; height: 48px; }
+
+/* HABLAR: botón grande; rojo mientras los micros están abiertos. */
+.mando-talk { display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; border: 2px solid var(--live-red, #ef4444);
+  background: transparent; color: var(--live-red, #ef4444); font-size: 20px; font-weight: 800; letter-spacing: .06em; -webkit-tap-highlight-color: transparent; }
+.mando-talk.on { background: var(--live-red, #ef4444); color: #fff; box-shadow: 0 0 22px rgba(239, 68, 68, .55); }
+.mando-talk.wait { opacity: .6; }
+.mph > .mando-talk { flex: 0 0 auto; height: clamp(58px, 9vh, 76px); }
+.mando-live-head > .mando-talk { flex: 0 0 auto; width: 150px; font-size: 17px; }
+.mph-discard { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-strong, #2c3340); background: transparent; color: var(--text-dim); display: grid; place-items: center; }
+.mph-discard:active { background: var(--live-red, #ef4444); color: #fff; }

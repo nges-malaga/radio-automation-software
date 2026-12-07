@@ -4,7 +4,7 @@ import { MandoLibrary } from "./Library";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
-import { IconBolt, IconNext, IconPause, IconPlay, IconPrev } from "../icons";
+import { IconBolt, IconMic, IconNext, IconPause, IconPlay, IconPrev, IconX } from "../icons";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
 import { LiveBar } from "../components/LiveBar";
@@ -49,6 +49,8 @@ type LiveSnap = {
   defaultBlockId: string;
   rotationValue?: string;
   autoEventLabel: string | null;
+  talkReady?: boolean;
+  talkOn?: boolean;
 };
 
 const run = (what: string, ...args: unknown[]) =>
@@ -142,6 +144,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           onOpenAudience={() => setAudience(true)}
           recSecs={pos.recSecs ?? null}
         />
+        {snap.talkReady && <TalkButton on={!!snap.talkOn} />}
         <button type="button" className={`mando-lib-btn ${lib ? "on" : ""}`} onClick={() => setLib((v) => !v)} aria-pressed={lib}>
           <span aria-hidden="true">♫</span>
           Biblioteca
@@ -370,6 +373,17 @@ function PhoneLive({
               <span className="mph-sub">{d.nextArtist}</span>
             </div>
             <span className="mph-dur">{d.nextDuration > 0 ? mmss(d.nextDuration) : ""}</span>
+            {!d.live && (
+              <button
+                type="button"
+                className="mph-discard"
+                aria-label={`Descartar ${d.next}`}
+                title="Quitarla de la lista y pasar a la siguiente"
+                onClick={() => run("discard-next")}
+              >
+                <IconX size={18} />
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -401,7 +415,28 @@ function PhoneLive({
           </select>
         </label>
       </section>
-
+      {snap.talkReady && <TalkButton on={!!snap.talkOn} />}
     </div>
+  );
+}
+
+/** Botón HABLAR: abre los micros y baja la música (se configura en Studio). */
+function TalkButton({ on }: { on: boolean }) {
+  const [wait, setWait] = useState(false);
+  useEffect(() => setWait(false), [on]);
+  return (
+    <button
+      type="button"
+      className={`mando-talk ${on ? "on" : ""} ${wait ? "wait" : ""}`}
+      aria-pressed={on}
+      onClick={() => {
+        setWait(true);
+        run("talk", !on);
+        window.setTimeout(() => setWait(false), 4000);
+      }}
+    >
+      <IconMic size={26} />
+      {on ? "AL AIRE · CERRAR" : "HABLAR"}
+    </button>
   );
 }

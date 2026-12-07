@@ -1063,7 +1063,29 @@ export interface MobileSettings {
   pin: string;
 }
 
+/** Botón HABLAR (mando): abre los micros y baja la música. */
+export interface TalkSettings {
+  /** Canales de micro que se abren (se quita el silencio) */
+  mics: string[];
+  /** Canales o buses de música que bajan (claves "ch:id" o "bus:id") */
+  music: string[];
+  /** Cuánto baja la música, en dB (negativo) */
+  duckDb: number;
+  /** Tiempo del fundido, en ms */
+  fadeMs: number;
+}
+
+/** HABLAR activo: lo que había antes, para dejarlo igual al cerrar (sobrevive a un reinicio). */
+export interface TalkState {
+  /** Micros que estaban en silencio y se abrieron */
+  opened: string[];
+  /** Ganancia original de cada canal o bus de música bajado */
+  music: Record<string, number>;
+}
+
 export interface Settings {
+  talk?: TalkSettings;
+  talkActive?: TalkState | null;
   remote?: RemoteSettings;
   mobile?: MobileSettings;
   fadeSeconds: number;

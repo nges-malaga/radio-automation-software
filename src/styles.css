@@ -5545,3 +5545,4 @@ label .help-inline { margin-left: 6px; }
 /* Menús de la playlist: encima de todo (se pintan fuera de la lista). */
 .plrow-block-menu.plrow-block-menu-fixed { position: fixed; z-index: 1200; }
 .ctx-backdrop { z-index: 1150; }
+.talk-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
