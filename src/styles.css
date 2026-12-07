@@ -5663,7 +5663,8 @@ label .help-inline { margin-left: 6px; }
 .mg-tag { align-self: flex-start; font-size: 10px; padding: 1px 6px; border-radius: 9px; background: var(--line); color: var(--text-faint); }
 .mg-tag-on { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text); }
 .mg-tag-bad { background: #5a1f24; color: #ffd9dc; }
-.mg-cover { width: 54px; height: 54px; border-radius: 5px; object-fit: cover; display: grid; place-items: center; background: var(--line); color: var(--text-faint); }
+.mg-cover-box { display: flex; align-items: center; gap: 8px; }
+.mg-cover { flex: none; width: 72px; height: 72px; border-radius: 5px; object-fit: cover; display: grid; place-items: center; background: var(--line); color: var(--text-faint); }
 .mg-warn { margin: 0; font-size: 12px; color: #ffcf7a; }
 .mg-same { margin: 0; font-size: 11px; }
 .mg-sum { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }

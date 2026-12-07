@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Block, Track } from "../types";
 import { closeOnBackdrop } from "../backdrop";
-import { IconNote, IconX } from "../icons";
+import { IconX } from "../icons";
 import { qualityBadge, qualityScore } from "./MusicBrowser";
 import { coverSrc } from "./MusicGallery";
 import { languageName } from "../languages";
@@ -69,19 +69,6 @@ const FIELDS: Field[] = [
     label: "Idioma",
     key: (t) => txt(t.language),
     show: (t) => (t.language ? <span>{languageName(t.language)}</span> : <em className="mg-muted">sin indicar</em>),
-  },
-  {
-    id: "cover",
-    label: "Portada",
-    key: (t) => (t.cover ? "1" : ""),
-    show: (t) =>
-      t.cover ? (
-        <img className="mg-cover" src={coverSrc(t.cover)} alt="" draggable={false} />
-      ) : (
-        <span className="mg-cover mg-cover-none">
-          <IconNote size={16} />
-        </span>
-      ),
   },
   {
     id: "mediaType",
@@ -154,12 +141,28 @@ export function MergeDialog({
   });
   const tracks = useMemo(() => all.filter((t) => inc.has(t.id)), [all, inc]);
   const [chosen, setPicks] = useState<Record<string, string>>({});
+  // Portadas: tamaño en píxeles y en disco de cada una (se mide al cargarlas).
+  const [cov, setCov] = useState<Record<string, { w: number; h: number; kb?: number }>>({});
+  const coverInfo = (id: string, src: string, img: HTMLImageElement) => {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    setCov((c) => ({ ...c, [id]: { ...c[id], w, h } }));
+    void fetch(src)
+      .then((r) => r.blob())
+      .then((b) => setCov((c) => ({ ...c, [id]: { ...(c[id] ?? { w, h }), kb: Math.round(b.size / 1024) } })))
+      .catch(() => undefined);
+  };
   // Lo elegido a mano, si sigue dentro; si no, lo mejor de las que entran.
   const picks = useMemo(() => {
     const d = defaults(tracks.length ? tracks : all);
+    // Portada: la de más resolución de las que entran (si no se ha elegido otra).
+    const withCover = tracks.filter((t) => t.cover && cov[t.id]);
+    if (withCover.length) {
+      d.cover = withCover.reduce((a, b) => (cov[b.id].w * cov[b.id].h > cov[a.id].w * cov[a.id].h ? b : a)).id;
+    } else d.cover = (tracks.find((t) => t.cover) ?? tracks[0] ?? all[0]).id;
     for (const [k, v] of Object.entries(chosen)) if (inc.has(v)) d[k] = v;
     return d;
-  }, [tracks, all, chosen, inc]);
+  }, [tracks, all, chosen, inc, cov]);
   const toggleInc = (id: string) =>
     setInc((prev) => {
       const next = new Set(prev);
@@ -281,6 +284,43 @@ export function MergeDialog({
               <small>inicio, final, intro, mix y fade</small>
             </span>
             {all.map((t) => cell("cuts", t, cutsText(t)))}
+
+            {all.some((t) => t.cover) && (
+              <>
+                <span className="mg-label">
+                  Portada
+                  <small>se aplica al álbum</small>
+                </span>
+                {all.map((t) =>
+                  cell(
+                    "cover",
+                    t,
+                    t.cover ? (
+                      <span className="mg-cover-box">
+                        <img
+                          className="mg-cover"
+                          src={coverSrc(t.cover)}
+                          alt=""
+                          draggable={false}
+                          onLoad={(e) => coverInfo(t.id, coverSrc(t.cover), e.currentTarget)}
+                        />
+                        <span className="mg-muted">
+                          {cov[t.id] ? `${cov[t.id].w} × ${cov[t.id].h}` : "…"}
+                          {cov[t.id]?.kb != null && (
+                            <>
+                              <br />
+                              {cov[t.id].kb! >= 1024 ? `${(cov[t.id].kb! / 1024).toFixed(1)} MB` : `${cov[t.id].kb} KB`}
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    ) : (
+                      <em className="mg-muted">Sin portada</em>
+                    ),
+                  ),
+                )}
+              </>
+            )}
 
             {differ.map((f) => (
               <FieldRow key={f.id} f={f}>
