@@ -32,6 +32,14 @@ import { closeOnBackdrop } from "../backdrop";
 const LOSSLESS = new Set(["flac", "wav", "aif", "aiff", "alac", "ape", "wv"]);
 const LOSSY = new Set(["mp3", "wma", "mp2", "aac", "m4a", "ogg", "opus"]);
 
+/** Nota de calidad para ordenar (más alta = mejor): Hi-Res > sin pérdida > kbps; desconocida = 0. */
+export function qualityScore(t: Track): number {
+  let fmt = (t.format ?? "").toLowerCase();
+  if ((fmt === "m4a" || fmt === "mp4") && ((t.audioKbps ?? 0) > 320 || (t.audioBits ?? 0) > 0)) fmt = "alac";
+  if (LOSSLESS.has(fmt)) return (t.audioRate ?? 0) > 48000 || (t.audioBits ?? 0) > 16 ? 3000 : 2000;
+  return t.audioKbps ?? 0;
+}
+
 /** Etiqueta de calidad: FLAC / Hi-Res, o aviso de MP3 de baja calidad. */
 export function qualityBadge(t: Track): ReactNode {
   let fmt = (t.format ?? "").toLowerCase();

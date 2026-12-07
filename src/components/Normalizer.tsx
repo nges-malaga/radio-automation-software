@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { analyzeTrack, moveTracksBlock, trackLinksLookup, updateTrack } from "../api";
 import { PLATFORMS, linksCount } from "../platformLinks";
@@ -9,7 +9,10 @@ import type { SoundMixer } from "../mixer";
 import { WindowControls } from "./WindowControls";
 import { TrackEditor } from "./TrackEditor";
 import { mediaRule, mediaTypeLabel, useMediaTypes } from "../mediaTypes";
-import { qualityBadge } from "./MusicBrowser";
+import { qualityBadge, qualityScore } from "./MusicBrowser";
+import { coverSrc } from "./MusicGallery";
+import { callMain } from "../bridge";
+import { IconNote } from "../icons";
 import { FilterBar } from "./FilterBar";
 import { EMPTY_FILTER, filterCount, matchFilter } from "../trackFilters";
 import type { TrackFilter } from "../trackFilters";
@@ -119,6 +122,43 @@ function Pane({
 }: PaneProps) {
   const [mode, setMode] = useState<Mode>("blocks");
   const [search, setSearch] = useState("");
+  // Ordenar por… (se recuerda por columna).
+  const [sort, setSort] = useState<{ key: LibSort; dir: 1 | -1 }>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(`omnicaster.lib.sort.${side}`) ?? "null");
+      if (v && LIB_SORTS.some((x) => x.id === v.key)) return v;
+    } catch {
+      /* nada guardado */
+    }
+    return { key: "title", dir: 1 };
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(`omnicaster.lib.sort.${side}`, JSON.stringify(sort));
+    } catch {
+      /* sin almacenamiento */
+    }
+  }, [side, sort]);
+  const [ctx, setCtx] = useState<{ t: Track; x: number; y: number } | null>(null);
+  const ctxRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ctxRef.current;
+    if (!ctx || !el) return;
+    const r = el.getBoundingClientRect();
+    el.style.top = `${Math.max(6, Math.min(ctx.y, window.innerHeight - r.height - 6))}px`;
+    el.style.left = `${Math.max(6, Math.min(ctx.x, window.innerWidth - r.width - 6))}px`;
+  }, [ctx]);
+  useEffect(() => {
+    if (!ctx) return;
+    const close = () => setCtx(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [ctx]);
   const [filter, setFilter] = useState<TrackFilter>(EMPTY_FILTER);
   const [pick, setPick] = useState(initialBlock);
   const firstMode = useRef(true);
@@ -185,10 +225,22 @@ function Pane({
   const visible = useMemo(() => {
     const on = filterCount(filter) > 0;
     const list = base.filter((t) => matchesSearch(t, q) && (!on || matchFilter(t, filter)));
-    return list.sort((a, b) =>
-      (a.title || "").localeCompare(b.title || "", "es", { sensitivity: "base" }),
-    );
-  }, [base, q, filter]);
+    const txt = (x: string | undefined) => x || "";
+    const cmp: Record<LibSort, (a: Track, b: Track) => number> = {
+      title: (a, b) => txt(a.title).localeCompare(txt(b.title), "es", { sensitivity: "base" }),
+      artist: (a, b) => txt(a.artist).localeCompare(txt(b.artist), "es", { sensitivity: "base" }),
+      album: (a, b) => txt(a.album).localeCompare(txt(b.album), "es", { sensitivity: "base" }),
+      genre: (a, b) => txt(a.genre).localeCompare(txt(b.genre), "es", { sensitivity: "base" }),
+      quality: (a, b) => qualityScore(a) - qualityScore(b),
+      duration: (a, b) => effectiveDuration(a) - effectiveDuration(b),
+      added: (a, b) => (a.addedAt ?? 0) - (b.addedAt ?? 0),
+      lufs: (a, b) => (a.lufs ?? -99) - (b.lufs ?? -99),
+      energy: (a, b) => (a.energy ?? 0) - (b.energy ?? 0),
+    };
+    const f = cmp[sort.key];
+    const byTitle = cmp.title;
+    return list.sort((a, b) => sort.dir * f(a, b) || byTitle(a, b));
+  }, [base, q, filter, sort]);
 
   const folders = useMemo(() => {
     const map = new Map<string, { path: string; count: number }>();
@@ -443,6 +495,25 @@ function Pane({
           onChange={(e) => setSearch(e.target.value)}
         />
         <FilterBar tracks={tracks} filter={filter} onChange={setFilter} resultCount={visible.length} />
+        <label className="nsort" title="Ordenar la lista. «Calidad» de menor a mayor muestra primero los MP3 de pocos kbps.">
+          <span>Ordenar</span>
+          <select value={sort.key} onChange={(e) => setSort({ key: e.target.value as LibSort, dir: LIB_SORTS.find((x) => x.id === e.target.value)?.dir ?? 1 })}>
+            {LIB_SORTS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-sm nsort-dir"
+            onClick={() => setSort((v) => ({ ...v, dir: v.dir === 1 ? -1 : 1 }))}
+            title={sortDirLabel(sort.key, sort.dir)}
+            aria-label={sortDirLabel(sort.key, sort.dir)}
+          >
+            {sort.dir === 1 ? "↑" : "↓"}
+          </button>
+        </label>
         <button
           type="button"
           className="btn btn-sm"
@@ -465,6 +536,7 @@ function Pane({
               onChange={toggleAll}
               aria-label="Seleccionar visibles"
             />
+            <span />
             <span>Canción</span>
             <span className="nright">LUFS</span>
             <span className="nright">Ganancia</span>
@@ -484,6 +556,10 @@ function Pane({
                   draggable={!t.missing}
                   onDragStart={(e) => dragStart(e, t.id)}
                   onClick={() => toggle(t.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setCtx({ t, x: e.clientX, y: e.clientY });
+                  }}
                   title={
                     err
                       ? `Error: ${err}`
@@ -491,6 +567,9 @@ function Pane({
                   }
                 >
                   <input type="checkbox" checked={isSel} readOnly tabIndex={-1} />
+                  <span className="nrow-cover" aria-hidden="true">
+                    {t.cover ? <img src={coverSrc(t.cover)} alt="" loading="lazy" draggable={false} /> : <IconNote size={13} />}
+                  </span>
                   <div className="nrow-main">
                     <span className="nrow-title">
                       {t.title || t.originalName || "Sin título"}
@@ -560,6 +639,59 @@ function Pane({
         </div>
       </div>
 
+      {ctx && (
+        <div className="ctx-backdrop" onMouseDown={() => setCtx(null)} onContextMenu={(e) => (e.preventDefault(), setCtx(null))}>
+          <div className="ctx-menu" ref={ctxRef} style={{ left: ctx.x, top: ctx.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="ctx-title">{ctx.t.title || ctx.t.originalName || "Sin título"}</div>
+            {(() => {
+              const t = ctx.t;
+              const go = (fn: () => void) => () => {
+                setCtx(null);
+                fn();
+              };
+              const main = (what: string, ...args: unknown[]) =>
+                void callMain("mandoDo", what, args).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+              return (
+                <>
+                  <button type="button" className="ctx-item" disabled={t.missing} onClick={go(() => main("cue-track", t.id))}>
+                    Escuchar en el cue
+                  </button>
+                  <button type="button" className="ctx-item" disabled={t.missing} onClick={go(() => main("add", t.id, -1))}>
+                    Poner como siguiente
+                  </button>
+                  <button type="button" className="ctx-item" disabled={t.missing} onClick={go(() => main("add", t.id, 1e9))}>
+                    Añadir al final de la playlist
+                  </button>
+                  <div className="ctx-sep" />
+                  <button type="button" className="ctx-item" onClick={go(() => onTrim(t.id))}>
+                    Marcadores y recorte…
+                  </button>
+                  <button type="button" className="ctx-item" disabled={busy || t.missing} onClick={go(() => onAnalyze([t.id]))}>
+                    Analizar volumen
+                  </button>
+                  <button type="button" className="ctx-item" disabled={busy} onClick={go(() => onFindLinks([t.id]))}>
+                    Buscar enlaces
+                  </button>
+                  {other.blockId && (
+                    <button
+                      type="button"
+                      className="ctx-item"
+                      onClick={go(() => onMove(selected.has(t.id) ? Array.from(selected) : [t.id], side === "a" ? "b" : "a"))}
+                    >
+                      Pasar a «{other.label}»{selected.has(t.id) && selected.size > 1 ? ` (${selected.size})` : ""}
+                    </button>
+                  )}
+                  <div className="ctx-sep" />
+                  <button type="button" className="ctx-item" onClick={go(() => toggle(t.id))}>
+                    {selected.has(t.id) ? "Quitar de la selección" : "Seleccionar"}
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       <div className="npane-foot">
         <span className="side-hint">
           {selected.size > 0
@@ -607,6 +739,26 @@ function Pane({
       </div>
     </section>
   );
+}
+
+type LibSort = "title" | "artist" | "album" | "genre" | "quality" | "duration" | "added" | "lufs" | "energy";
+/** `dir` = sentido con el que se abre (calidad: peor primero; alta: más nuevas primero). */
+const LIB_SORTS: { id: LibSort; label: string; dir: 1 | -1 }[] = [
+  { id: "title", label: "Título", dir: 1 },
+  { id: "artist", label: "Artista", dir: 1 },
+  { id: "album", label: "Álbum", dir: 1 },
+  { id: "genre", label: "Estilo", dir: 1 },
+  { id: "quality", label: "Calidad", dir: 1 },
+  { id: "duration", label: "Duración", dir: 1 },
+  { id: "added", label: "Fecha de alta", dir: -1 },
+  { id: "lufs", label: "Volumen (LUFS)", dir: 1 },
+  { id: "energy", label: "Energía", dir: -1 },
+];
+function sortDirLabel(key: LibSort, dir: 1 | -1): string {
+  if (key === "quality") return dir === 1 ? "Peor calidad primero" : "Mejor calidad primero";
+  if (key === "added") return dir === 1 ? "Más antiguas primero" : "Más nuevas primero";
+  if (key === "duration" || key === "lufs" || key === "energy") return dir === 1 ? "De menor a mayor" : "De mayor a menor";
+  return dir === 1 ? "De la A a la Z" : "De la Z a la A";
 }
 
 function effectiveDurationLabel(tracks: Track[]): string {
