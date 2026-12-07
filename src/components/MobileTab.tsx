@@ -107,81 +107,198 @@ export function MobileTab({ settings, onChange }: Props) {
           </div>
         )}
       </fieldset>
-      <TalkFields settings={settings} onChange={onChange} />
+      <TalkFields settings={settings} onChange={onChange} base={st?.urls?.[0] ?? `http://IP-de-este-equipo:${m.port}`} />
     </>
   );
 }
 
-const TALK_DEFAULTS: TalkSettings = { mics: [], music: [], duckDb: -18, fadeMs: 400 };
+const TALK_DEFAULTS: TalkSettings = { mics: [], music: [], duckDb: -18, fadeMs: 400, lightOn: "", lightOff: "", lightMode: "talk" };
 
-/** Botón HABLAR del mando: qué micros abre, qué música baja y cuánto. */
-function TalkFields({ settings, onChange }: Props) {
+function CopyUrl({ url, label }: { url: string; label: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <div className="talk-url">
+      <span className="talk-url-label">{label}</span>
+      <code>{url}</code>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => {
+          void navigator.clipboard?.writeText(url).then(() => {
+            setOk(true);
+            window.setTimeout(() => setOk(false), 1500);
+          });
+        }}
+      >
+        {ok ? "Copiada" : "Copiar"}
+      </button>
+    </div>
+  );
+}
+
+/** Botón HABLAR del mando: qué micros abre, qué música baja, la luz ON AIR y el pulsador. */
+function TalkFields({ settings, onChange, base }: Props & { base: string }) {
   const t = { ...TALK_DEFAULTS, ...(settings.talk ?? {}) };
   const set = (patch: Partial<TalkSettings>) => onChange({ ...settings, talk: { ...t, ...patch } });
   const chans = settings.mixerChannels ?? [];
   const buses = settings.mixerBuses ?? [];
   const toggle = (list: string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
   const active = !!settings.talkActive;
+  const ready = t.mics.length > 0 && t.music.length > 0;
+  const pin = settings.mobile?.pin || "TU-PIN";
+  const [test, setTest] = useState<Record<string, string>>({});
+  const [shelly, setShelly] = useState("");
+  const probe = (key: "on" | "off", url: string) => {
+    setTest((m) => ({ ...m, [key]: "Probando…" }));
+    void invoke<number>("http_ping", { url })
+      .then(() => setTest((m) => ({ ...m, [key]: "✓ Responde" })))
+      .catch((e) => setTest((m) => ({ ...m, [key]: `✗ ${String(e)}` })));
+  };
+  const fillShelly = (gen: 1 | 2) => {
+    const ip = shelly.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!ip) return;
+    if (gen === 2) set({ lightOn: `http://${ip}/rpc/Switch.Set?id=0&on=true`, lightOff: `http://${ip}/rpc/Switch.Set?id=0&on=false` });
+    else set({ lightOn: `http://${ip}/relay/0?turn=on`, lightOff: `http://${ip}/relay/0?turn=off` });
+  };
   return (
-    <fieldset className="fieldset">
-      <legend>
-        Botón HABLAR{" "}
-        <Help>
-          En el mando (iPad o móvil) aparece un botón grande HABLAR. Al pulsarlo se abren los micrófonos elegidos (se les quita
-          el silencio) y la música baja con un fundido, como un «talkover». Al soltarlo (volver a pulsar), los micros vuelven a
-          silencio y la música sube a donde estaba. Si Studio se cierra con HABLAR activo, al volver lo deja como estaba antes.
-        </Help>
-      </legend>
-      {active && <p className="hint">HABLAR está activo ahora: los cambios se aplicarán la próxima vez.</p>}
-      <div className="field">
-        <span className="field-label">Micrófonos que se abren</span>
-        <div className="talk-checks">
+    <fieldset className="fieldset talk">
+      <legend>Botón HABLAR</legend>
+      <p className="talk-intro">
+        Un botón en el mando (iPad y móvil) y en la barra de abajo de Studio que <b>abre los micrófonos</b> y <b>baja la música</b> con
+        un fundido. Al volver a pulsarlo, los micros se cierran y la música sube a donde estaba.
+        <span className={`talk-state ${active ? "on" : ready ? "ok" : ""}`}>{active ? "● Hablando ahora" : ready ? "Listo" : "Sin configurar"}</span>
+      </p>
+
+      <section className="talk-card">
+        <h4>
+          1 · Micrófonos que se abren{" "}
+          <Help>Se les quita el silencio (MUTE) al pulsar HABLAR, y se les vuelve a poner al cerrar. Los que ya estaban abiertos se quedan como estaban.</Help>
+        </h4>
+        <div className="talk-chips">
           {chans.length === 0 && <span className="hint">No hay canales en la consola.</span>}
           {chans.map((c) => (
-            <label key={c.id} className="check-field">
-              <input type="checkbox" checked={t.mics.includes(c.id)} onChange={() => set({ mics: toggle(t.mics, c.id) })} />
+            <button key={c.id} type="button" className={`talk-chip ${t.mics.includes(c.id) ? "on" : ""}`} aria-pressed={t.mics.includes(c.id)} onClick={() => set({ mics: toggle(t.mics, c.id) })}>
               {c.name || "Canal"}
-            </label>
+            </button>
           ))}
         </div>
-      </div>
-      <div className="field">
-        <span className="field-label">
-          Música que baja{" "}
-          <Help>Elige el canal de la música (el reproductor) o, si la música va por un bus, el bus.</Help>
-        </span>
-        <div className="talk-checks">
+      </section>
+
+      <section className="talk-card">
+        <h4>
+          2 · Música que baja{" "}
+          <Help>El canal del reproductor o, si la música va por un bus, ese bus. Baja con el fundido y vuelve exactamente a su nivel.</Help>
+        </h4>
+        <div className="talk-chips">
           {chans.map((c) => (
-            <label key={c.id} className="check-field">
-              <input type="checkbox" checked={t.music.includes(`ch:${c.id}`)} onChange={() => set({ music: toggle(t.music, `ch:${c.id}`) })} />
+            <button key={c.id} type="button" className={`talk-chip ${t.music.includes(`ch:${c.id}`) ? "on" : ""}`} aria-pressed={t.music.includes(`ch:${c.id}`)} onClick={() => set({ music: toggle(t.music, `ch:${c.id}`) })}>
               {c.name || "Canal"}
-            </label>
+            </button>
           ))}
           {buses.map((b) => (
-            <label key={b.id} className="check-field">
-              <input type="checkbox" checked={t.music.includes(`bus:${b.id}`)} onChange={() => set({ music: toggle(t.music, `bus:${b.id}`) })} />
+            <button key={b.id} type="button" className={`talk-chip bus ${t.music.includes(`bus:${b.id}`) ? "on" : ""}`} aria-pressed={t.music.includes(`bus:${b.id}`)} onClick={() => set({ music: toggle(t.music, `bus:${b.id}`) })}>
               Bus {b.name}
-            </label>
+            </button>
           ))}
         </div>
-      </div>
-      <label className="field">
-        <span className="field-label">
-          La música baja {Math.abs(t.duckDb)} dB{" "}
-          <Help>Cuánto se reduce la música mientras se habla. 12 a 20 dB es lo habitual para hablar encima; 40 dB casi la quita.</Help>
-        </span>
-        <input type="range" min={-40} max={-6} step={1} value={t.duckDb} onChange={(e) => set({ duckDb: Number(e.target.value) })} />
-      </label>
-      <label className="field">
-        <span className="field-label">
-          Fundido {t.fadeMs} ms{" "}
-          <Help>Lo que tarda la música en bajar y en volver a subir.</Help>
-        </span>
-        <input type="range" min={100} max={2000} step={50} value={t.fadeMs} onChange={(e) => set({ fadeMs: Number(e.target.value) })} />
-      </label>
-      {(t.mics.length === 0 || t.music.length === 0) && (
-        <p className="hint">Elige al menos un micrófono y la música para que el botón aparezca en el mando.</p>
-      )}
+        <div className="talk-sliders">
+          <label>
+            <span>
+              Bajada <b>{t.duckDb} dB</b>{" "}
+              <Help>12 a 20 dB es lo habitual para hablar encima de la música; con 40 dB casi desaparece.</Help>
+            </span>
+            <input type="range" min={-40} max={-6} step={1} value={t.duckDb} onChange={(e) => set({ duckDb: Number(e.target.value) })} />
+          </label>
+          <label>
+            <span>
+              Fundido <b>{t.fadeMs} ms</b> <Help>Lo que tarda la música en bajar y en volver a subir.</Help>
+            </span>
+            <input type="range" min={100} max={2000} step={50} value={t.fadeMs} onChange={(e) => set({ fadeMs: Number(e.target.value) })} />
+          </label>
+        </div>
+      </section>
+
+      <section className="talk-card">
+        <h4>
+          3 · Luz ON AIR <span className="talk-opt">opcional</span>{" "}
+          <Help>
+            Studio llama a una dirección web para encender y otra para apagar: sirve una Shelly (pastilla o enchufe) o cualquier aparato de la
+            red que se maneje así. La Shelly tiene que estar en la misma red y con IP fija (resérvala en el router).
+          </Help>
+        </h4>
+        <div className="talk-seg" role="radiogroup" aria-label="Cuándo se enciende la luz">
+          <button type="button" className={t.lightMode !== "mics" ? "on" : ""} onClick={() => set({ lightMode: "talk" })}>
+            Con HABLAR
+          </button>
+          <button type="button" className={t.lightMode === "mics" ? "on" : ""} onClick={() => set({ lightMode: "mics" })}>
+            Con los micros abiertos
+          </button>
+        </div>
+        <p className="hint">
+          {t.lightMode === "mics"
+            ? "Se enciende siempre que alguno de los micrófonos del paso 1 esté abierto, también si se abre a mano desde la consola."
+            : "Se enciende al pulsar HABLAR y se apaga al cerrarlo."}
+        </p>
+        <div className="talk-shelly">
+          <input value={shelly} onChange={(e) => setShelly(e.target.value)} placeholder="IP de la Shelly, p. ej. 10.10.1.50" />
+          <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(2)}>
+            Shelly Plus / Mini / Gen2-3
+          </button>
+          <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(1)}>
+            Shelly Gen1
+          </button>
+        </div>
+        {(["on", "off"] as const).map((k) => {
+          const url = k === "on" ? t.lightOn ?? "" : t.lightOff ?? "";
+          return (
+            <label key={k} className="talk-light">
+              <span>{k === "on" ? "Encender" : "Apagar"}</span>
+              <input
+                value={url}
+                placeholder="http://…"
+                onChange={(e) => set(k === "on" ? { lightOn: e.target.value } : { lightOff: e.target.value })}
+              />
+              <button type="button" className="btn btn-sm" disabled={!/^https?:\/\//.test(url)} onClick={() => probe(k, url)}>
+                Probar
+              </button>
+              {test[k] && <span className={`talk-test ${test[k].startsWith("✓") ? "ok" : test[k].startsWith("✗") ? "bad" : ""}`}>{test[k]}</span>}
+            </label>
+          );
+        })}
+      </section>
+
+      <section className="talk-card">
+        <h4>
+          4 · Pulsador o interruptor <span className="talk-opt">opcional</span>
+        </h4>
+        <p className="hint">Un pulsador o un interruptor conectado a la entrada de la Shelly (borne SW) también acciona HABLAR:</p>
+        <ol className="talk-steps">
+          <li>
+            Abre la Shelly en el navegador (su IP) › <b>Entrada (Input)</b>: modo <b>Pulsador (Button)</b> o <b>Interruptor (Switch)</b>, y
+            desacopla la salida (<b>Detached</b>) para que el pulsador no encienda la luz por su cuenta: la luz la maneja Studio.
+          </li>
+          <li>
+            En <b>Acciones (Actions / Webhooks)</b>, añade una por evento y pega la dirección:
+            <ul>
+              <li>
+                Pulsador, una pulsación abre y otra cierra: evento <b>single push</b> → «Alternar».
+              </li>
+              <li>
+                Hablar mientras se mantiene apretado: <b>button down</b> → «Abrir» y <b>button up</b> → «Cerrar».
+              </li>
+              <li>
+                Interruptor: <b>toggle on</b> → «Abrir» y <b>toggle off</b> → «Cerrar».
+              </li>
+            </ul>
+          </li>
+          <li>Pruébalo: la dirección también funciona pegada en el navegador de cualquier equipo de la red.</li>
+        </ol>
+        <CopyUrl label="Alternar" url={`${base}/api/talk?pin=${pin}&do=toggle`} />
+        <CopyUrl label="Abrir" url={`${base}/api/talk?pin=${pin}&do=on`} />
+        <CopyUrl label="Cerrar" url={`${base}/api/talk?pin=${pin}&do=off`} />
+        {!settings.mobile?.enabled && <p className="hint update-error">Activa el control desde el móvil (arriba) para que estas direcciones funcionen.</p>}
+        <p className="hint">Llevan el PIN del control remoto: si lo cambias, vuelve a copiarlas en la Shelly.</p>
+      </section>
     </fieldset>
   );
 }

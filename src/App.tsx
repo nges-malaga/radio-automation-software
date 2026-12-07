@@ -2684,6 +2684,21 @@ export default function App() {
     void saveSettings(s).catch(() => undefined);
   }, []);
 
+  // ---- Luz ON AIR: sigue a HABLAR o a los micros abiertos (Ajustes › Botón HABLAR).
+  const lightWant = (() => {
+    const t = settings.talk;
+    if (!t || (!t.lightOn && !t.lightOff)) return null;
+    if (t.lightMode === "mics") return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
+    return !!settings.talkActive;
+  })();
+  const lightSentRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (lightWant === null || !dataLoadedRef.current || lightSentRef.current === lightWant) return;
+    lightSentRef.current = lightWant;
+    const url = lightWant ? settings.talk?.lightOn : settings.talk?.lightOff;
+    if (url) void invoke("http_ping", { url }).catch((e) => showToast(`Luz ON AIR: ${String(e)}`));
+  }, [lightWant]);
+
   // ---- Botón HABLAR (mando): abre los micros y baja la música con fundido.
   const talkBusyRef = useRef(false);
   const setTalk = useCallback(
@@ -2748,6 +2763,14 @@ export default function App() {
     },
     [updateSettings],
   );
+  // HABLAR desde un pulsador o interruptor (Shelly): /api/talk del servidor del móvil.
+  useEffect(() => {
+    const un = listen<string>("talk://cmd", (e) => {
+      const want = e.payload === "toggle" ? !settingsRef.current.talkActive : e.payload === "on";
+      void setTalk(want).catch((err) => showToast(err instanceof Error ? err.message : String(err)));
+    });
+    return () => void un.then((f) => f());
+  }, [setTalk]);
 
   const failStreaming = useCallback(
     (message: string) => {

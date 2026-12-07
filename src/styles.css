@@ -5545,7 +5545,6 @@ label .help-inline { margin-left: 6px; }
 /* Menús de la playlist: encima de todo (se pintan fuera de la lista). */
 .plrow-block-menu.plrow-block-menu-fixed { position: fixed; z-index: 1200; }
 .ctx-backdrop { z-index: 1150; }
-.talk-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 
 /* HABLAR: botón grande; rojo mientras los micros están abiertos. */
 .mando-talk { display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; border: 2px solid var(--live-red, #ef4444);
@@ -5553,3 +5552,39 @@ label .help-inline { margin-left: 6px; }
 .mando-talk.on { background: var(--live-red, #ef4444); color: #fff; box-shadow: 0 0 22px rgba(239, 68, 68, .55); }
 .mando-talk.wait { opacity: .6; }
 .playerbar > .mando-talk { flex: 0 0 auto; height: 48px; padding: 0 16px; font-size: 15px; gap: 6px; border-radius: 10px; }
+
+/* ---------- Ajustes › Botón HABLAR ---------- */
+.talk .talk-intro { margin: 0 0 12px; color: var(--text-dim); line-height: 1.5; }
+.talk-state { display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  border: 1px solid var(--line-strong); color: var(--text-faint); }
+.talk-state.ok { color: var(--accent); border-color: var(--accent); }
+.talk-state.on { color: #fff; background: var(--live-red, #ef4444); border-color: var(--live-red, #ef4444); }
+.talk-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; background: var(--panel-2, rgba(255,255,255,.02)); }
+.talk-card h4 { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 6px; }
+.talk-opt { font-size: 11px; font-weight: 600; color: var(--text-faint); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+.talk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.talk-chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--text-dim); font-weight: 600; cursor: pointer; }
+.talk-chip:hover { border-color: var(--accent); color: var(--text); }
+.talk-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.talk-chip.bus { border-style: dashed; }
+.talk-chip.bus.on { border-style: solid; }
+.talk-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-top: 12px; }
+.talk-sliders label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-dim); }
+.talk-sliders b { color: var(--text); font-variant-numeric: tabular-nums; }
+.talk-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
+.talk-seg button { height: 30px; padding: 0 14px; border: 0; background: transparent; color: var(--text-dim); font-weight: 600; cursor: pointer; }
+.talk-seg button + button { border-left: 1px solid var(--line-strong); }
+.talk-seg button.on { background: var(--accent); color: #fff; }
+.talk-shelly { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
+.talk-shelly input { flex: 1 1 200px; min-width: 0; }
+.talk-light { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12.5px; color: var(--text-dim); }
+.talk-light input { min-width: 0; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.talk-test { grid-column: 2 / -1; font-size: 12px; color: var(--text-faint); }
+.talk-test.ok { color: var(--live, #22c55e); }
+.talk-test.bad { color: var(--live-red, #ef4444); }
+.talk-steps { margin: 6px 0 10px; padding-left: 20px; color: var(--text-dim); font-size: 12.5px; line-height: 1.55; }
+.talk-steps ul { margin: 4px 0; padding-left: 18px; }
+.talk-steps b { color: var(--text); }
+.talk-url { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 8px; margin-bottom: 6px; }
+.talk-url-label { font-size: 12px; font-weight: 700; color: var(--text-dim); }
+.talk-url code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 5px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }

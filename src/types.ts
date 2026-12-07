@@ -1073,6 +1073,12 @@ export interface TalkSettings {
   duckDb: number;
   /** Tiempo del fundido, en ms */
   fadeMs: number;
+  /** Luz ON AIR: dirección web para encenderla (p. ej. una Shelly) */
+  lightOn?: string;
+  /** Luz ON AIR: dirección web para apagarla */
+  lightOff?: string;
+  /** Cuándo se enciende: con HABLAR o con cualquiera de esos micros abierto */
+  lightMode?: "talk" | "mics";
 }
 
 /** HABLAR activo: lo que había antes, para dejarlo igual al cerrar (sobrevive a un reinicio). */

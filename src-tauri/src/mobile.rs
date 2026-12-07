@@ -397,6 +397,31 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
         std::thread::sleep(Duration::from_millis(600));
         return json(req, 401, serde_json::json!({"error": "PIN incorrecto"}));
     }
+    // Botón HABLAR desde un pulsador o interruptor (Shelly u otro aparato que
+    // llame a una dirección web): /api/talk?pin=PIN&do=on|off|toggle
+    if method == "GET" && path == "/api/talk" {
+        let pin = query(&url, "pin").unwrap_or_default();
+        let what = query(&url, "do").unwrap_or_else(|| "toggle".into());
+        if !matches!(what.as_str(), "on" | "off" | "toggle") {
+            return json(req, 400, serde_json::json!({"error": "do debe ser on, off o toggle"}));
+        }
+        let (lock, _) = &**shared;
+        let mut sh = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let locked = sh.fails >= 5 && sh.last_fail.map(|t| t.elapsed() < Duration::from_secs(30)).unwrap_or(false);
+        if locked {
+            return json(req, 429, serde_json::json!({"error": "Demasiados intentos: espera 30 segundos"}));
+        }
+        if sh.pin.is_empty() || !same(pin.trim(), &sh.pin) {
+            sh.fails += 1;
+            sh.last_fail = Some(Instant::now());
+            drop(sh);
+            return json(req, 401, serde_json::json!({"error": "PIN incorrecto"}));
+        }
+        sh.fails = 0;
+        drop(sh);
+        let _ = app.emit_to("main", "talk://cmd", what.clone());
+        return json(req, 200, serde_json::json!({"ok": true, "do": what}));
+    }
     // A partir de aquí, con token.
     let token = query(&url, "t").unwrap_or_default();
     let ok = {
@@ -644,4 +669,23 @@ mod tests {
         assert_eq!(query("/api/cover?t=abc&f=%2Fhome%2Fx.jpg", "f").as_deref(), Some("/home/x.jpg"));
         assert_eq!(query("/api/events", "t"), None);
     }
+}
+
+/// Luz ON AIR (Shelly u otro aparato): llama a una dirección web de la red local.
+#[tauri::command]
+pub async fn http_ping(url: String) -> Result<u16, String> {
+    let u = url.trim().to_string();
+    if !(u.starts_with("http://") || u.starts_with("https://")) {
+        return Err("La dirección debe empezar por http://".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(4)).build();
+        match agent.get(&u).call() {
+            Ok(r) => Ok(r.status()),
+            Err(ureq::Error::Status(code, _)) => Err(format!("El aparato respondió {code}")),
+            Err(e) => Err(format!("Sin respuesta: {e}")),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
