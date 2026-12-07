@@ -165,6 +165,39 @@ export function PlaylistZone({
     press.current = null;
   };
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
+  // Cambios de lista pedidos y aún no confirmados: se pintan a medio opacar
+  // hasta que Studio los aplica (así no queda la duda de si se pulsó).
+  const [pend, setPend] = useState<Record<string, boolean>>({});
+  const pk = (trackId: string, blockId: string) => `${trackId}|${blockId}`;
+  const inBlock = (r: PlaylistRow, blockId: string) => {
+    const k = pk(r.id, blockId);
+    return k in pend ? pend[k] : r.blocks.includes(blockId);
+  };
+  const toggleBlock = (r: PlaylistRow, blockId: string) => {
+    const k = pk(r.id, blockId);
+    const want = !inBlock(r, blockId);
+    setPend((p) => ({ ...p, [k]: want }));
+    onToggleBlock(r.id, blockId);
+    // Si no llega la confirmación, se vuelve a lo que diga Studio.
+    window.setTimeout(() => setPend((p) => (p[k] === want ? (({ [k]: _drop, ...rest }) => rest)(p) : p)), 15000);
+  };
+  useEffect(() => {
+    setPend((p) => {
+      const keys = Object.keys(p);
+      if (!keys.length) return p;
+      let changed = false;
+      const next = { ...p };
+      for (const k of keys) {
+        const [tid, bid] = k.split("|");
+        const row = rows.find((x) => x.id === tid);
+        if (!row || row.blocks.includes(bid) === p[k]) {
+          delete next[k];
+          changed = true;
+        }
+      }
+      return changed ? next : p;
+    });
+  }, [rows]);
   const blockMenuRef = useRef<HTMLDivElement | null>(null);
   // El menú «añadir a una lista» se pinta encima de todo (fuera del desplazamiento de la lista).
   const blockMenuEl = useRef<HTMLDivElement | null>(null);
@@ -516,20 +549,23 @@ export function PlaylistZone({
                 )}
               </button>
               <div className="plrow-blocks" ref={blockMenu === r.id ? blockMenuRef : undefined}>
-                {(slotOf(r, i) ? [] : r.blocks).map((blockId) => (
+                {(slotOf(r, i)
+                  ? []
+                  : [...r.blocks, ...blocks.map((b) => b.id).filter((id) => !r.blocks.includes(id) && pend[pk(r.id, id)] === true)]
+                ).map((blockId) => (
                   <button
                     key={blockId}
                     type="button"
-                    className="plrow-block"
+                    className={`plrow-block ${pk(r.id, blockId) in pend ? "plrow-pending" : ""} ${pend[pk(r.id, blockId)] === false ? "plrow-pending-off" : ""}`}
                     title={`Quitar «${blockName(blockId)}» (clic para quitar, clic derecho para más)`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleBlock(r.id, blockId);
+                      toggleBlock(r, blockId);
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      onToggleBlock(r.id, blockId);
+                      toggleBlock(r, blockId);
                     }}
                   >
                     {blockName(blockId)}
@@ -558,7 +594,8 @@ export function PlaylistZone({
                       <span className="hint">Todavía no hay listas. Créalas en Música › Listas.</span>
                     )}
                     {blocks.map((block) => {
-                      const inside = r.blocks.includes(block.id);
+                      const inside = inBlock(r, block.id);
+                      const waiting = pk(r.id, block.id) in pend;
                       return (
                         <button
                           key={block.id}
@@ -566,11 +603,10 @@ export function PlaylistZone({
                           className="plrow-block-item"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onToggleBlock(r.id, block.id);
-                            setBlockMenu(null);
+                            toggleBlock(r, block.id);
                           }}
                         >
-                          <span className={inside ? "plrow-block-check on" : "plrow-block-check"}>
+                          <span className={`plrow-block-check ${inside ? "on" : ""} ${waiting ? "pending" : ""}`}>
                             {inside ? "✓" : ""}
                           </span>
                           {block.name}
@@ -684,15 +720,19 @@ export function PlaylistZone({
             <div className="ctx-blocks">
               {blocks.length === 0 && <span className="hint">No hay listas creadas.</span>}
               {blocks.map((block) => {
-                const inside = rows[ctx.index].blocks.includes(block.id);
+                const row = rows[ctx.index];
+                const inside = inBlock(row, block.id);
+                const waiting = pk(row.id, block.id) in pend;
                 return (
                   <button
                     key={block.id}
                     type="button"
                     className="ctx-item"
-                    onClick={() => onToggleBlock(rows[ctx.index].id, block.id)}
+                    aria-checked={inside}
+                    role="menuitemcheckbox"
+                    onClick={() => toggleBlock(row, block.id)}
                   >
-                    <span className="plrow-block-check">{inside ? "✓" : ""}</span>
+                    <span className={`plrow-block-check ${inside ? "on" : ""} ${waiting ? "pending" : ""}`}>{inside ? "✓" : ""}</span>
                     {block.name}
                   </button>
                 );

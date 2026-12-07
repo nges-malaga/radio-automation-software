@@ -1324,6 +1324,11 @@ span.mwait {
   color: #fff;
 }
 .plrow-block-check.on { background: var(--accent); border-color: var(--accent); }
+/* Pedido pero aún sin confirmar: a medio opacar, con un latido suave. */
+.plrow-block-check.pending { opacity: .45; animation: pend-pulse 1s ease-in-out infinite; }
+.plrow-pending { opacity: .5; animation: pend-pulse 1s ease-in-out infinite; }
+.plrow-pending-off { text-decoration: line-through; }
+@keyframes pend-pulse { 50% { opacity: .25; } }
 
 /* ---------- ajustes ---------- */
 

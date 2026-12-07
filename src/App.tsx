@@ -2298,7 +2298,12 @@ export default function App() {
         : [...track.blocks, blockId];
       try {
         await setTrackBlocks(trackId, next);
-        await refreshTracksAndBlocks();
+        // Se refleja al momento; la recarga completa (recuentos de las listas)
+        // va detrás sin hacer esperar.
+        const upd = (ts: Track[]) => ts.map((t) => (t.id === trackId ? { ...t, blocks: next } : t));
+        tracksRef.current = upd(tracksRef.current);
+        setTracks(upd);
+        void refreshTracksAndBlocks();
       } catch (e) {
         showToast(`No se pudo cambiar la lista: ${String(e)}`);
       }
