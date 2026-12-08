@@ -199,7 +199,7 @@ pub fn notify_fire(
         let ev = event.clone();
         let _ = std::thread::Builder::new().name("miradio-notify".into()).spawn(move || {
             let r = send(&n, &v);
-            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let at = crate::ntpclock::now_secs();
             let (ok, detail) = match r {
                 Ok(code) if (200..400).contains(&code) => (true, format!("respuesta {code}")),
                 Ok(code) => (false, format!("respuesta {code}")),

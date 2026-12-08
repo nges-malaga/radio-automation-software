@@ -48,6 +48,8 @@ import {
 } from "./api";
 import { mergeTracks as mergeTracksApi } from "./api";
 import { ContextMenu } from "./components/ContextMenu";
+import { PROMPTER_DEFAULT, prompterReduce, type PrompterAction, type PrompterState } from "./prompter";
+import { PrompterControl } from "./components/PrompterControl";
 import type { MonitorDiagData } from "./api";
 import type {
   Program,
@@ -2704,6 +2706,31 @@ export default function App() {
     void invoke("onair_set", { on: onAir, frame: onAirFrame }).catch(() => undefined);
     void emitEvent("onair://state", { on: onAir, frame: onAirFrame });
   }, [onAir, onAirFrame]);
+  // ---- Apuntador del monitor de los locutores (aviso, texto o guion). Solo
+  // esta ventana lo cambia; el monitor y el control remoto lo reciben por
+  // «prompter://state». Los textos se guardan para el próximo arranque.
+  const [prompter, setPrompter] = useState<PrompterState>(() => {
+    try {
+      const j = JSON.parse(localStorage.getItem("omnicaster.prompter") ?? "null") as Partial<PrompterState> | null;
+      return { ...PROMPTER_DEFAULT, ...(j ?? {}), mode: "off", playing: false };
+    } catch {
+      return PROMPTER_DEFAULT;
+    }
+  });
+  const prompterRef = useRef(prompter);
+  const prompterDo = useCallback((a: PrompterAction) => {
+    const next = prompterReduce(prompterRef.current, a, Date.now());
+    prompterRef.current = next;
+    setPrompter(next);
+    void emitEvent("prompter://state", { ...next, now: Date.now() });
+    try {
+      localStorage.setItem("omnicaster.prompter", JSON.stringify(next));
+    } catch {
+      /* sin almacenamiento */
+    }
+    return next;
+  }, []);
+  const [prompterOpen, setPrompterOpen] = useState(false);
   const lightSentRef = useRef<boolean | null>(null);
   useEffect(() => {
     if (lightWant === null || !dataLoadedRef.current || lightSentRef.current === lightWant) return;
@@ -4256,6 +4283,8 @@ export default function App() {
     .map((c) => `ch:${c.id}`);
   const bridgeRef = useRef<Record<string, (...args: never[]) => unknown>>({});
   bridgeRef.current = {
+    prompterGet: () => ({ ...prompterRef.current, now: Date.now() }),
+    prompterDo: (a: PrompterAction) => ({ ...prompterDo(a), now: Date.now() }),
     getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl }),
     restartStreaming: () => void restartStreaming(),
     streamGroup: (group: "audio" | "video", on: boolean) => void setStreamGroup(group, on),
@@ -5904,6 +5933,13 @@ export default function App() {
                   recSecs={recSecs}
                 />
                 {audienceOpen && <AudienceModal onClose={() => setAudienceOpen(false)} />}
+                {prompterOpen && (
+                  <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && setPrompterOpen(false)}>
+                    <div className="modal prompter-modal" role="dialog" aria-modal="true" aria-label="Apuntador">
+                      <PrompterControl state={prompter} act={(a) => void prompterDo(a)} onClose={() => setPrompterOpen(false)} />
+                    </div>
+                  </div>
+                )}
                 {liveCheck && settings.liveMode && (
                   <LiveCheckModal
                     deadline={liveCheck.deadline}
@@ -5914,6 +5950,8 @@ export default function App() {
                   />
                 )}
                 <VideoSwitcher
+                  prompterOn={prompter.mode !== "off"}
+                  onPrompter={() => setPrompterOpen(true)}
                   settings={settings}
                   onChange={(patch) =>
                     updateSettings({

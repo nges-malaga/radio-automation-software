@@ -211,8 +211,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 /* Móvil: cada pestaña cabe en una pantalla; sin desplazamiento ni zoom. */
 .mando { touch-action: manipulation; }
 .mph { overflow: hidden; gap: 10px; padding: 8px 12px 10px; }
-.mph-tabs .mando-tabs { grid-template-columns: repeat(3, 1fr) auto; }
-.mph-tabs .mando-tabs button { font-size: 15px; height: 40px; }
+.mph-tabs .mando-tabs { grid-template-columns: repeat(4, 1fr) auto; }
+.mph-tabs .mando-tabs button { font-size: 13.5px; height: 40px; padding: 0 4px; }
 .mph-now { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; }
 .mph-now .mph-cover { width: clamp(64px, 22vw, 96px); height: clamp(64px, 22vw, 96px); }
 .mph-title { font-size: clamp(18px, 5.4vw, 23px); }
@@ -249,8 +249,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 /* Consola en el móvil: pestañas en su fila (como en el directo) y debajo Escuchar, FX y la rueda. */
 @media (max-width: 700px) {
   .mando .mx-bar { flex-wrap: wrap; row-gap: 8px; padding: 8px 10px 0; }
-  .mando .mx-bar > .mando-tabs { flex: 0 0 100%; display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 6px; }
-  .mando .mx-bar > .mando-tabs button { width: 100%; min-width: 0; height: 40px; font-size: 15px; }
+  .mando .mx-bar > .mando-tabs { flex: 0 0 100%; display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 6px; }
+  .mando .mx-bar > .mando-tabs button { width: 100%; min-width: 0; height: 40px; font-size: 13.5px; padding: 0 4px; }
   .mando .mx-bar > .mando-tabs .mando-fs { width: 44px; }
 }
 
@@ -261,3 +261,13 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     .mando { padding-bottom: calc(env(safe-area-inset-bottom) + 64px); }
   }
 }
+
+/* Apuntador en el mando: pestañas arriba y el control debajo, con scroll si no cabe. */
+.mando-prompter { display: flex; flex-direction: column; gap: 10px; padding: 10px max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); overflow-y: auto; }
+.mando-prompter > .mando-tabs { flex-direction: row; }
+@media (max-width: 700px) {
+  .mando-prompter > .mando-tabs { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 6px; }
+  .mando-prompter > .mando-tabs button { width: 100%; min-width: 0; height: 40px; font-size: 13.5px; padding: 0 4px; }
+}
+.mando-prompter .pmt { max-width: 760px; width: 100%; margin: 0 auto; }
+.mando-prompter .pmt-send, .mando-prompter .pmt-tbtn { min-height: 52px; font-size: 17px; }

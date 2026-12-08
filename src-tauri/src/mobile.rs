@@ -35,7 +35,7 @@ const MAX_EMIT: usize = 16 * 1024 * 1024;
 
 /// Eventos que se pasan al mando: respuestas y estado de la principal, y los
 /// medidores y avisos del motor.
-const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event", "mando://live", "mando://pos"];
+const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event", "mando://live", "mando://pos", "prompter://state"];
 /// Eventos que el mando puede mandar (solo llamadas a la principal).
 const EMIT_OK: &[&str] = &["bridge://call"];
 

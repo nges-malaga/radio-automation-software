@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+
 
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde::Serialize;
@@ -24,7 +24,7 @@ struct Store {
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    crate::ntpclock::now_secs()
 }
 
 fn load(path: &Path) -> Vec<(u64, u32)> {

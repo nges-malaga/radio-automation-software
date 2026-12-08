@@ -285,11 +285,11 @@ impl Core {
             now.started = if id.is_empty() {
                 None
             } else {
-                Some(SystemTime::now() - Duration::from_millis(p.pos_ms.max(0.0) as u64))
+                Some(crate::ntpclock::now() - Duration::from_millis(p.pos_ms.max(0.0) as u64))
             };
             now.identity = id.clone();
         } else if now.started.is_none() && !id.is_empty() {
-            now.started = Some(SystemTime::now() - Duration::from_millis(p.pos_ms.max(0.0) as u64));
+            now.started = Some(crate::ntpclock::now() - Duration::from_millis(p.pos_ms.max(0.0) as u64));
         }
         let playing = p.state == "play";
         now.p = p;
@@ -321,9 +321,9 @@ impl Core {
             // Un solo intento: si falla queda anotado (sin el token).
             let res = ureq::get(&url).timeout(Duration::from_secs(5)).call();
             let msg = match res {
-                Ok(r) => format!("{} · aviso enviado ({})", local_time(SystemTime::now()), r.status()),
-                Err(ureq::Error::Status(code, _)) => format!("{} · el worker respondió {code}", local_time(SystemTime::now())),
-                Err(_) => format!("{} · no se pudo avisar al worker", local_time(SystemTime::now())),
+                Ok(r) => format!("{} · aviso enviado ({})", local_time(crate::ntpclock::now()), r.status()),
+                Err(ureq::Error::Status(code, _)) => format!("{} · el worker respondió {code}", local_time(crate::ntpclock::now())),
+                Err(_) => format!("{} · no se pudo avisar al worker", local_time(crate::ntpclock::now())),
             };
             if let Ok(mut g) = me.notify_log.lock() {
                 *g = Some(msg);
@@ -523,7 +523,7 @@ impl Core {
                 ("streams", if state == "play" { "1" } else { "0" }.to_string()),
                 ("netstream", "n/a".to_string()),
                 ("playingtimeleft", left.to_string()),
-                ("timestamp", rb::local(SystemTime::now())),
+                ("timestamp", rb::local(crate::ntpclock::now())),
                 ("volume", ((p.volume.clamp(0.0, 1.0) * 100.0).round() as u32).to_string()),
             ],
         ));
@@ -628,7 +628,7 @@ impl Core {
         let mut starts: Vec<Option<SystemTime>> = vec![None; n];
         if cur >= 0 && (cur as usize) < n {
             let c = cur as usize;
-            let cur_start = started.unwrap_or_else(|| SystemTime::now() - Duration::from_secs_f64(pos_ms / 1000.0));
+            let cur_start = started.unwrap_or_else(|| crate::ntpclock::now() - Duration::from_secs_f64(pos_ms / 1000.0));
             starts[c] = Some(cur_start);
             let mut t = cur_start;
             for i in (0..c).rev() {
@@ -642,7 +642,7 @@ impl Core {
                 t += Duration::from_secs_f64(info.eff.max(0.0));
             }
         } else {
-            let mut t = SystemTime::now();
+            let mut t = crate::ntpclock::now();
             for (i, info) in infos.iter().enumerate() {
                 starts[i] = Some(t);
                 t += Duration::from_secs_f64(info.eff.max(0.0));

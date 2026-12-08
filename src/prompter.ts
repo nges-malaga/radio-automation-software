@@ -1,0 +1,117 @@
+/**
+ * Apuntador (teleprompter) del monitor de los locutores.
+ *
+ * Lo maneja el operador desde Studio o desde el control remoto; lo pinta el
+ * monitor de los locutores (VideoOutWindow). El estado vive en la ventana
+ * principal, que es la única que lo cambia (así la hora con la que avanza el
+ * guion es siempre la del ordenador de Studio, no la de cada móvil).
+ *
+ * - aviso: un mensaje corto, grande y luminoso (parpadea).
+ * - texto: un texto fijo que se ajusta al espacio.
+ * - guion: un texto que va subiendo solo; se puede pausar y mover con flechas.
+ */
+
+export type PrompterMode = "off" | "aviso" | "texto" | "guion";
+export type PrompterColor = "rojo" | "ambar" | "verde" | "azul";
+
+export interface PrompterState {
+  mode: PrompterMode;
+  /** Texto del aviso */
+  aviso: string;
+  color: PrompterColor;
+  /** Texto fijo */
+  texto: string;
+  /** Guion */
+  guion: string;
+  /** Velocidad del guion: líneas por segundo */
+  speed: number;
+  /** Tamaño de letra del guion (1 = normal) */
+  size: number;
+  playing: boolean;
+  /** Posición del guion (en líneas) en el instante `at` */
+  pos: number;
+  /** ms (reloj de Studio) en que se fijó `pos` */
+  at: number;
+  /** Ocupar toda la pantalla (si no, la mitad de abajo) */
+  full: boolean;
+  /** Reloj y fecha en el monitor */
+  clock: boolean;
+  /** Cambia en cada envío (para que el aviso vuelva a llamar la atención) */
+  rev: number;
+}
+
+export const PROMPTER_DEFAULT: PrompterState = {
+  mode: "off",
+  aviso: "",
+  color: "rojo",
+  texto: "",
+  guion: "",
+  speed: 0.6,
+  size: 1,
+  playing: false,
+  pos: 0,
+  at: 0,
+  full: false,
+  clock: true,
+  rev: 0,
+};
+
+export const SPEED_MIN = 0.1;
+export const SPEED_MAX = 3;
+
+/** Posición actual del guion (líneas). */
+export function prompterPos(s: PrompterState, now = Date.now()): number {
+  if (s.mode !== "guion" || !s.playing) return s.pos;
+  return Math.max(0, s.pos + ((now - s.at) / 1000) * s.speed);
+}
+
+export type PrompterAction =
+  | { do: "aviso"; text: string; color?: PrompterColor }
+  | { do: "texto"; text: string }
+  | { do: "guion"; text: string; play?: boolean }
+  | { do: "off" }
+  | { do: "play" }
+  | { do: "pause" }
+  | { do: "toggle" }
+  | { do: "nudge"; lines: number }
+  | { do: "restart" }
+  | { do: "speed"; value: number }
+  | { do: "size"; value: number }
+  | { do: "full"; value: boolean }
+  | { do: "clock"; value: boolean };
+
+/** Aplica una orden del operador. `now` = reloj de Studio. */
+export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Date.now()): PrompterState {
+  const s = { ...PROMPTER_DEFAULT, ...prev };
+  const pos = prompterPos(s, now);
+  const clean = (t: string) => String(t ?? "").slice(0, 20000);
+  switch (a.do) {
+    case "aviso":
+      return { ...s, mode: "aviso", aviso: clean(a.text).slice(0, 300), color: a.color ?? s.color, rev: s.rev + 1 };
+    case "texto":
+      return { ...s, mode: "texto", texto: clean(a.text), rev: s.rev + 1 };
+    case "guion":
+      return { ...s, mode: "guion", guion: clean(a.text), pos: 0, at: now, playing: a.play ?? false, rev: s.rev + 1 };
+    case "off":
+      return { ...s, mode: "off", playing: false, pos, at: now, rev: s.rev + 1 };
+    case "play":
+      return { ...s, playing: true, pos, at: now };
+    case "pause":
+      return { ...s, playing: false, pos, at: now };
+    case "toggle":
+      return { ...s, playing: !s.playing, pos, at: now };
+    case "nudge":
+      return { ...s, pos: Math.max(0, pos + a.lines), at: now };
+    case "restart":
+      return { ...s, pos: 0, at: now };
+    case "speed":
+      return { ...s, speed: Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(a.value * 100) / 100)), pos, at: now };
+    case "size":
+      return { ...s, size: Math.min(2.5, Math.max(0.5, Math.round(a.value * 10) / 10)) };
+    case "full":
+      return { ...s, full: a.value };
+    case "clock":
+      return { ...s, clock: a.value };
+  }
+  return s;
+}

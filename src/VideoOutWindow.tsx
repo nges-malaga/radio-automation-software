@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PrompterOverlay } from "./components/PrompterOverlay";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -233,6 +234,8 @@ export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean 
       {/* Latido: un punto casi invisible que cambia siempre, para que la
           ventana pinte fotogramas nuevos aunque la imagen sea fija (portada). */}
       <div className="vs-heartbeat" aria-hidden="true" />
+      {/* Apuntador (hora, avisos, texto y guion): solo en el monitor de los locutores. */}
+      {!programOnly && <PrompterOverlay />}
       {onAir && (
         <div className="onair-frame onair-frame-big" aria-hidden="true">
           <span className="onair-sign">ON AIR</span>

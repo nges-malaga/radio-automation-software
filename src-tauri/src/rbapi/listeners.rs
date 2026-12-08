@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -232,7 +232,7 @@ impl Poller {
                     if let Some(m) = merged {
                         g.total = m.total;
                         g.mounts = m.mounts;
-                        g.updated = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                        g.updated = crate::ntpclock::now_secs();
                         g.error = String::new();
                         super::audience::record(g.total);
                     } else {

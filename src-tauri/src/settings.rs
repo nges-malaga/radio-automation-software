@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
 use crate::AppState;
@@ -1384,11 +1383,9 @@ fn write_history(data_dir: &PathBuf, h: &[HistoryEntry]) -> Result<(), String> {
     std::fs::write(data_dir.join(HISTORY_FILE), json).map_err(|e| e.to_string())
 }
 
+/// Hora de Internet (NTP), no la del reloj de Windows: el historial sale fuera (API, nube).
 fn now_epoch() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    crate::ntpclock::now_secs()
 }
 
 /// Hash simple (FNV-1a) con sal, para desempates pseudoaleatorios sin

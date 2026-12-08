@@ -49,6 +49,7 @@ mod gpumon;
 mod cloud;
 mod cloudmedia;
 mod cloudsync;
+pub mod ntpclock;
 
 pub struct AppState {
     pub data_dir: PathBuf,
@@ -133,6 +134,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            ntpclock::start();
             // El actualizador oficial solo existe en escritorio.
             #[cfg(desktop)]
             app.handle()
@@ -277,6 +279,8 @@ pub fn run() {
             library::relink_track,
             library::delete_track,
             library::merge_tracks,
+            ntpclock::clock_status,
+            ntpclock::clock_sync,
             library::list_blocks,
             library::create_block,
             library::rename_block,

@@ -3,6 +3,9 @@ import type { Settings, VideoScreenSettings } from "../types";
 interface Props {
   settings: Settings;
   onChange: (patch: Partial<VideoScreenSettings>) => void;
+  /** Abrir el apuntador (aviso, texto o guion en el monitor de los locutores) */
+  onPrompter?: () => void;
+  prompterOn?: boolean;
 }
 
 /**
@@ -11,7 +14,7 @@ interface Props {
  * activa tiene su botón. La que está al aire va en rojo. A la derecha,
  * encender o apagar la ventana (el monitor de los presentadores).
  */
-export function VideoSwitcher({ settings, onChange }: Props) {
+export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Props) {
   const vs = settings.videoScreen;
   const sources = (settings.video?.inputs ?? []).filter(
     (input) => (input.kind === "capture" || input.kind === "ndi") && input.enabled && input.source.trim() !== "",
@@ -39,6 +42,16 @@ export function VideoSwitcher({ settings, onChange }: Props) {
           source: "capture",
           captureInputId: input.id,
         }),
+      )}
+      {onPrompter && (
+        <button
+          type="button"
+          className={`vsw-btn vsw-prompter ${prompterOn ? "vsw-prompter-on" : ""}`}
+          title="Apuntador: mandar un aviso, un texto o un guion al monitor de los locutores (también con la hora y la fecha)"
+          onClick={onPrompter}
+        >
+          Apuntador
+        </button>
       )}
       <button
         type="button"
