@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { callMain } from "../bridge";
-import { PROMPTER_DEFAULT, prompterPos, type PrompterState } from "../prompter";
+import { PROMPTER_DEFAULT, countLeft, fmtCount, prompterPos, type PrompterState } from "../prompter";
 
 /**
  * Apuntador en el monitor de los locutores: hora y fecha (de Internet, no del
@@ -22,7 +22,8 @@ export function PrompterOverlay() {
   return (
     <div className={`pro ${showText ? (s.full ? "pro-full" : "pro-half") : ""}`} aria-live="polite">
       {s.clock && <Clock big={!showText || !s.full} />}
-      {s.mode === "aviso" && s.aviso && (
+      {s.mode === "aviso" && s.countEnd > 0 && <Countdown s={s} />}
+      {s.mode === "aviso" && !s.countEnd && s.aviso && (
         <div key={s.rev} className={`pro-aviso pro-aviso-${s.color}`}>
           <span>{s.aviso}</span>
         </div>
@@ -128,6 +129,22 @@ function Guion({ s }: { s: PrompterState }) {
       <div className="pro-guion-text" ref={ref}>
         {s.guion}
       </div>
+    </div>
+  );
+}
+
+/** Cuenta atrás: grande, con su texto encima; al llegar a cero, «¡YA!» parpadeando rápido. */
+function Countdown({ s }: { s: PrompterState }) {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => force((n) => n + 1), 200);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = countLeft(s);
+  return (
+    <div key={s.rev} className={`pro-aviso pro-count pro-aviso-${s.color} ${left <= 0 ? "pro-count-zero" : left <= 10 ? "pro-count-last" : ""}`}>
+      {s.countLabel && <span className="pro-count-label">{s.countLabel}</span>}
+      <span className="pro-count-time">{left > 0 ? fmtCount(left) : "¡YA!"}</span>
     </div>
   );
 }

@@ -5753,3 +5753,25 @@ label .help-inline { margin-left: 6px; }
 .pro-half .pro-guion-line { top: calc(6vh - .5vh); }
 .pro-full .pro-guion-line { top: calc(18vh - .5vh); }
 .pro-guion-paused { position: absolute; top: 1vh; left: 2vw; z-index: 2; font-size: 2.4vh; font-weight: 900; letter-spacing: .2em; padding: .4vh 1vw; border-radius: .8vh; background: #e8a10c; color: #111; }
+
+/* Apuntador: lo que está en pantalla, la cuenta atrás y el botón de quitar */
+.pmt-onair { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--line-strong); background: var(--panel-2); }
+.pmt-onair-off { color: var(--text-faint); font-size: 13px; border-style: dashed; border-width: 1px; }
+.pmt-onair-rojo { border-color: #e0262b; } .pmt-onair-ambar { border-color: #e8a10c; } .pmt-onair-verde { border-color: #1f9d55; } .pmt-onair-azul { border-color: #2563eb; } .pmt-onair-doc { border-color: var(--accent); }
+.pmt-onair-k { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #ff6b5e; }
+.pmt-onair-v { font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+.pmt-onair-text { font-size: 14px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pmt-onair-count { font-size: 26px; font-variant-numeric: tabular-nums; }
+.pmt-next { margin: 0; font-size: 12px; color: var(--text-faint); }
+.pmt-send-quit { background: #c62828; }
+.pmt-seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.pmt-seg button { height: 34px; border: none; background: transparent; color: var(--text-dim); font: inherit; font-weight: 700; cursor: pointer; }
+.pmt-seg button.on { background: var(--line-strong); color: var(--text); }
+.pmt-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pmt-count-set { justify-content: center; }
+.pmt-count-val { min-width: 90px; text-align: center; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pro-count { flex-direction: column; gap: 1vh; text-transform: none; }
+.pro-count-label { font-size: clamp(20px, 5vh, 90px); font-weight: 800; }
+.pro-count-time { font-size: clamp(48px, 22vh, 400px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+.pro-count:not(.pro-count-last):not(.pro-count-zero) { animation: pro-in .25s ease-out; }
+.pro-count-zero { animation: pro-flash .4s ease-in-out infinite; }

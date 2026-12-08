@@ -6,7 +6,7 @@
  * principal, que es la única que lo cambia (así la hora con la que avanza el
  * guion es siempre la del ordenador de Studio, no la de cada móvil).
  *
- * - aviso: un mensaje corto, grande y luminoso (parpadea).
+ * - aviso: un mensaje corto, grande y luminoso (parpadea), o una cuenta atrás.
  * - texto: un texto fijo que se ajusta al espacio.
  * - guion: un texto que va subiendo solo; se puede pausar y mover con flechas.
  */
@@ -36,6 +36,10 @@ export interface PrompterState {
   full: boolean;
   /** Reloj y fecha en el monitor */
   clock: boolean;
+  /** Cuenta atrás: ms (reloj de Studio) en que llega a cero; 0 = aviso normal */
+  countEnd: number;
+  /** Texto encima de la cuenta atrás («Entras en») */
+  countLabel: string;
   /** Cambia en cada envío (para que el aviso vuelva a llamar la atención) */
   rev: number;
 }
@@ -53,6 +57,8 @@ export const PROMPTER_DEFAULT: PrompterState = {
   at: 0,
   full: false,
   clock: true,
+  countEnd: 0,
+  countLabel: "",
   rev: 0,
 };
 
@@ -67,6 +73,7 @@ export function prompterPos(s: PrompterState, now = Date.now()): number {
 
 export type PrompterAction =
   | { do: "aviso"; text: string; color?: PrompterColor }
+  | { do: "count"; secs: number; label: string; color?: PrompterColor }
   | { do: "texto"; text: string }
   | { do: "guion"; text: string; play?: boolean }
   | { do: "off" }
@@ -87,13 +94,17 @@ export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Dat
   const clean = (t: string) => String(t ?? "").slice(0, 20000);
   switch (a.do) {
     case "aviso":
-      return { ...s, mode: "aviso", aviso: clean(a.text).slice(0, 300), color: a.color ?? s.color, rev: s.rev + 1 };
+      return { ...s, mode: "aviso", aviso: clean(a.text).slice(0, 300), color: a.color ?? s.color, countEnd: 0, rev: s.rev + 1 };
+    case "count": {
+      const secs = Math.min(24 * 3600, Math.max(1, Math.round(Number(a.secs) || 0)));
+      return { ...s, mode: "aviso", aviso: "", countLabel: clean(a.label).slice(0, 80), countEnd: now + secs * 1000, color: a.color ?? s.color, rev: s.rev + 1 };
+    }
     case "texto":
       return { ...s, mode: "texto", texto: clean(a.text), rev: s.rev + 1 };
     case "guion":
       return { ...s, mode: "guion", guion: clean(a.text), pos: 0, at: now, playing: a.play ?? false, rev: s.rev + 1 };
     case "off":
-      return { ...s, mode: "off", playing: false, pos, at: now, rev: s.rev + 1 };
+      return { ...s, mode: "off", playing: false, pos, at: now, countEnd: 0, rev: s.rev + 1 };
     case "play":
       return { ...s, playing: true, pos, at: now };
     case "pause":
@@ -114,4 +125,16 @@ export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Dat
       return { ...s, clock: a.value };
   }
   return s;
+}
+
+/** «m:ss» (o «h:mm:ss») que faltan para la cuenta atrás; 0 o menos = ya. */
+export function countLeft(s: PrompterState, now = Date.now()): number {
+  return Math.ceil((s.countEnd - now) / 1000);
+}
+export function fmtCount(secs: number): string {
+  const v = Math.max(0, secs);
+  const h = Math.floor(v / 3600);
+  const m = Math.floor((v % 3600) / 60);
+  const ss = String(v % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PrompterAction, PrompterColor, PrompterState } from "../prompter";
-import { SPEED_MAX, SPEED_MIN, prompterPos } from "../prompter";
+import { SPEED_MAX, SPEED_MIN, countLeft, fmtCount, prompterPos } from "../prompter";
 
 /**
  * Control del apuntador (Studio y control remoto): aviso, texto o guion para el
@@ -45,43 +45,53 @@ export function PrompterControl({
   onClose?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>(() => (state.mode === "off" ? "aviso" : state.mode));
-  const [aviso, setAviso] = useState(() => readDraft("aviso", state.aviso));
-  const [texto, setTexto] = useState(() => readDraft("texto", state.texto));
-  const [guion, setGuion] = useState(() => readDraft("guion", state.guion));
+  const [aviso, setAviso] = useState(() => readDraft("aviso", ""));
+  const [texto, setTexto] = useState(() => readDraft("texto", ""));
+  const [guion, setGuion] = useState(() => readDraft("guion", ""));
   const [color, setColor] = useState<PrompterColor>(state.color ?? "rojo");
+  const [avisoKind, setAvisoKind] = useState<"msg" | "count">("msg");
+  const [countSecs, setCountSecs] = useState(30);
+  const [countLabel, setCountLabel] = useState("Entras en");
 
-  const live =
-    state.mode === "aviso"
-      ? `Aviso: «${state.aviso}»`
-      : state.mode === "texto"
-        ? "Texto fijo"
-        : state.mode === "guion"
-          ? state.playing
-            ? "Guion avanzando"
-            : "Guion en pausa"
-          : "Nada (solo la hora)";
+  // Lo que hay en pantalla no se cambia: solo se quita. Mientras, se prepara el siguiente.
+  const onAir = state.mode !== "off";
+  const quit = () => act({ do: "off" });
+  const setDraft = (t: Tab, v: string) => {
+    saveDraft(t, v);
+    if (t === "aviso") setAviso(v);
+    else if (t === "texto") setTexto(v);
+    else setGuion(v);
+  };
+  const send = (a: PrompterAction, t: Tab) => {
+    act(a);
+    setDraft(t, "");
+  };
 
-  const guionLoaded = state.mode === "guion";
-  const guionChanged = guion.trim() !== state.guion.trim();
+  const mainButton = (label: string, ready: boolean, onSend: () => void) =>
+    onAir ? (
+      <button type="button" className="pmt-send pmt-send-quit" onClick={quit}>
+        Quitar {state.mode === "aviso" ? (state.countEnd ? "cuenta atrás" : "aviso") : state.mode === "texto" ? "texto" : "guion"}
+      </button>
+    ) : (
+      <button type="button" className="pmt-send" disabled={!ready} onClick={onSend}>
+        {label}
+      </button>
+    );
 
   return (
     <div className="pmt">
       <div className="pmt-head">
         <div className="pmt-title">
           <b>Apuntador</b>
-          <span className={`pmt-live ${state.mode !== "off" ? "pmt-live-on" : ""}`}>En pantalla: {live}</span>
         </div>
-        {state.mode !== "off" && (
-          <button type="button" className="btn btn-sm btn-danger" onClick={() => act({ do: "off" })}>
-            Quitar de la pantalla
-          </button>
-        )}
         {onClose && (
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar">
             ×
           </button>
         )}
       </div>
+
+      <OnScreen state={state} act={act} />
 
       <div className="pmt-tabs" role="tablist">
         {(["aviso", "texto", "guion"] as Tab[]).map((t) => (
@@ -97,38 +107,76 @@ export function PrompterControl({
           </button>
         ))}
       </div>
+      {onAir && <p className="pmt-next">Prepara aquí el siguiente: se envía cuando quites el que está en pantalla.</p>}
 
       {tab === "aviso" && (
         <div className="pmt-body">
-          <input
-            className="pmt-aviso-in"
-            value={aviso}
-            maxLength={300}
-            placeholder="Aviso corto para los locutores…"
-            onChange={(e) => {
-              setAviso(e.target.value);
-              saveDraft("aviso", e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && aviso.trim()) act({ do: "aviso", text: aviso.trim(), color });
-            }}
-          />
-          <div className="pmt-quick">
-            {QUICK.map((q) => (
-              <button
-                key={q}
-                type="button"
-                className="pmt-chip"
-                onClick={() => {
-                  setAviso(q);
-                  saveDraft("aviso", q);
-                  act({ do: "aviso", text: q, color });
-                }}
-              >
-                {q}
-              </button>
-            ))}
+          <div className="pmt-seg">
+            <button type="button" className={avisoKind === "msg" ? "on" : ""} onClick={() => setAvisoKind("msg")}>
+              Mensaje
+            </button>
+            <button type="button" className={avisoKind === "count" ? "on" : ""} onClick={() => setAvisoKind("count")}>
+              Cuenta atrás
+            </button>
           </div>
+          {avisoKind === "msg" ? (
+            <>
+              <input
+                className="pmt-aviso-in"
+                value={aviso}
+                maxLength={300}
+                placeholder="Aviso corto para los locutores…"
+                onChange={(e) => setDraft("aviso", e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && aviso.trim() && !onAir) send({ do: "aviso", text: aviso.trim(), color }, "aviso");
+                }}
+              />
+              <div className="pmt-quick">
+                {QUICK.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className="pmt-chip"
+                    onClick={() => (onAir ? setDraft("aviso", q) : send({ do: "aviso", text: q, color }, "aviso"))}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <input
+                className="pmt-aviso-in"
+                value={countLabel}
+                maxLength={80}
+                placeholder="Texto encima (opcional): Entras en…"
+                onChange={(e) => setCountLabel(e.target.value)}
+              />
+              <div className="pmt-quick">
+                {[10, 30, 60, 120, 300].map((v) => (
+                  <button key={v} type="button" className={`pmt-chip ${countSecs === v ? "on" : ""}`} onClick={() => setCountSecs(v)}>
+                    {v < 60 ? `${v} s` : `${v / 60} min`}
+                  </button>
+                ))}
+              </div>
+              <div className="pmt-row pmt-count-set">
+                <button type="button" className="pmt-step" onClick={() => setCountSecs((v) => Math.max(5, v - 60))}>
+                  −1 min
+                </button>
+                <button type="button" className="pmt-step" onClick={() => setCountSecs((v) => Math.max(5, v - 5))}>
+                  −5 s
+                </button>
+                <span className="pmt-count-val">{fmtCount(countSecs)}</span>
+                <button type="button" className="pmt-step" onClick={() => setCountSecs((v) => Math.min(24 * 3600, v + 5))}>
+                  +5 s
+                </button>
+                <button type="button" className="pmt-step" onClick={() => setCountSecs((v) => Math.min(24 * 3600, v + 60))}>
+                  +1 min
+                </button>
+              </div>
+            </>
+          )}
           <div className="pmt-row">
             <span className="pmt-lbl">Color</span>
             {COLORS.map((c) => (
@@ -143,9 +191,11 @@ export function PrompterControl({
               </button>
             ))}
           </div>
-          <button type="button" className="pmt-send" disabled={!aviso.trim()} onClick={() => act({ do: "aviso", text: aviso.trim(), color })}>
-            Enviar aviso
-          </button>
+          {avisoKind === "msg"
+            ? mainButton("Enviar aviso", !!aviso.trim(), () => send({ do: "aviso", text: aviso.trim(), color }, "aviso"))
+            : mainButton(`Empezar cuenta atrás de ${fmtCount(countSecs)}`, countSecs > 0, () =>
+                act({ do: "count", secs: countSecs, label: countLabel.trim(), color }),
+              )}
         </div>
       )}
 
@@ -155,14 +205,9 @@ export function PrompterControl({
             className="pmt-area"
             value={texto}
             placeholder="Texto fijo: se ajusta al tamaño de la pantalla…"
-            onChange={(e) => {
-              setTexto(e.target.value);
-              saveDraft("texto", e.target.value);
-            }}
+            onChange={(e) => setDraft("texto", e.target.value)}
           />
-          <button type="button" className="pmt-send" disabled={!texto.trim()} onClick={() => act({ do: "texto", text: texto })}>
-            Enviar texto
-          </button>
+          {mainButton("Enviar texto", !!texto.trim(), () => send({ do: "texto", text: texto }, "texto"))}
         </div>
       )}
 
@@ -171,35 +216,74 @@ export function PrompterControl({
           <textarea
             className="pmt-area pmt-area-guion"
             value={guion}
-            placeholder="Pega aquí el guion. Al cargarlo sale arriba del todo, en pausa."
-            onChange={(e) => {
-              setGuion(e.target.value);
-              saveDraft("guion", e.target.value);
-            }}
+            placeholder="Pega aquí el guion. Al enviarlo sale arriba del todo, en pausa."
+            onChange={(e) => setDraft("guion", e.target.value)}
           />
-          {(!guionLoaded || guionChanged) && (
-            <button type="button" className="pmt-send" disabled={!guion.trim()} onClick={() => act({ do: "guion", text: guion })}>
-              {guionLoaded ? "Cargar el guion cambiado" : "Cargar guion en la pantalla"}
-            </button>
-          )}
-          {guionLoaded && <GuionPreview state={state} />}
-          <div className="pmt-transport" aria-disabled={!guionLoaded}>
-            <button type="button" className="pmt-tbtn" disabled={!guionLoaded} title="Volver al principio" onClick={() => act({ do: "restart" })}>
+          {mainButton("Enviar guion", !!guion.trim(), () => send({ do: "guion", text: guion }, "guion"))}
+        </div>
+      )}
+
+      <div className="pmt-foot">
+        <label className="pmt-check">
+          <input type="checkbox" checked={state.clock} onChange={(e) => act({ do: "clock", value: e.target.checked })} />
+          Hora y fecha en el monitor
+        </label>
+        <label className="pmt-check">
+          <input type="checkbox" checked={state.full} onChange={(e) => act({ do: "full", value: e.target.checked })} />
+          Texto y guion a pantalla completa
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** Lo que ven ahora los locutores (no se edita) y, si es el guion, sus mandos. */
+function OnScreen({ state, act }: { state: PrompterState & { now?: number }; act: (a: PrompterAction) => void }) {
+  const skew = useRef(0);
+  useEffect(() => {
+    skew.current = state.now ? state.now - Date.now() : 0;
+  }, [state]);
+  const [, force] = useState(0);
+  useEffect(() => {
+    if (!(state.mode === "aviso" && state.countEnd)) return;
+    const t = window.setInterval(() => force((n) => n + 1), 250);
+    return () => window.clearInterval(t);
+  }, [state.mode, state.countEnd]);
+  if (state.mode === "off") return <div className="pmt-onair pmt-onair-off">En pantalla: nada (solo la hora)</div>;
+  const left = state.countEnd ? countLeft(state, Date.now() + skew.current) : 0;
+  return (
+    <div className={`pmt-onair pmt-onair-${state.mode === "aviso" ? state.color : "doc"}`}>
+      <span className="pmt-onair-k">En pantalla</span>
+      {state.mode === "aviso" &&
+        (state.countEnd ? (
+          <span className="pmt-onair-v">
+            {state.countLabel ? `${state.countLabel} ` : ""}
+            <b className="pmt-onair-count">{left > 0 ? fmtCount(left) : "¡Ya!"}</b>
+          </span>
+        ) : (
+          <span className="pmt-onair-v">{state.aviso}</span>
+        ))}
+      {state.mode === "texto" && <span className="pmt-onair-v pmt-onair-text">{state.texto}</span>}
+      {state.mode === "guion" && (
+        <>
+          <span className="pmt-onair-v">Guion {state.playing ? "avanzando" : "en pausa"}</span>
+          <GuionPreview state={state} />
+          <div className="pmt-transport">
+            <button type="button" className="pmt-tbtn" title="Volver al principio" onClick={() => act({ do: "restart" })}>
               ⏮
             </button>
-            <button type="button" className="pmt-tbtn" disabled={!guionLoaded} title="Atrás 3 líneas" onClick={() => act({ do: "nudge", lines: -3 })}>
+            <button type="button" className="pmt-tbtn" title="Atrás 3 líneas" onClick={() => act({ do: "nudge", lines: -3 })}>
               ▲
             </button>
             <button
               type="button"
-              className={`pmt-tbtn pmt-play ${state.playing && guionLoaded ? "on" : ""}`}
-              disabled={!guionLoaded}
+              className={`pmt-tbtn pmt-play ${state.playing ? "on" : ""}`}
               title={state.playing ? "Pausa" : "Avanzar"}
               onClick={() => act({ do: "toggle" })}
             >
-              {state.playing && guionLoaded ? "⏸ Pausa" : "▶ Avanzar"}
+              {state.playing ? "❚❚ Pausa" : "▶ Avanzar"}
             </button>
-            <button type="button" className="pmt-tbtn" disabled={!guionLoaded} title="Adelante 3 líneas" onClick={() => act({ do: "nudge", lines: 3 })}>
+            <button type="button" className="pmt-tbtn" title="Adelante 3 líneas" onClick={() => act({ do: "nudge", lines: 3 })}>
               ▼
             </button>
           </div>
@@ -220,19 +304,8 @@ export function PrompterControl({
               A+
             </button>
           </div>
-        </div>
+        </>
       )}
-
-      <div className="pmt-foot">
-        <label className="pmt-check">
-          <input type="checkbox" checked={state.clock} onChange={(e) => act({ do: "clock", value: e.target.checked })} />
-          Hora y fecha en el monitor
-        </label>
-        <label className="pmt-check">
-          <input type="checkbox" checked={state.full} onChange={(e) => act({ do: "full", value: e.target.checked })} />
-          Texto y guion a pantalla completa
-        </label>
-      </div>
     </div>
   );
 }
