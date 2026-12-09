@@ -682,8 +682,12 @@ impl Plan {
         let mut pfl: Vec<Pfl> = prev
             .map(|p| p.pfl.iter().map(|x| Pfl { id: x.id.clone(), keys: x.keys.clone(), master: x.master, buf: buf(), active: false }).collect())
             .unwrap_or_default();
-        if let Some(st) = pfl.iter_mut().find(|x| x.id == PFL_STUDIO) {
-            st.master = cfg.pfl_master;
+        // La escucha del estudio siempre lleva el Master cuando no hay ningún PFL pulsado (como una
+        // mesa). Existe desde que se monta la mesa: antes no existía hasta que la interfaz mandaba el
+        // primer PFL, y al arrancar no se oía nada hasta tocar la opción.
+        match pfl.iter_mut().find(|x| x.id == PFL_STUDIO) {
+            Some(st) => st.master = true,
+            None => pfl.push(Pfl { id: PFL_STUDIO.to_string(), keys: Vec::new(), master: true, buf: buf(), active: false }),
         }
 
         // Volumen maestro: continua desde el anterior si lo habia.
@@ -735,6 +739,7 @@ impl Plan {
             self.pfl.retain(|p| p.id != id);
             return;
         }
+        let master = master || id == PFL_STUDIO;
         match self.pfl.iter_mut().find(|p| p.id == id) {
             Some(p) => {
                 p.keys = keys;
@@ -1349,6 +1354,8 @@ mod pfl_tests {
     #[test]
     fn pfl_is_prefader_and_off_air() {
         let mut plan = Plan::build(&cfg("Cascos", false), 1.0, None);
+        // Recién montada la mesa (sin que la interfaz haya mandado nada) la escucha ya lleva el Master.
+        assert!(plan.pfl.iter().any(|p| p.id == PFL_STUDIO && p.master && p.keys.is_empty()));
         let cascos = plan.out_index("Cascos").expect("salida de escucha");
         let air = plan.out_index("default").unwrap();
         // El cue está en silencio en la mesa, pero con PFL se oye por los cascos.
@@ -1364,12 +1371,12 @@ mod pfl_tests {
         // El mando oye su PFL (la música), no el del estudio.
         let m = plan.pfl.iter().find(|p| p.id == "mando-a").unwrap().buf[100];
         assert!((m - 0.1).abs() < 0.02, "mando {m}");
-        // Sin PFL, el mando oye el Master y la escucha del estudio calla.
+        // Sin PFL, el mando oye el Master y la escucha del estudio también (siempre, sin opción).
         plan.set_pfl("mando-a", vec![], true);
         plan.set_pfl(PFL_STUDIO, vec![], false);
         plan.render(256, &block(0.1), &block(0.3), &block(0.0), &[]);
         assert!((plan.pfl.iter().find(|p| p.id == "mando-a").unwrap().buf[100] - plan.program[100]).abs() < 1e-6);
-        assert!(plan.outs[cascos].buf[100].abs() < 1e-6);
+        assert!((plan.outs[cascos].buf[100] - 0.1).abs() < 0.02, "cascos sin PFL {}", plan.outs[cascos].buf[100]);
         // Quitar la escucha de un mando la borra; la del estudio se queda.
         plan.set_pfl("mando-a", vec![], false);
         assert!(plan.pfl.iter().all(|p| p.id != "mando-a"));

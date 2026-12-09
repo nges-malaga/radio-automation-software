@@ -1317,11 +1317,6 @@ function MixerBoard({
             </select>
           </label>
         )}
-        {isNative && !IS_MANDO && s.pflDeviceId && (
-          <label className="mx-engine" title="Sin ningún PFL pulsado, la escucha lleva lo que sale al aire (como una mesa).">
-            <input type="checkbox" checked={!!s.pflMaster} onChange={(e) => commit({ ...s, pflMaster: e.target.checked })} /> Master sin PFL
-          </label>
-        )}
       </div>
       <div className="mx-notes">
         {missingApps.map((app) => (

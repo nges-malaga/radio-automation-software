@@ -4479,8 +4479,9 @@ export default function App() {
   // PFL del estudio al motor (también al arrancarlo de nuevo).
   useEffect(() => {
     const p = playerRef.current;
-    if (p instanceof NativePlayer) p.setPfl("studio", studioPfl, !!settings.pflMaster);
-  }, [studioPfl, settings.pflMaster, native]);
+    // La escucha del estudio siempre lleva el Master si no hay PFL pulsado (sin opción).
+    if (p instanceof NativePlayer) p.setPfl("studio", studioPfl, true);
+  }, [studioPfl, native]);
   // ---- chat de NGRADIO: acoplado aqui o en su ventana ----
   const chatCfg = settings.chat ?? DEFAULT_SETTINGS.chat;
   useEffect(() => {

@@ -836,7 +836,15 @@ pub async fn engine_feed(state: State<'_, EngineState>, src: String, rate: u32, 
 /// Entradas del equipo (para elegir el retorno de un insert).
 #[tauri::command]
 pub fn engine_inputs() -> Vec<String> {
-    io::list_inputs()
+    let list = io::list_inputs();
+    // Para diagnosticar tarjetas que no aparecen: se apunta en rendimiento.log cuando cambia.
+    static LAST: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+    let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_ref() != Some(&list) {
+        crate::perflog::note(&format!("Entradas de audio encontradas ({}): {}", list.len(), list.join(" | ")));
+        *g = Some(list.clone());
+    }
+    list
 }
 
 /// Drivers ASIO instalados (Ajustes › Sonido).
