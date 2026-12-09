@@ -612,6 +612,66 @@ function noteGap(now: number) {
   }
 }
 
+export interface NdiState {
+  checked: boolean;
+  available: boolean;
+  error: string;
+  sources: string[];
+}
+const NDI = "ndi:";
+const NDI_NEW = "__ndi_new__";
+const isNdi = (id: string | undefined) => !!id && id.startsWith(NDI);
+const ndiLabel = (id: string) => `NDI: ${id.slice(NDI.length)}`;
+
+/** Salidas NDI que ya usa la consola (para elegirlas también en otras tiras). */
+function ndiOutputsOf(s: Settings): string[] {
+  const ids = new Set<string>();
+  for (const c of s.mixerChannels ?? []) if (c.output.kind === "device" && isNdi(c.output.id)) ids.add(c.output.id);
+  for (const b of s.mixerBuses ?? []) for (const id of [b.outputDeviceId, ...(b.extraOutputIds ?? [])]) if (isNdi(id)) ids.add(id!);
+  return [...ids];
+}
+
+/** Entradas NDI: las fuentes de la red y las que ya usa algún canal (aunque ahora no se vean). */
+function withNdiInputs(inputs: Device[], s: Settings, ndi: NdiState | undefined): Device[] {
+  if (!ndi) return inputs;
+  const ids = new Set(ndi.sources.map((x) => NDI + x));
+  for (const c of s.mixerChannels ?? []) if (isNdi(c.input.deviceId)) ids.add(c.input.deviceId);
+  return [
+    ...inputs,
+    ...[...ids].map((id) => ({
+      id,
+      label: ndi.sources.includes(id.slice(NDI.length)) ? ndiLabel(id) : `${ndiLabel(id)} (no está en la red)`,
+      kind: "audioinput" as const,
+      channels: 2,
+    })),
+  ];
+}
+
+/** Nombre con el que la salida aparece en la red NDI (se cambia al salir del campo). */
+function NdiNameField({ id, onRename }: { id: string; onRename: (id: string) => void }) {
+  const [v, setV] = useState(id.slice(NDI.length));
+  useEffect(() => setV(id.slice(NDI.length)), [id]);
+  const commitName = () => {
+    const name = v.replace(/\s+/g, " ").trim();
+    if (name && NDI + name !== id) onRename(NDI + name);
+    else setV(id.slice(NDI.length));
+  };
+  return (
+    <label className="mixer-field" title="Así aparece en la red NDI (vMix, OBS, Studio Monitor…). Dos tiras con el mismo nombre se suman en la misma salida.">
+      <span>Nombre NDI</span>
+      <input
+        value={v}
+        maxLength={60}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commitName}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+      />
+    </label>
+  );
+}
+
 /** Añade las entradas de red (otros estudios) a las de la tarjeta. */
 function withNet(inputs: Device[], s: Settings | undefined, isNative: boolean): Device[] {
   const list = isNative ? (s?.netInputs ?? []) : [];
@@ -725,7 +785,25 @@ function useDevices(isNative: boolean) {
     }
     await refresh();
   }, [refresh]);
-  return { inputs, webInputs, insertInputs, outputs, detect };
+  // Fuentes NDI de la red (motor nativo): se buscan al abrir y con «Detectar entradas».
+  const [ndi, setNdi] = useState<NdiState>({ checked: false, available: false, error: "", sources: [] });
+  const findNdi = useCallback(async () => {
+    if (!isNative) return;
+    try {
+      const r = await invoke<{ available: boolean; error?: string | null; sources: string[] }>("ndi_native");
+      setNdi({ checked: true, available: !!r.available, error: r.error ?? "", sources: r.sources ?? [] });
+    } catch (e) {
+      setNdi({ checked: true, available: false, error: String(e), sources: [] });
+    }
+  }, [isNative]);
+  useEffect(() => {
+    void findNdi();
+  }, [findNdi]);
+  const detectAll = useCallback(async () => {
+    await detect();
+    await findNdi();
+  }, [detect, findNdi]);
+  return { inputs, webInputs, insertInputs, outputs, detect: detectAll, ndi, findNdi };
 }
 
 // ------------------------------------------------------------ volver al panel
@@ -871,7 +949,7 @@ export function MixerWindow() {
 
   const s = shared?.settings;
   const isNative = s?.audioEngine === "native";
-  const { inputs, webInputs, insertInputs, outputs, detect } = useDevices(!!isNative);
+  const { inputs, webInputs, insertInputs, outputs, detect, ndi, findNdi } = useDevices(!!isNative);
 
   // PFL: en Studio, el del estudio (lo guarda la ventana principal); en el
   // mando, el suyo propio, que solo suena en este dispositivo al escuchar.
@@ -922,11 +1000,13 @@ export function MixerWindow() {
           commit={commit}
           meters={meters}
           isNative={!!isNative}
-          inputs={withNet(inputs, s, !!isNative)}
+          inputs={withNdiInputs(withNet(inputs, s, !!isNative), s, isNative ? ndi : undefined)}
           webInputs={webInputs}
           insertInputs={insertInputs}
           outputs={outputs}
           onDetect={detect}
+          ndi={isNative ? ndi : undefined}
+          onNdiInstalled={findNdi}
         />
       </div>
     </PflCtx.Provider>
@@ -937,7 +1017,7 @@ export function MixerWindow() {
 export function MixerEmbedded({ settings, onChange }: { settings: Settings; onChange: (next: Settings) => void }) {
   const meters = useRef<MeterMap>(new Map());
   const isNative = settings.audioEngine === "native";
-  const { inputs, webInputs, insertInputs, outputs, detect } = useDevices(isNative);
+  const { inputs, webInputs, insertInputs, outputs, detect, ndi, findNdi } = useDevices(isNative);
   useEffect(() => {
     const offs: Array<Promise<() => void>> = [];
     type M = (Omit<LiveMeter, "at"> & { key: string })[];
@@ -961,11 +1041,13 @@ export function MixerEmbedded({ settings, onChange }: { settings: Settings; onCh
         commit={onChange}
         meters={meters}
         isNative={isNative}
-        inputs={withNet(inputs, settings, isNative)}
+        inputs={withNdiInputs(withNet(inputs, settings, isNative), settings, isNative ? ndi : undefined)}
         webInputs={webInputs}
         insertInputs={insertInputs}
         outputs={outputs}
         onDetect={detect}
+        ndi={isNative ? ndi : undefined}
+        onNdiInstalled={findNdi}
       />
     </div>
   );
@@ -981,11 +1063,15 @@ function MixerBoard({
   inputs,
   webInputs,
   insertInputs,
-  outputs,
+  outputs: outputsRaw,
   onDetect,
   lead,
+  ndi,
+  onNdiInstalled,
 }: {
   lead?: ReactNode;
+  ndi?: NdiState;
+  onNdiInstalled?: () => void;
   s: Settings;
   commit: (next: Settings) => void;
   meters: React.MutableRefObject<MeterMap>;
@@ -997,6 +1083,22 @@ function MixerBoard({
   onDetect: () => void;
 }) {
   const channels = s.mixerChannels ?? [];
+  // Salidas NDI en uso: se ofrecen en todas las tiras junto a las tarjetas.
+  const outputs = useMemo(
+    () => (ndi ? [...outputsRaw, ...ndiOutputsOf(s).map((id) => ({ id, label: ndiLabel(id), kind: "audiooutput" as const }))] : outputsRaw),
+    [outputsRaw, s, ndi],
+  );
+  const [ndiBusy, setNdiBusy] = useState("");
+  const installNdi = async () => {
+    setNdiBusy("Descargando el NDI Runtime…");
+    try {
+      const msg = await invoke<string>("ndi_install_runtime");
+      setNdiBusy(msg);
+      onNdiInstalled?.();
+    } catch (e) {
+      setNdiBusy(String(e));
+    }
+  };
   const buses = s.mixerBuses ?? [];
   setVstHidden(s.vst?.hidden);
   // Latencia de los plugins (motor nativo): se mira cada 2 s.
@@ -1242,6 +1344,17 @@ function MixerBoard({
           Igualar micros
         </button>
       )}
+      {ndi?.checked && !ndi.available && !IS_MANDO && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          title="Para usar NDI (entradas y salidas de audio por la red) hace falta el NDI Runtime gratuito de NDI. Se descarga de ndi.link y Windows pedirá permiso para instalarlo."
+          disabled={!!ndiBusy && ndiBusy.endsWith("…")}
+          onClick={() => void installNdi()}
+        >
+          Instalar NDI
+        </button>
+      )}
     </>
   );
   const engineSel = !IS_MANDO && (
@@ -1341,6 +1454,19 @@ function MixerBoard({
         )}
       </div>
       <div className="mx-notes">
+        {ndi?.checked && !ndi.available && !IS_MANDO && (ndiBusy || ndiOutputsOf(s).length > 0 || channels.some((c) => isNdi(c.input.deviceId))) && (
+          <div className="mx-note mx-note-warn">
+            <span>
+              {ndiBusy ||
+                "NDI: falta el NDI Runtime (gratuito, de NDI). Sin él no suenan las entradas ni las salidas NDI."}
+            </span>
+            {!ndiBusy.endsWith("…") && (
+              <button type="button" className="btn btn-sm" onClick={() => void installNdi()}>
+                Instalar NDI
+              </button>
+            )}
+          </div>
+        )}
         {missingApps.map((app) => (
           <div key={app} className={`mx-note ${app === "music" ? "mx-note-warn" : ""}`}>
             <span>
@@ -1546,7 +1672,9 @@ function ChannelStrip({
         ? "IA (Whisper)"
         : ch.output.id === "default" || !ch.output.id
           ? "Predeterminada"
-          : outputs.find((d) => d.id === ch.output.id)?.label ?? "Salida";
+          : isNdi(ch.output.id)
+            ? ndiLabel(ch.output.id)
+            : outputs.find((d) => d.id === ch.output.id)?.label ?? "Salida";
   const ownBus = ch.output.kind === "bus" ? ch.output.id : "";
   // Destinos libres para un envío: los buses y la escucha de la IA (Whisper).
   const iaFree = !sends.some((x) => x.busId === IA_SEND) && !(ch.output.kind !== "bus" && ch.output.id === IA_SEND);
@@ -1878,8 +2006,9 @@ function ChannelStrip({
               onChange={(e) => {
                 const [kind, ...rest] = e.target.value.split(":");
                 const v = rest.join(":");
+                const dev = v === NDI_NEW ? `${NDI}OmniCaster ${ch.name}` : v || "default";
                 onPatch({
-                  output: kind === "bus" ? { kind: "bus", id: v } : { kind: "device", id: v || "default" },
+                  output: kind === "bus" ? { kind: "bus", id: v } : { kind: "device", id: dev },
                   // Un envio al mismo bus de salida se sumaria dos veces: se quita.
                   ...(kind === "bus" ? { sends: sends.filter((x) => x.busId !== v) } : {}),
                 });
@@ -1901,14 +2030,27 @@ function ChannelStrip({
               </optgroup>
               <optgroup label="Tarjetas">
                 <option value="device:default">Salida predeterminada</option>
-                {outputs.map((d) => (
+                {outputs.filter((d) => !isNdi(d.id)).map((d) => (
                   <option key={d.id} value={`device:${d.id}`}>
                     {d.label}
                   </option>
                 ))}
               </optgroup>
+              {isNative && (
+                <optgroup label="NDI (red)">
+                  {outputs.filter((d) => isNdi(d.id)).map((d) => (
+                    <option key={d.id} value={`device:${d.id}`}>
+                      {d.label}
+                    </option>
+                  ))}
+                  <option value={`device:${NDI_NEW}`}>Nueva salida NDI…</option>
+                </optgroup>
+              )}
             </select>
           </label>
+          {ch.output.kind === "device" && isNdi(ch.output.id) && (
+            <NdiNameField id={ch.output.id} onRename={(id) => onPatch({ output: { kind: "device", id } })} />
+          )}
         </Pop>
       </div>
 
@@ -1974,7 +2116,7 @@ function BusStrip({
   const out = bus.outputDeviceId || "default";
   const extras = bus.extraOutputIds ?? [];
   const nameOf = (id: string) =>
-    id === "none" ? "Ninguna" : id === "streaming" ? "Streaming" : id === "whisper" ? "IA (Whisper)" : id === "default" ? "Predeterminada" : outputs.find((d) => d.id === id)?.label ?? "Salida";
+    id === "none" ? "Ninguna" : id === "streaming" ? "Streaming" : id === "whisper" ? "IA (Whisper)" : id === "default" ? "Predeterminada" : isNdi(id) ? ndiLabel(id) : outputs.find((d) => d.id === id)?.label ?? "Salida";
   const allOuts = busOutputs(bus);
   const outputLabel = allOuts.length === 0 ? "Ninguna" : allOuts.length === 1 ? nameOf(allOuts[0]) : `${nameOf(allOuts[0])} +${allOuts.length - 1}`;
   const outputTitle = allOuts.length > 1 ? allOuts.map(nameOf).join(" · ") : outputLabel;
@@ -1984,13 +2126,24 @@ function BusStrip({
       <option value="whisper">IA (Whisper, solo escucha)</option>
       {withNone && <option value="none">Ninguna (solo envíos)</option>}
       <option value="default">Salida predeterminada</option>
-      {outputs.map((d) => (
+      {outputs.filter((d) => !isNdi(d.id)).map((d) => (
         <option key={d.id} value={d.id}>
           {d.label}
         </option>
       ))}
+      {isNative && (
+        <optgroup label="NDI (red)">
+          {outputs.filter((d) => isNdi(d.id)).map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.label}
+            </option>
+          ))}
+          <option value={NDI_NEW}>Nueva salida NDI…</option>
+        </optgroup>
+      )}
     </>
   );
+  const pickOut = (v: string) => (v === NDI_NEW ? `${NDI}OmniCaster ${bus.name}` : v);
   const setExtras = (list: string[]) => onPatch({ extraOutputIds: list });
   const key = `bus:${bus.id}`;
   return (
@@ -2066,15 +2219,16 @@ function BusStrip({
         <Pop open={pop === "io"} onClose={close}>
           <label className="mixer-field">
             <span>Salida</span>
-            <select value={out} onChange={(e) => onPatch({ outputDeviceId: e.target.value })}>
+            <select value={out} onChange={(e) => onPatch({ outputDeviceId: pickOut(e.target.value) })}>
               {outOptions(true)}
             </select>
           </label>
+          {isNdi(out) && <NdiNameField id={out} onRename={(id) => onPatch({ outputDeviceId: id })} />}
           {extras.map((x, i) => (
             <div className="mixer-field mx-extra-out" key={i}>
               <span>Salida {i + 2}</span>
               <span className="mx-extra-row">
-                <select value={x} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? e.target.value : y)))}>
+                <select value={x} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? pickOut(e.target.value) : y)))}>
                   {outOptions(false)}
                 </select>
                 <button type="button" className="ghost-btn" title="Quitar esta salida" onClick={() => setExtras(extras.filter((_, j) => j !== i))}>

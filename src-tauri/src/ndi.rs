@@ -261,8 +261,14 @@ fn load() -> Result<Api, String> {
 }
 
 fn api() -> Result<&'static Api, String> {
-    static API: OnceLock<Result<Api, String>> = OnceLock::new();
-    API.get_or_init(load).as_ref().map_err(|e| e.clone())
+    // Si falta el NDI Runtime se vuelve a buscar en cada llamada: tras instalarlo
+    // desde OmniCaster funciona sin reiniciar.
+    static API: OnceLock<&'static Api> = OnceLock::new();
+    if let Some(a) = API.get() {
+        return Ok(a);
+    }
+    let a: &'static Api = Box::leak(Box::new(load()?));
+    Ok(*API.get_or_init(|| a))
 }
 
 /// Fuentes NDI visibles en la red (espera hasta `wait_ms` a que aparezcan).
@@ -355,6 +361,32 @@ impl Sender {
             let r = i16::from_le_bytes([pcm[i * 4 + 2], pcm[i * 4 + 3]]) as f32 / 32768.0;
             planar[i] = l;
             planar[n + i] = r;
+        }
+        let frame = AudioFrameV2 {
+            sample_rate: 48_000,
+            no_channels: 2,
+            no_samples: n as i32,
+            timecode: TIMECODE_SYNTH,
+            data: planar.as_mut_ptr(),
+            channel_stride_in_bytes: (n * 4) as i32,
+            metadata: std::ptr::null(),
+            timestamp: 0,
+        };
+        unsafe { (self.api.send_audio)(self.handle as *mut c_void, &frame) };
+    }
+}
+
+impl Sender {
+    /// Estéreo intercalado en float a 48 kHz (salida de un canal o bus de la consola).
+    pub fn audio_f32_stereo(&self, inter: &[f32], planar: &mut Vec<f32>) {
+        let n = inter.len() / 2;
+        if n == 0 {
+            return;
+        }
+        planar.resize(n * 2, 0.0);
+        for i in 0..n {
+            planar[i] = inter[i * 2];
+            planar[n + i] = inter[i * 2 + 1];
         }
         let frame = AudioFrameV2 {
             sample_rate: 48_000,
@@ -498,6 +530,55 @@ fn receiver(source: &str) -> Arc<Receiver> {
     let rj = r.clone();
     let _ = thread::Builder::new().name("miradio-ndi-jpeg".into()).spawn(move || run_jpeg(rj));
     r
+}
+
+/// Audio de una fuente NDI para la consola: PCM s16le estéreo a 48 kHz, por bloques.
+/// El receptor se cierra solo cuando nadie lo usa (se suelta el `Receiver`).
+pub fn audio_subscribe(source: &str) -> Result<std::sync::mpsc::Receiver<Arc<Vec<u8>>>, String> {
+    runtime()?;
+    let r = receiver(source);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<Vec<u8>>>(64);
+    r.audio.lock().unwrap_or_else(|e| e.into_inner()).push(tx);
+    *r.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    Ok(rx)
+}
+
+/// Descarga e instala el NDI Runtime (el instalador oficial de NDI pide permiso de administrador).
+#[tauri::command]
+pub async fn ndi_install_runtime() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            let dir = std::env::temp_dir().join("omnicaster-ndi");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let exe = dir.join("NDI 6 Runtime.exe");
+            let resp = ureq::get("https://ndi.link/NDIRedistV6")
+                .timeout(Duration::from_secs(300))
+                .call()
+                .map_err(|e| format!("No se pudo descargar el NDI Runtime: {e}"))?;
+            let mut f = std::fs::File::create(&exe).map_err(|e| e.to_string())?;
+            std::io::copy(&mut resp.into_reader(), &mut f).map_err(|e| format!("Descarga cortada: {e}"))?;
+            drop(f);
+            let ps = format!("Start-Process -FilePath '{}' -Verb RunAs -Wait", exe.display().to_string().replace('\'', "''"));
+            let mut cmd = std::process::Command::new("powershell");
+            cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps]);
+            crate::streaming::configure_no_window(&mut cmd);
+            let st = cmd.status().map_err(|e| format!("No se pudo abrir el instalador: {e}"))?;
+            if !st.success() {
+                return Err("La instalación se canceló o no terminó.".into());
+            }
+            match runtime() {
+                Ok(()) => Ok("NDI Runtime instalado".into()),
+                Err(_) => Ok("Instalado. Si NDI no aparece todavía, reinicia OmniCaster.".into()),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            Err("En este sistema instala NDI Tools desde https://ndi.video/tools/".into())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// ¿Llega imagen de esta fuente ahora mismo? Mantiene su receptor abierto

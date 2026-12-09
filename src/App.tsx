@@ -127,7 +127,7 @@ import { emit as emitEvent, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
-const REMOTE_INVOKE = new Set(["engine_pfl", "engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
+const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
 import { TalkButton } from "./components/TalkButton";
 import { PlayerBar } from "./components/PlayerBar";
 import { Clock } from "./components/Clock";

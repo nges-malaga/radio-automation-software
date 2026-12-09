@@ -171,6 +171,21 @@ pub struct Shared {
     master_extra: Vec<String>,
 }
 
+impl Shared {
+    /// Salida que no es una tarjeta (NDI): recibe su audio como una tarjeta más.
+    pub(crate) fn add_sink(&mut self, sink: SecSink) {
+        self.sinks.retain(|s| s.device != sink.device);
+        self.sinks.push(sink);
+    }
+    pub(crate) fn remove_sink(&mut self, device: &str) {
+        self.sinks.retain(|s| s.device != device);
+    }
+}
+
+pub(crate) fn sec_sink(device: String, prod: Producer<f32>) -> SecSink {
+    SecSink { device, prod }
+}
+
 pub type SharedRef = Arc<Mutex<Shared>>;
 
 pub fn new_shared() -> SharedRef {
@@ -192,9 +207,9 @@ fn push_all(prod: &mut Producer<f32>, data: &[f32]) -> bool {
     true
 }
 
-/// Entrada de red (otro estudio por SRT o una URL), no una tarjeta.
+/// Entrada de red (otro estudio por SRT o una URL) o NDI: no es una tarjeta.
 pub fn is_net(id: &str) -> bool {
-    id.starts_with(NET_PREFIX)
+    id.starts_with(NET_PREFIX) || super::ndiio::is_ndi(id)
 }
 
 pub const NET_PREFIX: &str = "net:";
@@ -1063,6 +1078,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
     let mut ret_secs: HashMap<String, InCard> = HashMap::new();
     let mut ret_retry: HashMap<String, Instant> = HashMap::new();
     let mut master_warned = false;
+    let mut ndi = super::ndiio::NdiIo::default();
 
     loop {
         // Con ASIO, entrada y salida son el mismo driver: si cae una, se
@@ -1120,7 +1136,9 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         // Tarjetas secundarias y envios de inserts: una conexion por tarjeta
         // con todos sus pares.
         let mut desired: HashMap<String, Vec<(String, bool)>> = HashMap::new();
-        for (id, send) in wanted.iter().map(|i| (i, false)).chain(wanted_sends.iter().map(|i| (i, true))) {
+        // NDI (entradas y salidas): no son tarjetas, las lleva ndiio.rs.
+        ndi.sync(&shared, &wanted, &wanted_returns, &report);
+        for (id, send) in wanted.iter().filter(|i| !super::ndiio::is_ndi(i)).map(|i| (i, false)).chain(wanted_sends.iter().map(|i| (i, true))) {
             let name = parse_input(id).0.to_string();
             let list = desired.entry(name).or_default();
             if !list.iter().any(|(x, s)| x == id && *s == send) {
@@ -1159,7 +1177,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
             let outs = open_ids(false);
             let sends = open_ids(true);
             let mut g = lock(&shared);
-            g.sinks.retain(|s| outs.contains(&s.device));
+            g.sinks.retain(|s| outs.contains(&s.device) || super::ndiio::is_ndi(&s.device));
             g.insert_sinks.retain(|s| sends.contains(&s.device));
         }
         for (name, ids) in desired.iter() {
@@ -1320,7 +1338,10 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 });
                 ret_retry.retain(|card, _| wanted_returns.iter().any(|id| parse_input(id).0 == card.as_str()));
             }
-            Ok(IoCmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+            Ok(IoCmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => {
+                ndi.stop_all(&shared);
+                break;
+            }
             Err(RecvTimeoutError::Timeout) => {}
         }
     }

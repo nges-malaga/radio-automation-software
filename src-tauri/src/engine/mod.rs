@@ -14,6 +14,7 @@ pub mod marks;
 pub mod pcm;
 pub mod player;
 pub mod netin;
+pub mod ndiio;
 pub mod pfl;
 pub mod relay;
 pub mod resamp;
