@@ -4,7 +4,7 @@
  * se desplaza (con `translate`, que React no toca) hasta caber; si es más alto
  * que la ventana, ocupa todo el alto y se desplaza por dentro.
  */
-const SEL = ".ctx-menu, .plrow-block-menu-fixed, .show-picker-menu";
+const SEL = ".ctx-menu, .plrow-block-menu-fixed, .show-picker-menu, .mx-gear-menu";
 const M = 6;
 
 function fit(el: HTMLElement) {
