@@ -5775,3 +5775,15 @@ label .help-inline { margin-left: 6px; }
 .pro-count-time { font-size: clamp(48px, 22vh, 400px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
 .pro-count:not(.pro-count-last):not(.pro-count-zero) { animation: pro-in .25s ease-out; }
 .pro-count-zero { animation: pro-flash .4s ease-in-out infinite; }
+
+/* Consola de Studio: herramientas y ajustes (motor, escucha PFL) en la rueda, abajo a la izquierda. */
+.mx-desk .mx-gear-wrap { position: relative; }
+.mx-desk .mx-gear { width: 44px; height: 40px; padding: 0; font-size: 20px; display: grid; place-items: center; }
+.mx-desk .mx-gear-shade { position: fixed; inset: 0; z-index: 60; }
+.mx-desk .mx-gear-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 61; min-width: 240px; display: flex; flex-direction: column; gap: 8px;
+  padding: 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  max-height: calc(100vh - 120px); overflow-y: auto; }
+.mx-desk .mx-gear-acts { display: flex; flex-direction: column; gap: 6px; }
+.mx-desk .mx-gear-acts .btn { justify-content: flex-start; min-height: 34px; }
+.mx-desk .mx-gear-menu .mx-engine { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-dim); }
+.mx-desk .mx-gear-menu .mx-engine select { width: 100%; }

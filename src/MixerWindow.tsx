@@ -1211,16 +1211,71 @@ function MixerBoard({
   ];
   const masterDb = s.masterVolume <= 0.001 ? MIN_GAIN_DB : 20 * Math.log10(s.masterVolume);
 
+  const desk = !IS_MANDO && toolKind() === "mixer";
+  const toolButtons = (
+    <>
+      <button type="button" className="btn btn-sm" onClick={() => addChannel()}>
+        + Canal
+      </button>
+      <button type="button" className="btn btn-sm" onClick={addBus}>
+        + Bus
+      </button>
+      <button type="button" className="btn btn-sm" title="Pide permiso para ver los nombres de las entradas y vuelve a buscar tarjetas" onClick={onDetect}>
+        Detectar entradas
+      </button>
+      {isNative && (
+        <button type="button" className="btn btn-sm" title="Mide la voz de cada locutor y deja todos los micros al mismo nivel y con el mismo color" onClick={() => setMatching(true)}>
+          Igualar micros
+        </button>
+      )}
+    </>
+  );
+  const engineSel = !IS_MANDO && (
+    <label className="mx-engine" title="Nativo: todo el audio (música, entradas, cue, llamadas) se mezcla en OmniCaster y va a las tarjetas por su nombre del sistema. Web: el motor de la ventana (solo estéreo por tarjeta).">
+      Motor{" "}
+      <select
+        value={isNative ? "native" : "web"}
+        aria-label="Motor de audio"
+        onChange={(e) => {
+          const next = e.target.value === "native" ? "native" : "web";
+          void confirmAsk("Cambiar de motor detiene la reproducción. ¿Continuar? (No lo cambies en pleno directo.)", "Cambiar").then((ok) => {
+            if (ok) commit({ ...s, audioEngine: next });
+          });
+        }}
+      >
+        <option value="native">Nativo</option>
+        <option value="web">Web</option>
+      </select>
+    </label>
+  );
+  const pflSel = isNative && !IS_MANDO && (
+    <label
+      className="mx-engine"
+      title="Escucha (PFL) del estudio: por dónde se oyen las tiras con PFL pulsado, antes del fader y sin tocar el aire. Sin ningún PFL pulsado lleva el Master. Normalmente, los cascos o la tarjeta de preescucha."
+    >
+      Escucha (PFL){" "}
+      <select value={s.pflDeviceId ?? ""} onChange={(e) => commit({ ...s, pflDeviceId: e.target.value })}>
+        <option value="">Sin escucha</option>
+        {outputs
+          .filter((d) => d.id !== "default" && d.id !== "streaming" && d.id !== "none" && d.id !== IA_SEND)
+          .map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.label}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
   return (
     <FaderHCtx.Provider value={startResize}>
     <div
-      className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""} ${IS_MANDO && faderH < 40 ? "mx-nofader" : ""} ${!IS_MANDO && toolKind() === "mixer" ? "mx-desk" : ""}`}
+      className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""} ${IS_MANDO && faderH < 40 ? "mx-nofader" : ""} ${desk ? "mx-desk" : ""}`}
       style={IS_MANDO ? ({ "--mx-fh": `${faderH}px` } as React.CSSProperties) : undefined}
     >
       {matching && <MatchMics s={s} commit={commit} onClose={() => setMatching(false)} />}
       <div className="mx-bar">
         {lead}
-        {IS_MANDO ? (
+        {IS_MANDO && (
           <>
             <span className="mx-bar-fill" />
             <button
@@ -1231,91 +1286,44 @@ function MixerBoard({
             >
               FX {fxOpen ? "▴" : "▾"}
             </button>
-            <span className="mx-gear-wrap">
-              <button type="button" className={`btn btn-sm mx-gear ${toolsOpen ? "btn-accent" : ""}`} aria-label="Herramientas" title="Herramientas" onClick={() => setToolsOpen((v) => !v)}>
-                ⚙
-              </button>
-              {toolsOpen && (
-                <>
-                  <div className="mx-gear-shade" onClick={() => setToolsOpen(false)} />
-                  <div className="mx-gear-menu" onClick={() => setToolsOpen(false)}>
-        <button type="button" className="btn btn-sm" onClick={() => addChannel()}>
-          + Canal
-        </button>
-        <button type="button" className="btn btn-sm" onClick={addBus}>
-          + Bus
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          title="Pide permiso para ver los nombres de las entradas y vuelve a buscar tarjetas"
-          onClick={onDetect}
-        >
-          Detectar entradas
-        </button>
-        {isNative && (
-          <button type="button" className="btn btn-sm" title="Mide la voz de cada locutor y deja todos los micros al mismo nivel y con el mismo color" onClick={() => setMatching(true)}>
-            Igualar micros
-          </button>
+          </>
         )}
+        {IS_MANDO || desk ? (
+          // Mando y consola de Studio: las herramientas y ajustes, en la rueda.
+          <span className="mx-gear-wrap">
+            <button
+              type="button"
+              className={`btn btn-sm mx-gear ${toolsOpen ? "btn-accent" : ""}`}
+              aria-label="Herramientas y ajustes de la consola"
+              title="Herramientas y ajustes de la consola"
+              onClick={() => setToolsOpen((v) => !v)}
+            >
+              ⚙
+            </button>
+            {toolsOpen && (
+              <>
+                <div className="mx-gear-shade" onClick={() => setToolsOpen(false)} />
+                <div className={`mx-gear-menu ${desk ? "mx-gear-up" : ""}`}>
+                  <div className="mx-gear-acts" onClick={() => setToolsOpen(false)}>
+                    {toolButtons}
                   </div>
-                </>
-              )}
-            </span>
-          </>
+                  {desk && (
+                    <>
+                      {engineSel}
+                      {pflSel}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </span>
         ) : (
+          // Ajustes › Consola: todo a la vista.
           <>
-        <button type="button" className="btn btn-sm" onClick={() => addChannel()}>
-          + Canal
-        </button>
-        <button type="button" className="btn btn-sm" onClick={addBus}>
-          + Bus
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          title="Pide permiso para ver los nombres de las entradas y vuelve a buscar tarjetas"
-          onClick={onDetect}
-        >
-          Detectar entradas
-        </button>
-        {isNative && (
-          <button type="button" className="btn btn-sm" title="Mide la voz de cada locutor y deja todos los micros al mismo nivel y con el mismo color" onClick={() => setMatching(true)}>
-            Igualar micros
-          </button>
-        )}
+            {toolButtons}
+            {engineSel}
+            {pflSel}
           </>
-        )}
-        {!IS_MANDO && <label className="mx-engine" title="Nativo: todo el audio (música, entradas, cue, llamadas) se mezcla en OmniCaster y va a las tarjetas por su nombre del sistema. Web: el motor de la ventana (solo estéreo por tarjeta).">
-          Motor{" "}
-          <select
-            value={isNative ? "native" : "web"}
-            aria-label="Motor de audio"
-            onChange={(e) => {
-              const next = e.target.value === "native" ? "native" : "web";
-              void confirmAsk("Cambiar de motor detiene la reproducción. ¿Continuar? (No lo cambies en pleno directo.)", "Cambiar").then((ok) => {
-                if (ok) commit({ ...s, audioEngine: next });
-              });
-            }}
-          >
-            <option value="native">Nativo</option>
-            <option value="web">Web</option>
-          </select>
-        </label>}
-        {isNative && !IS_MANDO && (
-          <label className="mx-engine" title="Escucha (PFL) del estudio: por dónde se oyen las tiras con PFL pulsado, antes del fader y sin tocar el aire. Normalmente, los cascos o la tarjeta de preescucha.">
-            Escucha{" "}
-            <select value={s.pflDeviceId ?? ""} onChange={(e) => commit({ ...s, pflDeviceId: e.target.value })}>
-              <option value="">Sin escucha</option>
-              {outputs
-                .filter((d) => d.id !== "default" && d.id !== "streaming" && d.id !== "none" && d.id !== IA_SEND)
-                .map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.label}
-                  </option>
-                ))}
-            </select>
-          </label>
         )}
       </div>
       <div className="mx-notes">
