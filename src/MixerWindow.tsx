@@ -16,6 +16,7 @@ import {
 import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState, toolKind } from "./bridge";
+import { TalkButton } from "./components/TalkButton";
 import { MandoTabsCtx } from "./platform";
 import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
@@ -753,6 +754,18 @@ function BackToPanel() {
   );
 }
 
+/** HABLAR en la consola: abajo a la derecha, junto al botón de volver al panel (como en el panel). */
+function ConsoleTalk({ on }: { on: boolean }) {
+  return (
+    <div className="mx-talk">
+      <TalkButton
+        on={on}
+        onToggle={(v) => void callMain("mandoDo", "talk", [v]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)))}
+      />
+    </div>
+  );
+}
+
 // ------------------------------------------------------------ altura de los faders (mando)
 
 /** Mando: arrastrando el asa se cambia la altura de la zona de faders de todas las tiras. */
@@ -902,6 +915,7 @@ export function MixerWindow() {
       <div className="tool-window mx-window">
         {!IS_MANDO && <MixerTitle />}
         {!IS_MANDO && <BackToPanel />}
+        {!IS_MANDO && toolKind() === "mixer" && <ConsoleTalk on={!!shared?.settings?.talkActive} />}
         <MixerBoard
           lead={IS_MANDO ? <>{mandoTabs}{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
           s={s}
