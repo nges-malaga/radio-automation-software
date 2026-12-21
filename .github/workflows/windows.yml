@@ -162,7 +162,9 @@ jobs:
           Get-ChildItem $root -Recurse -Depth 2 | ForEach-Object { $_.FullName.Substring($root.Length) }
           "CPAL_ASIO_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CL=/I$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "BINDGEN_EXTRA_CLANG_ARGS=-I$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # El libclang del runner es más viejo que la STL de Visual Studio 18:
+          # bindgen solo lee cabeceras, así que se le permite la diferencia.
+          "BINDGEN_EXTRA_CLANG_ARGS=-I$root -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compilar instaladores (.exe y .msi)
         uses: tauri-apps/tauri-action@v0
