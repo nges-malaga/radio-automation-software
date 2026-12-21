@@ -161,7 +161,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
     // Con contraseña: va en la dirección (usuario «admin» en las Shelly).
     const ip = shellyPass ? `admin:${encodeURIComponent(shellyPass)}@${host}` : host;
     // Reguladores (Shelly Dimmer Gen3, Dimmer 2 PM…): son una «Light», no un «Switch».
-    if (gen === 3) set({ lightOn: `http://${ip}/rpc/Light.Set?id=0&on=true&brightness=100`, lightOff: `http://${ip}/rpc/Light.Set?id=0&on=false` });
+    if (gen === 3) set({ lightOn: `http://${ip}/rpc/Light.Set?id=0&on=true`, lightOff: `http://${ip}/rpc/Light.Set?id=0&on=false` });
     else if (gen === 2) set({ lightOn: `http://${ip}/rpc/Switch.Set?id=0&on=true`, lightOff: `http://${ip}/rpc/Switch.Set?id=0&on=false` });
     else set({ lightOn: `http://${ip}/relay/0?turn=on`, lightOff: `http://${ip}/relay/0?turn=off` });
   };
