@@ -148,6 +148,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
   const pin = settings.mobile?.pin || "TU-PIN";
   const [test, setTest] = useState<Record<string, string>>({});
   const [shelly, setShelly] = useState("");
+  const [shellyPass, setShellyPass] = useState("");
   const probe = (key: "on" | "off", url: string) => {
     setTest((m) => ({ ...m, [key]: "Probando…" }));
     void invoke<number>("http_ping", { url })
@@ -155,8 +156,10 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
       .catch((e) => setTest((m) => ({ ...m, [key]: `✗ ${String(e)}` })));
   };
   const fillShelly = (gen: 1 | 2 | 3) => {
-    const ip = shelly.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    if (!ip) return;
+    const host = shelly.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!host) return;
+    // Con contraseña: va en la dirección (usuario «admin» en las Shelly).
+    const ip = shellyPass ? `admin:${encodeURIComponent(shellyPass)}@${host}` : host;
     // Reguladores (Shelly Dimmer Gen3, Dimmer 2 PM…): son una «Light», no un «Switch».
     if (gen === 3) set({ lightOn: `http://${ip}/rpc/Light.Set?id=0&on=true&brightness=100`, lightOff: `http://${ip}/rpc/Light.Set?id=0&on=false` });
     else if (gen === 2) set({ lightOn: `http://${ip}/rpc/Switch.Set?id=0&on=true`, lightOff: `http://${ip}/rpc/Switch.Set?id=0&on=false` });
@@ -259,6 +262,14 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         </div>
         <div className="talk-shelly">
           <input value={shelly} onChange={(e) => setShelly(e.target.value)} placeholder="IP de la Shelly, p. ej. 10.10.1.50" />
+          <input
+            type="password"
+            value={shellyPass}
+            onChange={(e) => setShellyPass(e.target.value)}
+            placeholder="Contraseña (si tiene)"
+            title="Si la Shelly tiene contraseña (Ajustes › Autenticación), escríbela aquí antes de pulsar el botón de tu modelo. El usuario es «admin»."
+            autoComplete="off"
+          />
           <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(2)}>
             Shelly Plus / Mini / Gen2-3
           </button>

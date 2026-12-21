@@ -713,16 +713,91 @@ pub async fn http_ping(url: String) -> Result<u16, String> {
     if !(u.starts_with("http://") || u.starts_with("https://")) {
         return Err("La dirección debe empezar por http://".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(4)).build();
-        match agent.get(&u).call() {
-            Ok(r) => Ok(r.status()),
-            Err(ureq::Error::Status(code, _)) => Err(format!("El aparato respondió {code}")),
-            Err(e) => Err(format!("Sin respuesta: {e}")),
-        }
-    })
+    tauri::async_runtime::spawn_blocking(move || ping_with_auth(&u))
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Saca «usuario:contraseña@» de la dirección (si lo lleva).
+fn split_userinfo(url: &str) -> (String, Option<(String, String)>) {
+    let Some((scheme, rest)) = url.split_once("://") else { return (url.to_string(), None) };
+    let host_end = rest.find('/').unwrap_or(rest.len());
+    let (auth_host, path) = rest.split_at(host_end);
+    match auth_host.rsplit_once('@') {
+        Some((info, host)) => {
+            let (user, pass) = info.split_once(':').unwrap_or((info, ""));
+            let dec = |v: &str| form_urlencoded::parse(format!("x={v}").as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
+            (format!("{scheme}://{host}{path}"), Some((dec(user), dec(pass))))
+        }
+        None => (url.to_string(), None),
+    }
+}
+
+fn digest_param<'a>(h: &'a str, key: &str) -> Option<&'a str> {
+    let i = h.find(&format!("{key}="))?;
+    let v = &h[i + key.len() + 1..];
+    if let Some(q) = v.strip_prefix('"') {
+        q.split('"').next()
+    } else {
+        v.split(',').next().map(|x| x.trim())
+    }
+}
+
+/// Respuesta Digest (RFC 7616, SHA-256: la de las Shelly Gen2/Gen3).
+fn digest_header(www: &str, user: &str, pass: &str, uri: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let algo = digest_param(www, "algorithm").unwrap_or("MD5");
+    if !algo.eq_ignore_ascii_case("SHA-256") {
+        return None;
+    }
+    let h = |s: String| -> String { Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() };
+    let realm = digest_param(www, "realm").unwrap_or("");
+    let nonce = digest_param(www, "nonce")?;
+    let qop_auth = digest_param(www, "qop").map(|q| q.split(',').any(|x| x.trim() == "auth")).unwrap_or(false);
+    let ha1 = h(format!("{user}:{realm}:{pass}"));
+    let ha2 = h(format!("GET:{uri}"));
+    let cnonce = format!("{:016x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) as u64);
+    let nc = "00000001";
+    let resp = if qop_auth { h(format!("{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}")) } else { h(format!("{ha1}:{nonce}:{ha2}")) };
+    let mut out = format!(r#"Digest username="{user}", realm="{realm}", nonce="{nonce}", uri="{uri}", algorithm=SHA-256, response="{resp}""#);
+    if qop_auth {
+        out.push_str(&format!(r#", qop=auth, nc={nc}, cnonce="{cnonce}""#));
+    }
+    if let Some(o) = digest_param(www, "opaque") {
+        out.push_str(&format!(r#", opaque="{o}""#));
+    }
+    Some(out)
+}
+
+/// GET a un aparato de la red (luz ON AIR…). Si tiene contraseña, va en la dirección:
+/// `http://admin:clave@IP/…` (Shelly Gen2/Gen3: Digest SHA-256; Gen1 y otros: Basic).
+fn ping_with_auth(url: &str) -> Result<u16, String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(4)).build();
+    let (clean, cred) = split_userinfo(url);
+    let fail = |e: ureq::Error| match e {
+        ureq::Error::Status(401, _) if cred.is_none() => {
+            "El aparato tiene contraseña: ponla en la dirección, así: http://admin:TU_CLAVE@IP/…".to_string()
+        }
+        ureq::Error::Status(401, _) => "Contraseña incorrecta (el usuario de las Shelly es «admin»)".to_string(),
+        ureq::Error::Status(code, _) => format!("El aparato respondió {code}"),
+        e => format!("Sin respuesta: {e}"),
+    };
+    match agent.get(&clean).call() {
+        Ok(r) => Ok(r.status()),
+        Err(ureq::Error::Status(401, resp)) => {
+            let Some((user, pass)) = cred.clone() else { return Err(fail(ureq::Error::Status(401, resp))) };
+            let www = resp.header("www-authenticate").unwrap_or("").to_string();
+            let auth = if www.to_ascii_lowercase().starts_with("digest") {
+                let path = clean.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap_or_else(|| "/".into());
+                digest_header(&www, &user, &pass, &path).ok_or("El aparato pide una contraseña de un tipo que OmniCaster no sabe usar".to_string())?
+            } else {
+                use base64::Engine;
+                format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{user}:{pass}")))
+            };
+            agent.get(&clean).set("Authorization", &auth).call().map(|r| r.status()).map_err(fail)
+        }
+        Err(e) => Err(fail(e)),
+    }
 }
 
 /// Cartel ON AIR a pantalla completa (se enciende con los micros / HABLAR).
@@ -752,3 +827,20 @@ if(r.status===401){localStorage.removeItem("onair.pin");pin="";f.style.display="
 else{const j=await r.json();document.body.classList.toggle("on",!!j.on);m.textContent="";localStorage.setItem("onair.pin",pin);}}
 catch{m.textContent="Sin conexión con Studio";}setTimeout(tick,400)}tick();
 </script></body></html>"#;
+
+#[cfg(test)]
+mod auth_tests {
+    use super::*;
+
+    #[test]
+    fn userinfo_and_digest() {
+        let (u, c) = split_userinfo("http://admin:cla%40ve@10.10.2.85/rpc/Light.Set?id=0&on=true");
+        assert_eq!(u, "http://10.10.2.85/rpc/Light.Set?id=0&on=true");
+        assert_eq!(c, Some(("admin".into(), "cla@ve".into())));
+        assert_eq!(split_userinfo("http://10.0.0.1/x").1, None);
+        let www = r#"Digest qop="auth", realm="shellydimmerg3-dcb4d9d50f74", nonce="1734800000", algorithm=SHA-256"#;
+        let h = digest_header(www, "admin", "x", "/rpc/Light.Set?id=0&on=true").unwrap();
+        assert!(h.starts_with(r#"Digest username="admin", realm="shellydimmerg3-dcb4d9d50f74", nonce="1734800000""#), "{h}");
+        assert!(h.contains("qop=auth") && h.contains("algorithm=SHA-256"));
+    }
+}
