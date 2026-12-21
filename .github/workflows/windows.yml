@@ -118,6 +118,52 @@ jobs:
         run: |
           powershell -ExecutionPolicy Bypass -File scripts/build-ffmpeg-ndi.ps1
 
+      # El SDK de ASIO que asio-sys descarga solo cambió de estructura y ya no
+      # compila (falta host/pc/asiolist.h). Lo bajamos aquí, buscamos la
+      # carpeta raíz real (la que tiene common/ y host/pc/asiolist.h) y se la
+      # pasamos a asio-sys con CPAL_ASIO_DIR.
+      - name: Preparar el SDK de ASIO
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\asiosdk.zip"
+          $dst = "$env:RUNNER_TEMP\asiosdk"
+          Invoke-WebRequest -Uri https://www.steinberg.net/asiosdk -OutFile $zip
+          Expand-Archive $zip -DestinationPath $dst -Force
+          $list = Get-ChildItem $dst -Recurse -Filter asiolist.h | Select-Object -First 1
+          if (-not $list) {
+            Get-ChildItem $dst -Recurse | ForEach-Object { $_.FullName.Substring($dst.Length) }
+            Write-Error "El SDK de ASIO descargado no trae asiolist.h"
+            exit 1
+          }
+          $root = $null
+          $d = $list.Directory
+          while ($d -and $d.FullName.Length -ge $dst.Length) {
+            if ((Test-Path "$($d.FullName)\common\asio.h") -and (Test-Path "$($d.FullName)\host\asiodrivers.h")) { $root = $d.FullName; break }
+            $d = $d.Parent
+          }
+          if (-not $root) {
+            Get-ChildItem $dst -Recurse | ForEach-Object { $_.FullName.Substring($dst.Length) }
+            Write-Error "No encuentro la raíz del SDK de ASIO"
+            exit 1
+          }
+          # Si asiolist.* no está en host/pc, se copian ahí.
+          New-Item -ItemType Directory -Force "$root\host\pc" | Out-Null
+          Get-ChildItem $dst -Recurse -Include asiolist.h,asiolist.cpp | ForEach-Object {
+            if (-not (Test-Path "$root\host\pc\$($_.Name)")) { Copy-Item $_.FullName "$root\host\pc\" }
+          }
+          # El SDK nuevo incluye con ruta («host/pc/asiolist.h»); asio-sys solo
+          # añade host, common y host/pc a la búsqueda. Se dejan los nombres solos.
+          Get-ChildItem $root -Recurse -Include *.h,*.cpp | ForEach-Object {
+            $t = Get-Content $_.FullName -Raw
+            $n = [regex]::Replace($t, '#include\s+"(?:\.\./)*(?:host/pc/|host/mac/|host/|common/)', '#include "')
+            if ($n -ne $t) { Set-Content $_.FullName $n -NoNewline; Write-Host "Ajustado: $($_.Name)" }
+          }
+          Write-Host "SDK de ASIO en $root"
+          Get-ChildItem $root -Recurse -Depth 2 | ForEach-Object { $_.FullName.Substring($root.Length) }
+          "CPAL_ASIO_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CL=/I$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BINDGEN_EXTRA_CLANG_ARGS=-I$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Compilar instaladores (.exe y .msi)
         uses: tauri-apps/tauri-action@v0
         env:
