@@ -154,10 +154,12 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
       .then(() => setTest((m) => ({ ...m, [key]: "✓ Responde" })))
       .catch((e) => setTest((m) => ({ ...m, [key]: `✗ ${String(e)}` })));
   };
-  const fillShelly = (gen: 1 | 2) => {
+  const fillShelly = (gen: 1 | 2 | 3) => {
     const ip = shelly.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
     if (!ip) return;
-    if (gen === 2) set({ lightOn: `http://${ip}/rpc/Switch.Set?id=0&on=true`, lightOff: `http://${ip}/rpc/Switch.Set?id=0&on=false` });
+    // Reguladores (Shelly Dimmer Gen3, Dimmer 2 PM…): son una «Light», no un «Switch».
+    if (gen === 3) set({ lightOn: `http://${ip}/rpc/Light.Set?id=0&on=true&brightness=100`, lightOff: `http://${ip}/rpc/Light.Set?id=0&on=false` });
+    else if (gen === 2) set({ lightOn: `http://${ip}/rpc/Switch.Set?id=0&on=true`, lightOff: `http://${ip}/rpc/Switch.Set?id=0&on=false` });
     else set({ lightOn: `http://${ip}/relay/0?turn=on`, lightOff: `http://${ip}/relay/0?turn=off` });
   };
   return (
@@ -259,6 +261,9 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
           <input value={shelly} onChange={(e) => setShelly(e.target.value)} placeholder="IP de la Shelly, p. ej. 10.10.1.50" />
           <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(2)}>
             Shelly Plus / Mini / Gen2-3
+          </button>
+          <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(3)}>
+            Shelly Dimmer
           </button>
           <button type="button" className="btn btn-sm" disabled={!shelly.trim()} onClick={() => fillShelly(1)}>
             Shelly Gen1
