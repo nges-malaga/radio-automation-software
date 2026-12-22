@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Block, Playlist, PlaylistRow } from "../types";
 import { mediaRule, mediaTypeLabel } from "../mediaTypes";
 import { trackUrl } from "../api";
@@ -250,6 +250,252 @@ export function PlaylistZone({
   }, [ctx]);
 
 
+  // Las filas solo se vuelven a pintar si cambia algo suyo: el panel principal
+  // se redibuja cada segundo (contador de la canción) y con listas largas
+  // repintar todas las filas era trabajo continuo. Las acciones van por una
+  // referencia para no depender de las funciones nuevas de cada render.
+  const L = useRef({ onPlayRow, onReorder, onRemove, onPreview, toggleBlock, togglePast, endPress });
+  L.current = { onPlayRow, onReorder, onRemove, onPreview, toggleBlock, togglePast, endPress };
+  const estKey = estStart.join("|");
+  const autoKey = rows.filter((r) => autoIds.has(r.id)).map((r) => r.id).join("|");
+  const rowsView = useMemo(
+    () => rows.map((r, i) => i < hiddenPast ? null : (
+            <Fragment key={`${r.id}-${i}`}>
+            {pastCut > 0 && i === pastCut && (
+              <button
+                type="button"
+                className="plrow-pastnote"
+                ref={pastNoteRef}
+                onClick={() => L.current.togglePast()}
+              >
+                {showAllPast
+                  ? `▲ ${pastCut} ${pastCut === 1 ? "canción emitida" : "canciones emitidas"} · ocultar`
+                  : `${pastCut} ${pastCut === 1 ? "canción emitida oculta" : "canciones emitidas ocultas"} · ver`}
+              </button>
+            )}
+            <div
+              data-row={i}
+              className={`plrow ${i === playingRow ? "plrow-now" : ""} ${i === nextRow ? "plrow-next" : ""} ${i === leavingRow ? "plrow-leaving" : ""} ${playingRow >= 0 && i < playingRow ? "plrow-past" : ""} `}
+              data-drop-zone="playlist-row"
+              data-index={i}
+              onPointerDown={(e) => {
+                if (!IS_MANDO) return beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
+                L.current.endPress();
+                const x = e.clientX;
+                const y = e.clientY;
+                press.current = { x, y, t: window.setTimeout(() => ((press.current = null), setCtx({ index: i, x, y })), 550) };
+              }}
+              onPointerMove={(e) => {
+                const p = press.current;
+                if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) L.current.endPress();
+              }}
+              onPointerUp={() => L.current.endPress()}
+              onPointerCancel={() => L.current.endPress()}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setCtx({ index: i, x: e.clientX, y: e.clientY });
+              }}
+            >
+              <span className="col-hour">{estStart[i] ?? ""}</span>
+              <button type="button" className="plrow-num" onClick={() => L.current.onPlayRow(i)} title="Emitir desde esta pista">
+                {i + 1}
+              </button>
+              <button
+                type="button"
+                className="plrow-cover"
+                onClick={() => {
+                  if (coverClick.current !== null) window.clearTimeout(coverClick.current);
+                  coverClick.current = window.setTimeout(() => {
+                    coverClick.current = null;
+                    setDetailsId(r.id);
+                  }, 260);
+                }}
+                onDoubleClick={() => {
+                  if (coverClick.current !== null) window.clearTimeout(coverClick.current);
+                  coverClick.current = null;
+                  L.current.onPlayRow(i);
+                }}
+                title="Clic: detalles · doble clic: emitir esta canción"
+                aria-label={`Ver detalles de ${r.title}`}
+              >
+                <span className="plrow-cover-ph">
+                  <IconNote size={14} />
+                </span>
+                {slotOf(r, i) ? (
+                  slotOf(r, i)!.cover ? (
+                    <img src={trackUrl({ file: slotOf(r, i)!.cover! })} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />
+                  ) : (
+                    <span className="plrow-slot-ph">⟲</span>
+                  )
+                ) : r.cover && (
+                  <img
+                    src={trackUrl({ file: r.cover })}
+                    alt=""
+                    loading="lazy"
+                    onError={(e) => e.currentTarget.remove()}
+                  />
+                )}
+              </button>
+              <button type="button" className="plrow-main" onDoubleClick={() => L.current.onPlayRow(i)} title="Doble clic: emitir esta canción">
+                {slotOf(r, i) ? (
+                  <>
+                    <span className="plrow-line">
+                      <span className="plrow-title">{slotOf(r, i)!.name}</span>
+                      <span className="badge-energy badge-slot" title="Rotación: suena una canción al azar de esta lista; cuál, se ve en SIGUIENTE">
+                        ROTACIÓN
+                      </span>
+                      {i === nextRow && <span className="badge-next">SIGUIENTE</span>}
+                    </span>
+                    <span className="plrow-sub">Una al azar de la lista</span>
+                  </>
+                ) : (
+                <>
+                <span className="plrow-line">
+                  <span className="plrow-title">{r.title}</span>
+                  {r.slot && (
+                    <span className="badge-energy badge-slot" title={`Rotación de «${blockName(r.slot)}»`}>
+                      ⟲ {blockName(r.slot)}
+                    </span>
+                  )}
+                  {r.video && <span className="badge-video">VÍDEO</span>}
+                  {autoIds.has(r.id) && <span className="badge-auto">AUTO</span>}
+                  {r.mediaType ? (
+                    <span
+                      className="badge-energy badge-mtype"
+                      style={{ color: mediaRule(r.mediaType).color || undefined, background: mediaRule(r.mediaType).color ? `${mediaRule(r.mediaType).color}22` : undefined }}
+                    >
+                      {mediaTypeLabel(r.mediaType).toUpperCase()}
+                    </span>
+                  ) : (r.energy ?? 0) > 0 ? (
+                    <span className="badge-energy" title={`Energía ${r.energy} de 5 (metadatos IA)`}>
+                      <span className="energy-dots">
+                        {"●".repeat(r.energy!)}
+                        <span className="off">{"●".repeat(5 - r.energy!)}</span>
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="badge-energy badge-noenergy" title="Sin energía asignada (falta la metadatos IA)">
+                      sin energía
+                    </span>
+                  )}
+                  {i === playingRow && <span className="badge-live">AL AIRE</span>}
+                  {i === nextRow && <span className="badge-next">SIGUIENTE</span>}
+                  {i === leavingRow && <span className="badge-leaving">SALE AL TERMINAR</span>}
+                </span>
+                <span className="plrow-sub">{r.artist}</span>
+                </>
+                )}
+              </button>
+              <div className="plrow-blocks" ref={blockMenu === r.id ? blockMenuRef : undefined}>
+                {(slotOf(r, i)
+                  ? []
+                  : [...r.blocks, ...blocks.map((b) => b.id).filter((id) => !r.blocks.includes(id) && pend[pk(r.id, id)] === true)]
+                ).map((blockId) => (
+                  <button
+                    key={blockId}
+                    type="button"
+                    className={`plrow-block ${pk(r.id, blockId) in pend ? "plrow-pending" : ""} ${pend[pk(r.id, blockId)] === false ? "plrow-pending-off" : ""}`}
+                    title={`Quitar «${blockName(blockId)}» (clic para quitar, clic derecho para más)`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      L.current.toggleBlock(r, blockId);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      L.current.toggleBlock(r, blockId);
+                    }}
+                  >
+                    {blockName(blockId)}
+                    <span className="plrow-block-x">×</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="plrow-block plrow-block-add"
+                  title="Añadir a una lista"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const b = e.currentTarget.getBoundingClientRect();
+                    setBlockPos({ left: b.left, top: b.bottom + 4 });
+                    setBlockMenu((prev) => (prev === r.id ? null : r.id));
+                  }}
+                >
+                  <IconPlus size={11} />
+                </button>
+                {blockMenu === r.id && (
+                  <ContextMenu
+                    x={blockPos.left}
+                    y={blockPos.top}
+                    onClose={() => setBlockMenu(null)}
+                    className={IS_MANDO ? "ctx-mando" : ""}
+                    title="Añadir a una lista"
+                  >
+                    {blocks.length === 0 && (
+                      <span className="hint">Todavía no hay listas. Créalas en Música › Listas.</span>
+                    )}
+                    {blocks.map((block) => {
+                      const inside = inBlock(r, block.id);
+                      const waiting = pk(r.id, block.id) in pend;
+                      return (
+                        <button
+                          key={block.id}
+                          type="button"
+                          className="ctx-item"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            L.current.toggleBlock(r, block.id);
+                          }}
+                        >
+                          <span className={`plrow-block-check ${inside ? "on" : ""} ${waiting ? "pending" : ""}`}>
+                            {inside ? "✓" : ""}
+                          </span>
+                          {block.name}
+                        </button>
+                      );
+                    })}
+                  </ContextMenu>
+                )}
+              </div>
+              <span className="col-dur">{fmtDur(r.durationSecs)}</span>
+              <div className="plrow-acts">
+                {IS_MANDO && (
+                  <span
+                    className="act-btn plrow-drag"
+                    aria-label={`Arrastrar ${r.title}`}
+                    title="Arrastra para moverla en la lista"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      L.current.endPress();
+                      beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
+                    }}
+                  >
+                    <IconGrip size={16} />
+                  </span>
+                )}
+                {IS_MANDO && (
+                  <button type="button" className="act-btn plrow-cue" onClick={() => L.current.onPreview(i)} aria-label={`Cue de ${r.title}`} title="Escuchar en el cue">
+                    <IconCue size={15} />
+                  </button>
+                )}
+                <button type="button" className="act-btn" onClick={() => L.current.onReorder(i, i - 1)} disabled={i === 0} aria-label={`Subir ${r.title}`}>
+                  <IconUp size={13} />
+                </button>
+                <button type="button" className="act-btn" onClick={() => L.current.onReorder(i, i + 1)} disabled={i === rows.length - 1} aria-label={`Bajar ${r.title}`}>
+                  <IconDown size={13} />
+                </button>
+                <button type="button" className="act-btn act-danger" onClick={() => L.current.onRemove(i)} aria-label={`Quitar ${r.title} de la lista`}>
+                  <IconX size={13} />
+                </button>
+              </div>
+            </div>
+            </Fragment>
+          )),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, playingRow, nextRow, leavingRow, estKey, autoKey, blocks, pend, blockMenu, blockPos, hiddenPast, pastCut, showAllPast],
+  );
+
   return (
     <section className="panel flex-1 playlist-panel" aria-label="Lista de emisión">
       <div className="panel-head">
@@ -385,239 +631,7 @@ export function PlaylistZone({
         </div>
       ) : (
         <div className="rows flex-1" ref={rowsRef} data-drop-zone="playlist-end">
-          {rows.map((r, i) => i < hiddenPast ? null : (
-            <Fragment key={`${r.id}-${i}`}>
-            {pastCut > 0 && i === pastCut && (
-              <button
-                type="button"
-                className="plrow-pastnote"
-                ref={pastNoteRef}
-                onClick={togglePast}
-              >
-                {showAllPast
-                  ? `▲ ${pastCut} ${pastCut === 1 ? "canción emitida" : "canciones emitidas"} · ocultar`
-                  : `${pastCut} ${pastCut === 1 ? "canción emitida oculta" : "canciones emitidas ocultas"} · ver`}
-              </button>
-            )}
-            <div
-              data-row={i}
-              className={`plrow ${i === playingRow ? "plrow-now" : ""} ${i === nextRow ? "plrow-next" : ""} ${i === leavingRow ? "plrow-leaving" : ""} ${playingRow >= 0 && i < playingRow ? "plrow-past" : ""} `}
-              data-drop-zone="playlist-row"
-              data-index={i}
-              onPointerDown={(e) => {
-                if (!IS_MANDO) return beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
-                endPress();
-                const x = e.clientX;
-                const y = e.clientY;
-                press.current = { x, y, t: window.setTimeout(() => ((press.current = null), setCtx({ index: i, x, y })), 550) };
-              }}
-              onPointerMove={(e) => {
-                const p = press.current;
-                if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) endPress();
-              }}
-              onPointerUp={endPress}
-              onPointerCancel={endPress}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setCtx({ index: i, x: e.clientX, y: e.clientY });
-              }}
-            >
-              <span className="col-hour">{estStart[i] ?? ""}</span>
-              <button type="button" className="plrow-num" onClick={() => onPlayRow(i)} title="Emitir desde esta pista">
-                {i + 1}
-              </button>
-              <button
-                type="button"
-                className="plrow-cover"
-                onClick={() => {
-                  if (coverClick.current !== null) window.clearTimeout(coverClick.current);
-                  coverClick.current = window.setTimeout(() => {
-                    coverClick.current = null;
-                    setDetailsId(r.id);
-                  }, 260);
-                }}
-                onDoubleClick={() => {
-                  if (coverClick.current !== null) window.clearTimeout(coverClick.current);
-                  coverClick.current = null;
-                  onPlayRow(i);
-                }}
-                title="Clic: detalles · doble clic: emitir esta canción"
-                aria-label={`Ver detalles de ${r.title}`}
-              >
-                <span className="plrow-cover-ph">
-                  <IconNote size={14} />
-                </span>
-                {slotOf(r, i) ? (
-                  slotOf(r, i)!.cover ? (
-                    <img src={trackUrl({ file: slotOf(r, i)!.cover! })} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />
-                  ) : (
-                    <span className="plrow-slot-ph">⟲</span>
-                  )
-                ) : r.cover && (
-                  <img
-                    src={trackUrl({ file: r.cover })}
-                    alt=""
-                    loading="lazy"
-                    onError={(e) => e.currentTarget.remove()}
-                  />
-                )}
-              </button>
-              <button type="button" className="plrow-main" onDoubleClick={() => onPlayRow(i)} title="Doble clic: emitir esta canción">
-                {slotOf(r, i) ? (
-                  <>
-                    <span className="plrow-line">
-                      <span className="plrow-title">{slotOf(r, i)!.name}</span>
-                      <span className="badge-energy badge-slot" title="Rotación: suena una canción al azar de esta lista; cuál, se ve en SIGUIENTE">
-                        ROTACIÓN
-                      </span>
-                      {i === nextRow && <span className="badge-next">SIGUIENTE</span>}
-                    </span>
-                    <span className="plrow-sub">Una al azar de la lista</span>
-                  </>
-                ) : (
-                <>
-                <span className="plrow-line">
-                  <span className="plrow-title">{r.title}</span>
-                  {r.slot && (
-                    <span className="badge-energy badge-slot" title={`Rotación de «${blockName(r.slot)}»`}>
-                      ⟲ {blockName(r.slot)}
-                    </span>
-                  )}
-                  {r.video && <span className="badge-video">VÍDEO</span>}
-                  {autoIds.has(r.id) && <span className="badge-auto">AUTO</span>}
-                  {r.mediaType ? (
-                    <span
-                      className="badge-energy badge-mtype"
-                      style={{ color: mediaRule(r.mediaType).color || undefined, background: mediaRule(r.mediaType).color ? `${mediaRule(r.mediaType).color}22` : undefined }}
-                    >
-                      {mediaTypeLabel(r.mediaType).toUpperCase()}
-                    </span>
-                  ) : (r.energy ?? 0) > 0 ? (
-                    <span className="badge-energy" title={`Energía ${r.energy} de 5 (metadatos IA)`}>
-                      <span className="energy-dots">
-                        {"●".repeat(r.energy!)}
-                        <span className="off">{"●".repeat(5 - r.energy!)}</span>
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="badge-energy badge-noenergy" title="Sin energía asignada (falta la metadatos IA)">
-                      sin energía
-                    </span>
-                  )}
-                  {i === playingRow && <span className="badge-live">AL AIRE</span>}
-                  {i === nextRow && <span className="badge-next">SIGUIENTE</span>}
-                  {i === leavingRow && <span className="badge-leaving">SALE AL TERMINAR</span>}
-                </span>
-                <span className="plrow-sub">{r.artist}</span>
-                </>
-                )}
-              </button>
-              <div className="plrow-blocks" ref={blockMenu === r.id ? blockMenuRef : undefined}>
-                {(slotOf(r, i)
-                  ? []
-                  : [...r.blocks, ...blocks.map((b) => b.id).filter((id) => !r.blocks.includes(id) && pend[pk(r.id, id)] === true)]
-                ).map((blockId) => (
-                  <button
-                    key={blockId}
-                    type="button"
-                    className={`plrow-block ${pk(r.id, blockId) in pend ? "plrow-pending" : ""} ${pend[pk(r.id, blockId)] === false ? "plrow-pending-off" : ""}`}
-                    title={`Quitar «${blockName(blockId)}» (clic para quitar, clic derecho para más)`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleBlock(r, blockId);
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      toggleBlock(r, blockId);
-                    }}
-                  >
-                    {blockName(blockId)}
-                    <span className="plrow-block-x">×</span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="plrow-block plrow-block-add"
-                  title="Añadir a una lista"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const b = e.currentTarget.getBoundingClientRect();
-                    setBlockPos({ left: b.left, top: b.bottom + 4 });
-                    setBlockMenu((prev) => (prev === r.id ? null : r.id));
-                  }}
-                >
-                  <IconPlus size={11} />
-                </button>
-                {blockMenu === r.id && (
-                  <ContextMenu
-                    x={blockPos.left}
-                    y={blockPos.top}
-                    onClose={() => setBlockMenu(null)}
-                    className={IS_MANDO ? "ctx-mando" : ""}
-                    title="Añadir a una lista"
-                  >
-                    {blocks.length === 0 && (
-                      <span className="hint">Todavía no hay listas. Créalas en Música › Listas.</span>
-                    )}
-                    {blocks.map((block) => {
-                      const inside = inBlock(r, block.id);
-                      const waiting = pk(r.id, block.id) in pend;
-                      return (
-                        <button
-                          key={block.id}
-                          type="button"
-                          className="ctx-item"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleBlock(r, block.id);
-                          }}
-                        >
-                          <span className={`plrow-block-check ${inside ? "on" : ""} ${waiting ? "pending" : ""}`}>
-                            {inside ? "✓" : ""}
-                          </span>
-                          {block.name}
-                        </button>
-                      );
-                    })}
-                  </ContextMenu>
-                )}
-              </div>
-              <span className="col-dur">{fmtDur(r.durationSecs)}</span>
-              <div className="plrow-acts">
-                {IS_MANDO && (
-                  <span
-                    className="act-btn plrow-drag"
-                    aria-label={`Arrastrar ${r.title}`}
-                    title="Arrastra para moverla en la lista"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      endPress();
-                      beginDrag(e, { kind: "row", index: i, trackId: r.id, label: `${r.title}${r.artist ? ` — ${r.artist}` : ""}` });
-                    }}
-                  >
-                    <IconGrip size={16} />
-                  </span>
-                )}
-                {IS_MANDO && (
-                  <button type="button" className="act-btn plrow-cue" onClick={() => onPreview(i)} aria-label={`Cue de ${r.title}`} title="Escuchar en el cue">
-                    <IconCue size={15} />
-                  </button>
-                )}
-                <button type="button" className="act-btn" onClick={() => onReorder(i, i - 1)} disabled={i === 0} aria-label={`Subir ${r.title}`}>
-                  <IconUp size={13} />
-                </button>
-                <button type="button" className="act-btn" onClick={() => onReorder(i, i + 1)} disabled={i === rows.length - 1} aria-label={`Bajar ${r.title}`}>
-                  <IconDown size={13} />
-                </button>
-                <button type="button" className="act-btn act-danger" onClick={() => onRemove(i)} aria-label={`Quitar ${r.title} de la lista`}>
-                  <IconX size={13} />
-                </button>
-              </div>
-            </div>
-            </Fragment>
-          ))}
+          {rowsView}
           <div className="pl-end-drop" data-drop-zone="playlist-end" aria-hidden="true" />
         </div>
       )}

@@ -1,7 +1,7 @@
 import { WindowControls } from "./components/WindowControls";
 import { fold } from "./fold";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listTracks,
   listPlaylists,
@@ -134,8 +134,7 @@ import { TalkButton } from "./components/TalkButton";
 import { PlayerBar } from "./components/PlayerBar";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
-import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
-import { Normalizer } from "./components/Normalizer";
+import type { SettingsTab } from "./components/SettingsPanel";
 import type { NormalizerApi, NormalizerStatus } from "./components/Normalizer";
 import { IconGear, IconList, IconWave, LogoRadio } from "./icons";
 import { isArchive, isLatest, isRandom, logPick, pickLatest, pickRandom, randomPool, relaxedText } from "./eventPick";
@@ -589,6 +588,10 @@ function talkRestored(s: Settings): Settings {
     }),
   };
 }
+
+// Ajustes y Librería se cargan al abrirlos por primera vez (arranque más ligero).
+const SettingsPanel = lazy(() => import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+const Normalizer = lazy(() => import("./components/Normalizer").then((m) => ({ default: m.Normalizer })));
 
 export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -6193,6 +6196,7 @@ export default function App() {
       />
 
       {normalizerMounted && (
+        <Suspense fallback={null}>
         <Normalizer
           tracks={tracks}
           blocks={blocks}
@@ -6211,9 +6215,11 @@ export default function App() {
           showToast={showToast}
           mixer={mixerRef.current}
         />
+        </Suspense>
       )}
 
       {settingsMounted && (
+        <Suspense fallback={null}>
         <SettingsPanel
           settings={settings}
           tracks={tracks}
@@ -6240,6 +6246,7 @@ export default function App() {
           onRestartStream={() => void restartStreaming()}
           onToggleStreamGroup={(group, on) => void setStreamGroup(group, on)}
         />
+        </Suspense>
       )}
 
       {showAiDj && aiOn && (

@@ -343,6 +343,20 @@ function Pane({
     const byTitle = cmp.title;
     return list.sort((a, b) => sort.dir * f(a, b) || byTitle(a, b));
   }, [base, q, filter, sort, dups, tracks, dupCounts, pick]);
+  const [shown, setShown] = useState(300);
+  // Grupos de repetidas precalculados (antes se filtraba la lista entera por cada grupo).
+  const dupGroupOf = useMemo(() => {
+    const m = new Map<string, Track[]>();
+    if (!dups) return m;
+    for (const t of visible) {
+      const k = dupKey(t);
+      const g = m.get(k);
+      if (g) g.push(t);
+      else m.set(k, [t]);
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, dups, dupOf]);
 
   const folders = useMemo(() => {
     const map = new Map<string, { path: string; count: number }>();
@@ -684,13 +698,19 @@ function Pane({
             <span className="nright">Ganancia</span>
             <span />
           </div>
-          <div className="nrows">
-            {visible.map((t, i) => {
+          <div
+            className="nrows"
+            onScroll={(e) => {
+              // Se pintan por tandas: con miles de canciones, pintarlas todas a la vez se notaba.
+              const el = e.currentTarget;
+              if (shown >= visible.length || el.scrollTop + el.clientHeight < el.scrollHeight - 400) return;
+              setShown((n) => Math.min(visible.length, n + 300));
+            }}
+          >
+            {visible.slice(0, shown).map((t, i) => {
               const err = errors.get(t.id);
               const groupHead =
-                dups && (i === 0 || dupKey(visible[i - 1]) !== dupKey(t))
-                  ? visible.filter((x) => dupKey(x) === dupKey(t))
-                  : null;
+                dups && (i === 0 || dupKey(visible[i - 1]) !== dupKey(t)) ? dupGroupOf.get(dupKey(t)) ?? [t] : null;
               const isSel = selected.has(t.id);
               const trimmed = t.trimStart > 0.05 || t.trimEnd != null;
               return (
@@ -747,6 +767,27 @@ function Pane({
                   draggable={!t.missing}
                   onDragStart={(e) => dragStart(e, t.id)}
                   onClick={() => toggle(t.id)}
+                  role="checkbox"
+                  aria-checked={isSel}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      toggle(t.id);
+                    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      const el = e.currentTarget.parentElement;
+                      const rowsEls = el?.parentElement?.querySelectorAll<HTMLElement>(".nrow");
+                      if (!rowsEls) return;
+                      const list = Array.from(rowsEls);
+                      const at = list.indexOf(e.currentTarget);
+                      list[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+                    } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                      e.preventDefault();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setCtx({ t, x: r.left + 40, y: r.bottom });
+                    }
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setCtx({ t, x: e.clientX, y: e.clientY });

@@ -249,7 +249,7 @@ function Picker({ mode, opts, done }: { mode: Mode; opts: PickOptions; done: (v:
                   </span>
                 ))}
             </div>
-            <div className="fp-list">
+            <div className="fp-list" role="listbox" aria-label="Archivos">
               {error && <p className="hint update-error">{error}</p>}
               {listing && listing.entries.length === 0 && !error && (
                 <p className="hint fp-empty">{opts.directory ? "Sin subcarpetas." : "No hay archivos compatibles en esta carpeta."}</p>
@@ -258,8 +258,24 @@ function Picker({ mode, opts, done }: { mode: Mode; opts: PickOptions; done: (v:
                 <div
                   key={e.path}
                   className={`fp-row${selected.includes(e.path) ? " sel" : ""}`}
+                  role="option"
+                  aria-selected={selected.includes(e.path)}
+                  tabIndex={0}
                   onClick={() => choose(e)}
                   onDoubleClick={() => open(e)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter") {
+                      ev.preventDefault();
+                      open(e);
+                    } else if (ev.key === " ") {
+                      ev.preventDefault();
+                      choose(e);
+                    } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+                      ev.preventDefault();
+                      const sib = ev.key === "ArrowDown" ? ev.currentTarget.nextElementSibling : ev.currentTarget.previousElementSibling;
+                      (sib as HTMLElement | null)?.focus();
+                    }
+                  }}
                 >
                   <span className="fp-ico">{e.dir ? "📁" : "📄"}</span>
                   <span className="fp-name">{e.name}</span>

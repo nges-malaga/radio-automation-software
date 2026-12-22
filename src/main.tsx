@@ -1,13 +1,6 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { installMenuFit } from "./fitMenus";
-import App from "./App";
-import { SettingsWindow } from "./SettingsWindow";
-import { MixerWindow } from "./MixerWindow";
-import { LibraryWindow } from "./LibraryWindow";
-import { VideoOutWindow } from "./VideoOutWindow";
-import { ChatWindow } from "./ChatWindow";
-import { AiWindow } from "./AiWindow";
 import { fitToScreen, toolKind } from "./bridge";
 import "./styles.css";
 import "./theme-light.css";
@@ -27,6 +20,14 @@ if (!IS_WEB)
     .catch(() => undefined);
 
 const kind = toolKind();
+// Cada ventana carga solo su código (antes todas cargaban el programa entero).
+const App = lazy(() => import("./App"));
+const SettingsWindow = lazy(() => import("./SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
+const MixerWindow = lazy(() => import("./MixerWindow").then((m) => ({ default: m.MixerWindow })));
+const LibraryWindow = lazy(() => import("./LibraryWindow").then((m) => ({ default: m.LibraryWindow })));
+const VideoOutWindow = lazy(() => import("./VideoOutWindow").then((m) => ({ default: m.VideoOutWindow })));
+const ChatWindow = lazy(() => import("./ChatWindow").then((m) => ({ default: m.ChatWindow })));
+const AiWindow = lazy(() => import("./AiWindow").then((m) => ({ default: m.AiWindow })));
 // Sin el menu contextual del navegador (Atrás, Actualizar, Imprimir...): la
 // aplicacion pone los suyos. En los campos de texto se deja (copiar/pegar).
 window.addEventListener("contextmenu", (e) => {
@@ -45,7 +46,7 @@ const ready = !kind && !IS_WEB ? uiStateRestore().finally(() => {
 }) : Promise.resolve();
 
 void ready.then(() => ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : <App />}</React.StrictMode>,
+  <React.StrictMode><Suspense fallback={null}>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : <App />}</Suspense></React.StrictMode>,
 ));
 
 installMenuFit();
