@@ -23,6 +23,17 @@ clave y la latencia.
 Cada puerto en listener atiende a un receptor a la vez: para dos emisores, dos
 emisiones SRT con puertos distintos (y en cada receptor, «Señal del estudio»).
 
+## Procesado para FM (pestaña FM)
+
+- **Audio tal cual**: para emisores con procesador propio o un procesador externo.
+- **Audio L/R procesado**: limitador con preénfasis (50/75 µs), recortador y
+  filtro de 15 kHz (más de 55 dB a 19 kHz). El preénfasis lo puede poner el
+  emisor (salida plana) o el receptor (salida preenfatizada).
+- **Señal MPX**: lo anterior más el codificador estéreo (piloto 19 kHz,
+  subportadora 38 kHz enganchada al piloto) y RDS opcional (57 kHz: código PI,
+  nombre de 8 letras, tipo de programa y radiotexto con lo que suena). Necesita
+  una tarjeta que funcione a 192 kHz; la señal sale igual por los dos canales.
+
 ## FFmpeg
 
 Usa el `ffmpeg.exe` que haya junto al programa o, si no, lo descarga la primera

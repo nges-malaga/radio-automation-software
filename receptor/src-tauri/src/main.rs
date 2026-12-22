@@ -4,6 +4,7 @@
 
 #![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 
+mod fm;
 mod cloud;
 mod config;
 mod ffmpeg;
@@ -43,6 +44,7 @@ struct View {
     autostart: bool,
     now_file: config::NowFile,
     now_vars: Vec<String>,
+    fm: fm::FmConfig,
     version: String,
 }
 
@@ -61,6 +63,7 @@ fn view(c: &config::Config) -> View {
         autostart: c.autostart,
         now_file: c.now_file.clone(),
         now_vars: nowfile::VARS.iter().map(|s| s.to_string()).collect(),
+        fm: c.fm.clone(),
         version: env!("CARGO_PKG_VERSION").into(),
     }
 }
@@ -81,6 +84,7 @@ struct Patch {
     gain_db: Option<f32>,
     autostart: Option<bool>,
     now_file: Option<config::NowFile>,
+    fm: Option<fm::FmConfig>,
 }
 
 #[tauri::command]
@@ -108,6 +112,17 @@ fn save_settings(handle: AppHandle, app: State<'_, App>, patch: Patch) -> Result
     }
     if let Some(v) = patch.autostart { c.autostart = v; }
     if let Some(v) = patch.now_file { c.now_file = v; }
+    if let Some(mut v) = patch.fm {
+        v.rds_pi = v.rds_pi.trim().trim_start_matches("0x").to_ascii_uppercase();
+        if v.rds && (v.rds_pi.len() != 4 || u16::from_str_radix(&v.rds_pi, 16).is_err()) {
+            return Err("El código PI del RDS son 4 cifras hexadecimales (p. ej. E2A1); lo da la autoridad de telecomunicaciones".into());
+        }
+        if !["off", "lr", "mpx"].contains(&v.modo.as_str()) {
+            v.modo = "off".into();
+        }
+        v.rds_ps = v.rds_ps.chars().take(8).collect();
+        c.fm = v;
+    }
     let gain_only = patch.gain_db.is_some();
     if let Some(v) = patch.gain_db { c.gain_db = v.clamp(-24.0, 6.0); }
     config::save(&app.rx.dir, &c)?;

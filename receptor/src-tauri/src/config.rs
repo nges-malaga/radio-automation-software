@@ -87,6 +87,8 @@ pub struct Config {
     pub autostart: bool,
     /// Archivos con lo que suena
     pub now_file: NowFile,
+    /// Procesado para el emisor FM (L/R procesado o MPX con RDS)
+    pub fm: crate::fm::FmConfig,
 }
 
 impl Default for Config {
@@ -102,6 +104,7 @@ impl Default for Config {
             gain_db: 0.0,
             autostart: true,
             now_file: NowFile::default(),
+            fm: crate::fm::FmConfig::default(),
         }
     }
 }

@@ -158,7 +158,7 @@ impl Receiver {
                 self.wait(v, 10);
                 continue;
             };
-            let player = match player::start(&cfg.device, cfg.gain_db) {
+            let player = match player::start(&cfg.device, cfg.gain_db, &cfg.fm) {
                 Ok(p) => p,
                 Err(e) => {
                     self.set("error", e);
@@ -523,9 +523,30 @@ impl Receiver {
                     song_id.clear();
                 }
             }
+            if cfg.fm.rds {
+                let m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+                let (ps, rt) = rds_texts(&cfg.fm, &m.name, m.song.as_ref());
+                drop(m);
+                crate::fm::set_rds_texto(&ps, &rt);
+            }
             std::thread::sleep(Duration::from_secs(5));
         }
     }
+}
+
+/// Nombre (PS, 8 caracteres) y radiotexto (lo que suena) del RDS.
+pub fn rds_texts(fm: &crate::fm::FmConfig, station: &str, song: Option<&cloud::Song>) -> (String, String) {
+    let base = if fm.rds_ps.trim().is_empty() { station } else { fm.rds_ps.as_str() };
+    let mut ps: String = base.trim().to_uppercase().chars().take(8).collect();
+    // Centrado en los 8 huecos, que es como se ve bien en las radios
+    let pad = 8usize.saturating_sub(ps.chars().count());
+    ps = format!("{}{}", " ".repeat(pad / 2), ps);
+    let rt = match song.filter(|_| fm.rds_rt) {
+        Some(s) if !s.artist.trim().is_empty() && !s.title.trim().is_empty() => format!("{} - {}", s.artist.trim(), s.title.trim()),
+        Some(s) if !s.title.trim().is_empty() => s.title.trim().to_string(),
+        _ => station.trim().to_string(),
+    };
+    (ps, rt.chars().take(64).collect())
 }
 
 /// Mensajes de FFmpeg y libsrt en cristiano (de varias líneas, el motivo más claro).

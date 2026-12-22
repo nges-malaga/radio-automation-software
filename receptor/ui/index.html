@@ -235,6 +235,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
   <nav class="snav" id="snav">
     <button data-t="conexion" class="on">Conexión</button>
     <button data-t="salida">Salida</button>
+    <button data-t="fm">FM</button>
     <button data-t="respaldo">Respaldo</button>
     <button data-t="ahora">Ahora suena</button>
     <button data-t="equipo">Equipo</button>
@@ -266,6 +267,56 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
         <span class="lbl">Nivel de salida <button class="ih" data-h="gain">i</button><span class="grow"></span><span id="gainLabel" class="val"></span></span>
         <input type="range" id="gain" min="-24" max="6" step="0.5">
       </div>
+    </section>
+
+    <section class="card" data-tab="fm">
+      <h3>Procesado para FM <button class="ih" data-h="fm">i</button></h3>
+      <div class="field">
+        <span class="lbl">Qué sale por la tarjeta</span>
+        <select id="fmModo">
+          <option value="off">Audio tal cual (el emisor o un procesador externo hace el resto)</option>
+          <option value="lr">Audio L/R procesado para FM</option>
+          <option value="mpx">Señal MPX (estéreo codificado y RDS) · tarjeta de 192 kHz</option>
+        </select>
+      </div>
+      <div id="fmBox">
+        <div class="nf-grid">
+          <label>Preénfasis<select id="fmTau"><option value="50">50 µs (Europa)</option><option value="75">75 µs (América)</option></select></label>
+          <label id="fmEnRow">Lo pone<select id="fmEn"><option value="emisor">El emisor (salida plana)</option><option value="receptor">Este equipo (salida preenfatizada)</option></select></label>
+        </div>
+        <div class="field">
+          <span class="lbl">Empuje al limitador <button class="ih" data-h="fmdrive">i</button><span class="grow"></span><span id="fmDriveV" class="val"></span></span>
+          <input type="range" id="fmDrive" min="-6" max="12" step="0.5">
+        </div>
+        <div class="field">
+          <span class="lbl">Nivel de salida (calibración con el emisor) <button class="ih" data-h="fmout">i</button><span class="grow"></span><span id="fmOutV" class="val"></span></span>
+          <input type="range" id="fmOut" min="-24" max="6" step="0.5">
+        </div>
+        <div id="mpxBox">
+          <div class="line"><span class="lbl">Estéreo <button class="ih" data-h="fmst">i</button></span><button class="sw" id="fmSt" aria-label="Estéreo"></button></div>
+          <div class="field">
+            <span class="lbl">Piloto 19 kHz<span class="grow"></span><span id="fmPilV" class="val"></span></span>
+            <input type="range" id="fmPil" min="7" max="11" step="0.5">
+          </div>
+          <div class="line"><span class="lbl">RDS <button class="ih" data-h="rds">i</button></span><button class="sw" id="fmRds" aria-label="RDS"></button></div>
+          <div id="rdsBox">
+            <div class="nf-grid">
+              <label>Código PI<input type="text" id="rdsPi" maxlength="6" placeholder="E2A1" spellcheck="false"></label>
+              <label>Nombre (8 letras)<input type="text" id="rdsPs" maxlength="8" placeholder="El de la emisora"></label>
+              <label>Tipo de programa<select id="rdsPty">
+                <option value="0">Sin definir</option><option value="1">Noticias</option><option value="3">Información</option><option value="4">Deportes</option><option value="6">Cultura</option><option value="10">Música pop</option><option value="11">Rock</option><option value="12">Música ligera</option><option value="14">Clásica</option><option value="15">Otra música</option><option value="20">Religión</option><option value="24">Jazz</option><option value="26">Música nacional</option><option value="27">Oldies</option>
+              </select></label>
+            </div>
+            <div class="line"><span class="lbl">Radiotexto con lo que suena</span><button class="sw" id="rdsRt" aria-label="Radiotexto"></button></div>
+            <div class="field">
+              <span class="lbl">Nivel del RDS<span class="grow"></span><span id="rdsLvV" class="val"></span></span>
+              <input type="range" id="rdsLv" min="2" max="6" step="0.5">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="muted" id="fmNote"></div>
+      <div class="err" id="fmErr"></div>
     </section>
 
     <section class="card" data-tab="respaldo">
@@ -349,6 +400,11 @@ const HELP = {
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
   nowfile: "Guarda lo que está sonando en una carpeta, para que lo lean otros programas (OBS, un codificador RDS, una pantalla, una web): un .txt con el texto que elijas y la carátula con el mismo nombre (currentsong.txt y currentsong.jpg). Se actualizan a la vez que «Ahora suena», y si una canción no tiene carátula se pone el logo de la emisora. Sin canción (directo, programa hablado) el texto es el nombre de la emisora. Solo con credencial del maestro.",
   nftpl: "Pulsa un dato para añadirlo donde está el cursor, o escribe lo que quieras alrededor (guiones, «Ahora suena:», etc.). Si falta un dato (p. ej. una canción sin artista), se quitan los separadores sueltos del principio y del final.",
+  fm: "Lo que necesita un emisor FM antes de la antena: filtro de 15 kHz (protege el piloto estéreo de 19 kHz), preénfasis y un limitador que no deje pasar de la desviación permitida. Muchos emisores ya lo traen: entonces deja «Audio tal cual». «Audio L/R procesado» es para emisores con entrada de audio sin procesador. «Señal MPX» es para emisores con entrada MPX (también llamada «composite» o «banda base»): este equipo hace el estéreo y el RDS, y necesita una tarjeta que funcione a 192 kHz. Si no sabes cuál, mira las entradas de atrás del emisor o su manual.",
+  fmdrive: "Cuánto se empuja el audio contra el limitador. Más empuje = suena más fuerte y más comprimido; menos = más natural. 0 dB respeta el nivel que manda el estudio.",
+  fmout: "Ajusta el nivel que entra al emisor para que la desviación quede en su sitio (±75 kHz). Se calibra una vez con el medidor de modulación del emisor y no se vuelve a tocar.",
+  fmst: "Sin estéreo se emite en mono (sin piloto): llega algo más lejos y con menos ruido en recepción débil.",
+  rds: "Datos que muestran las radios: el nombre de la emisora (8 letras), el radiotexto con lo que suena y el tipo de programa. El código PI identifica a la emisora y lo asigna la autoridad de telecomunicaciones; en España empieza por E.",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
 document.addEventListener("click", (e) => {
@@ -448,6 +504,7 @@ function render() {
   $("ver").textContent = `Versión ${S.version || ""}`;
   $("offer").value = S.offerId || "";
   renderNow();
+  renderFm();
 }
 const NF_LABEL = { "%ARTIST%": "Artista", "%TITLE%": "Título", "%ALBUM%": "Álbum", "%DURATION%": "Duración", "%NEXT_ARTIST%": "Siguiente: artista", "%NEXT_TITLE%": "Siguiente: título", "%STATION%": "Emisora" };
 function nf() { return Object.assign({ enabled: false, folder: "", name: "currentsong", template: "%ARTIST% - %TITLE%", cover: "jpg" }, S.nowFile || {}); }
@@ -495,6 +552,52 @@ $("nfChips").onclick = (e) => {
   el.focus(); el.setSelectionRange(a + v.length, a + v.length);
   nfPreview(); saveNow({ template: el.value });
 };
+
+// ---- Procesado FM
+const FM_DEF = { modo: "off", preenfasisUs: 50, preenfasisEn: "emisor", empujeDb: 0, salidaDb: 0, estereo: true, pilotoPct: 9, rds: false, rdsPi: "", rdsPs: "", rdsRt: true, rdsPty: 0, rdsPct: 4 };
+const fmc = () => Object.assign({}, FM_DEF, S.fm || {});
+const saveFm = (patch) => save({ fm: Object.assign(fmc(), patch) }, "fmErr");
+const dbTxt = (g) => (g > 0 ? "+" : "") + Number(g).toFixed(1) + " dB";
+function renderFm() {
+  const f = fmc();
+  if (document.activeElement !== $("fmModo")) $("fmModo").value = f.modo;
+  $("fmBox").hidden = f.modo === "off";
+  $("mpxBox").hidden = f.modo !== "mpx";
+  $("fmEnRow").hidden = f.modo !== "lr";
+  $("fmTau").value = String(f.preenfasisUs);
+  $("fmEn").value = f.preenfasisEn;
+  $("fmDrive").value = f.empujeDb; $("fmDriveV").textContent = dbTxt(f.empujeDb);
+  $("fmOut").value = f.salidaDb; $("fmOutV").textContent = dbTxt(f.salidaDb);
+  $("fmSt").classList.toggle("on", !!f.estereo);
+  $("fmPil").value = f.pilotoPct; $("fmPilV").textContent = f.pilotoPct + " %";
+  $("fmRds").classList.toggle("on", !!f.rds);
+  $("rdsBox").hidden = !f.rds;
+  if (document.activeElement !== $("rdsPi")) $("rdsPi").value = f.rdsPi;
+  if (document.activeElement !== $("rdsPs")) $("rdsPs").value = f.rdsPs;
+  $("rdsPty").value = String(f.rdsPty);
+  $("rdsRt").classList.toggle("on", !!f.rdsRt);
+  $("rdsLv").value = f.rdsPct; $("rdsLvV").textContent = f.rdsPct + " %";
+  $("fmNote").textContent = f.modo === "mpx"
+    ? "La señal MPX sale igual por los dos canales de la tarjeta: conecta uno a la entrada MPX del emisor."
+    : f.modo === "lr" ? (f.preenfasisEn === "emisor" ? "Deja el preénfasis del emisor activado." : "Desactiva el preénfasis del emisor (entrada «flat» o «pre-emphasized»).") : "";
+}
+$("fmModo").onchange = () => saveFm({ modo: $("fmModo").value });
+$("fmTau").onchange = () => saveFm({ preenfasisUs: Number($("fmTau").value) });
+$("fmEn").onchange = () => saveFm({ preenfasisEn: $("fmEn").value });
+$("fmDrive").oninput = () => { $("fmDriveV").textContent = dbTxt($("fmDrive").value); };
+$("fmDrive").onchange = () => saveFm({ empujeDb: Number($("fmDrive").value) });
+$("fmOut").oninput = () => { $("fmOutV").textContent = dbTxt($("fmOut").value); };
+$("fmOut").onchange = () => saveFm({ salidaDb: Number($("fmOut").value) });
+$("fmSt").onclick = () => saveFm({ estereo: !fmc().estereo });
+$("fmPil").oninput = () => { $("fmPilV").textContent = $("fmPil").value + " %"; };
+$("fmPil").onchange = () => saveFm({ pilotoPct: Number($("fmPil").value) });
+$("fmRds").onclick = () => { const f = fmc(); if (!f.rds && !f.rdsPi) { $("fmErr").textContent = "Pon primero el código PI (4 cifras hexadecimales)."; $("rdsBox").hidden = false; $("rdsPi").focus(); return; } saveFm({ rds: !f.rds }); };
+$("rdsPi").onchange = () => { const v = $("rdsPi").value.trim().toUpperCase(); const f = fmc(); if (!f.rds && /^[0-9A-F]{4}$/.test(v)) saveFm({ rdsPi: v, rds: true }); else saveFm({ rdsPi: v }); };
+$("rdsPs").onchange = () => saveFm({ rdsPs: $("rdsPs").value });
+$("rdsPty").onchange = () => saveFm({ rdsPty: Number($("rdsPty").value) });
+$("rdsRt").onclick = () => saveFm({ rdsRt: !fmc().rdsRt });
+$("rdsLv").oninput = () => { $("rdsLvV").textContent = $("rdsLv").value + " %"; };
+$("rdsLv").onchange = () => saveFm({ rdsPct: Number($("rdsLv").value) });
 async function save(patch, errId = "credErr") {
   $(errId).textContent = "";
   try { S = await invoke("save_settings", { patch }); render(); } catch (e) { $(errId).textContent = String(e); }

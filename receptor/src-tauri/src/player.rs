@@ -143,7 +143,50 @@ impl Drain {
     }
 }
 
-pub fn start(device: &str, gain_db: f32) -> Result<Player, String> {
+/// Elige el formato de la tarjeta: la frecuencia pedida si la admite (MPX:
+/// obligatoria) o la suya por defecto.
+fn pick_config(dev: &cpal::Device, want: Option<u32>, required: bool) -> Result<(cpal::StreamConfig, SampleFormat), String> {
+    let default = dev.default_output_config().map_err(|e| format!("La tarjeta no da su formato: {e}"))?;
+    if let Some(rate) = want {
+        if default.sample_rate().0 == rate {
+            return Ok((default.config(), default.sample_format()));
+        }
+        let pref = |f: SampleFormat| match f {
+            SampleFormat::F32 => 0,
+            SampleFormat::I32 => 1,
+            SampleFormat::I16 => 2,
+            SampleFormat::U16 => 3,
+            _ => 9,
+        };
+        let mut best: Option<cpal::SupportedStreamConfigRange> = None;
+        if let Ok(ranges) = dev.supported_output_configs() {
+            for r in ranges {
+                if r.min_sample_rate().0 <= rate && r.max_sample_rate().0 >= rate && pref(r.sample_format()) < 9 {
+                    let better = match &best {
+                        None => true,
+                        Some(b) => (r.channels() >= 2, -pref(r.sample_format())) > (b.channels() >= 2, -pref(b.sample_format())),
+                    };
+                    if better {
+                        best = Some(r);
+                    }
+                }
+            }
+        }
+        if let Some(r) = best {
+            let c = r.with_sample_rate(cpal::SampleRate(rate));
+            return Ok((c.config(), c.sample_format()));
+        }
+        if required {
+            return Err(format!(
+                "La tarjeta no admite {} kHz: la salida MPX necesita una tarjeta que funcione a 192 kHz",
+                rate / 1000
+            ));
+        }
+    }
+    Ok((default.config(), default.sample_format()))
+}
+
+pub fn start(device: &str, gain_db: f32, fm: &crate::fm::FmConfig) -> Result<Player, String> {
     let host = cpal::default_host();
     let dev = if device.trim().is_empty() {
         host.default_output_device()
@@ -158,37 +201,66 @@ pub fn start(device: &str, gain_db: f32) -> Result<Player, String> {
         }
     })?;
     let name = dev.name().unwrap_or_default();
-    let supported = dev.default_output_config().map_err(|e| format!("La tarjeta no da su formato: {e}"))?;
-    let rate = supported.sample_rate().0;
-    let format = supported.sample_format();
-    let config: cpal::StreamConfig = supported.into();
+    let (want, required) = if fm.is_mpx() {
+        (Some(crate::fm::MPX_RATE), true)
+    } else if !fm.is_off() {
+        // El procesado L/R va a 48 kHz si la tarjeta puede (menos trabajo).
+        (Some(48_000), false)
+    } else {
+        (None, false)
+    };
+    let (config, format) = pick_config(&dev, want, required)?;
+    let card_rate = config.sample_rate.0;
+    // Lo que entrega FFmpeg: en MPX, audio a 48 kHz (el MPX se fabrica aquí).
+    let rate = if fm.is_mpx() { crate::fm::MPX_AUDIO_RATE } else { card_rate };
     let (prod, cons) = RingBuffer::<f32>::new(rate as usize * 2 * 6);
     let meters = Arc::new(Meters::default());
     meters.set_gain_db(gain_db);
     let drain = Drain::new(cons, meters.clone(), rate);
+    let chain = crate::fm::Chain::new(fm, card_rate);
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&dev, &config, drain, meters.clone()),
-        SampleFormat::I16 => build::<i16>(&dev, &config, drain, meters.clone()),
-        SampleFormat::I32 => build::<i32>(&dev, &config, drain, meters.clone()),
-        SampleFormat::U16 => build::<u16>(&dev, &config, drain, meters.clone()),
+        SampleFormat::F32 => build::<f32>(&dev, &config, drain, chain, meters.clone()),
+        SampleFormat::I16 => build::<i16>(&dev, &config, drain, chain, meters.clone()),
+        SampleFormat::I32 => build::<i32>(&dev, &config, drain, chain, meters.clone()),
+        SampleFormat::U16 => build::<u16>(&dev, &config, drain, chain, meters.clone()),
         other => return Err(format!("Formato de salida no soportado: {other}")),
     }?;
     stream.play().map_err(|e| format!("No se pudo arrancar la tarjeta: {e}"))?;
-    Ok(Player { _stream: stream, rate, feed: Arc::new(Mutex::new(prod)), meters, device_name: name })
+    let device_name = if card_rate != 48_000 && card_rate != 44_100 { format!("{name} ({} kHz)", card_rate / 1000) } else { name };
+    Ok(Player { _stream: stream, rate, feed: Arc::new(Mutex::new(prod)), meters, device_name })
 }
 
-fn build<T>(dev: &cpal::Device, config: &cpal::StreamConfig, mut drain: Drain, meters: Arc<Meters>) -> Result<cpal::Stream, String>
+fn build<T>(
+    dev: &cpal::Device,
+    config: &cpal::StreamConfig,
+    mut drain: Drain,
+    mut chain: crate::fm::Chain,
+    meters: Arc<Meters>,
+) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
 {
+    use crate::fm::Chain;
     let channels = config.channels.max(1) as usize;
     dev.build_output_stream::<T, _, _>(
         config,
         move |data: &mut [T], _| {
             for frame in data.chunks_exact_mut(channels) {
-                let (l, r) = drain.next();
+                let (l, r) = match &mut chain {
+                    Chain::Off => drain.next(),
+                    Chain::Lr(p) => {
+                        let (l, r) = drain.next();
+                        p.run(l, r)
+                    }
+                    Chain::Mpx(m) => {
+                        // La señal compuesta sale igual por todos los canales.
+                        let x = m.next(|| drain.next());
+                        (x, x)
+                    }
+                };
                 if channels == 1 {
-                    frame[0] = T::from_sample(((l + r) * 0.5).clamp(-1.0, 1.0));
+                    let v = if matches!(chain, Chain::Mpx(_)) { l } else { (l + r) * 0.5 };
+                    frame[0] = T::from_sample(v.clamp(-1.0, 1.0));
                 } else {
                     frame[0] = T::from_sample(l.clamp(-1.0, 1.0));
                     frame[1] = T::from_sample(r.clamp(-1.0, 1.0));
