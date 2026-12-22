@@ -254,6 +254,8 @@ pub struct Settings {
     pub intros: IntroSettings,
     /// Pisadores (voz en off de la nube); lo interpreta la interfaz
     pub pisadores: serde_json::Value,
+    /// Música › Listas: orden y grupos; lo interpreta la interfaz
+    pub block_layout: serde_json::Value,
     /// VU de la pantalla principal: "master" o "streaming"
     pub vu_source: String,
     /// Ventana de video de la emision
@@ -1260,6 +1262,7 @@ impl Default for Settings {
             notifications: Vec::new(),
             intros: IntroSettings::default(),
             pisadores: serde_json::Value::Null,
+            block_layout: serde_json::Value::Null,
             vu_source: "master".into(),
             video_screen: VideoScreenSettings::default(),
             left_panel_width: 0.0,

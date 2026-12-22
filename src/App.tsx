@@ -738,6 +738,16 @@ export default function App() {
   const sessionRestoredRef = useRef(false);
   /** Ya se cargaron los datos guardados (antes, nada de fuera puede tocarlos). */
   const dataLoadedRef = useRef(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  // Música › Listas: orden y grupos, en los ajustes (se sincronizan con la nube).
+  const onBlockLayoutChange = useCallback((layout: Settings["blockLayout"]) => {
+    setSettings((prev) => {
+      if (JSON.stringify(prev.blockLayout ?? null) === JSON.stringify(layout ?? null)) return prev;
+      const next = { ...prev, blockLayout: layout };
+      void saveSettings(next).catch(() => undefined);
+      return next;
+    });
+  }, []);
   const [showWelcome, setShowWelcome] = useState(false);
   const [showStudioLive, setShowStudioLive] = useState(false);
   const [showAiDj, setShowAiDj] = useState(false);
@@ -1735,6 +1745,7 @@ export default function App() {
         setSettings(loaded);
         if (loaded !== s) void saveSettings(loaded).catch(() => undefined);
         dataLoadedRef.current = true;
+        setSettingsLoaded(true);
         // Cambios del maestro que llegaron mientras se cargaba: ahora.
         const early = pendingCloudRef.current;
         pendingCloudRef.current = [];
@@ -5730,6 +5741,10 @@ export default function App() {
           return next;
         });
       }
+      for (const it of items.filter((i) => i.kind === "setting" && i.id === "blockLayout" && !i.deleted)) {
+        const list = (it.data as { items?: unknown } | null)?.items;
+        if (Array.isArray(list)) onBlockLayoutChange(list as Settings["blockLayout"]);
+      }
       for (const it of items.filter((i) => i.kind === "playlist")) {
         // La lista que está sonando aquí no se toca desde fuera.
         if (it.id === activeIdRef.current && playingRowRef.current >= 0) continue;
@@ -5907,6 +5922,8 @@ export default function App() {
             title: "Biblioteca",
             content: (
               <MusicBrowser
+                blockLayout={settingsLoaded ? (settings.blockLayout ?? null) : undefined}
+                onBlockLayoutChange={onBlockLayoutChange}
                 tracks={tracks}
                 blocks={blocks}
                 history={history}

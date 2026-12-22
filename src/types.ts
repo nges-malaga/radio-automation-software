@@ -1051,6 +1051,9 @@ export interface IntroSettings {
   gainDb: number;
 }
 
+/** Música › Listas: una lista o un separador de grupo, en orden. */
+export type BlockLayoutItem = { kind: "block"; id: string } | { kind: "separator"; id: string; title: string };
+
 /** Un pisador (voz en off generada por la nube con Gemini). */
 export interface Pisador {
   id: string;
@@ -1171,6 +1174,8 @@ export interface Settings {
   notifications: NotificationRule[];
   intros: IntroSettings;
   pisadores?: PisadorSettings | null;
+  /** Orden de las listas y sus grupos (separadores) en Música; se sincroniza con la nube */
+  blockLayout?: BlockLayoutItem[] | null;
   /** El VU de la pantalla principal mide la salida general o la de streaming */
   vuSource: "master" | "streaming";
   videoScreen: VideoScreenSettings;

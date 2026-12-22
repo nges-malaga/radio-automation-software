@@ -41,7 +41,7 @@ const PASS_SECS: u64 = 20;
 const LOCAL_FIELDS: [&str; 7] = ["file", "fileName", "cover", "coverChecked", "audioChecked", "tagsV", "analysisSig"];
 // La carátula («cover») no viaja como ruta: viaja la imagen («media:<sha256>.<ext>»).
 /// Elementos que aplica la ventana principal.
-const APP_KINDS: [&str; 4] = ["playlist", "program", "event", "campaign"];
+const APP_KINDS: [&str; 5] = ["playlist", "program", "event", "campaign", "setting"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
@@ -618,6 +618,10 @@ fn collect_local(sh: &Shared, need: &mut HashMap<String, PathBuf>) -> HashMap<St
             images_out(sh, &mut it, need);
             add(kind, id, it);
         }
+    }
+    // Música › Listas: orden y grupos (igual en todos los equipos y en la web).
+    if s.block_layout.is_array() {
+        add("setting", "blockLayout".into(), json!({ "items": s.block_layout }));
     }
     out
 }

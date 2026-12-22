@@ -143,6 +143,10 @@ interface MusicBrowserProps {
   /** Importa archivos del Explorador: a la biblioteca, a una lista o a la lista de emision */
   onImportPaths?: (paths: string[], opts: { blockId?: string; toPlaylist?: boolean }) => void;
   showToast: (msg: string) => void;
+  /** Orden y grupos de las listas guardados en los ajustes (compartidos entre
+   *  equipos). `undefined` = los ajustes aún no han llegado. */
+  blockLayout?: BlockLayoutItem[] | null;
+  onBlockLayoutChange?: (layout: BlockLayoutItem[]) => void;
 }
 
 interface ImportState {
@@ -164,9 +168,7 @@ interface CtxMenu {
   y: number;
 }
 
-type BlockLayoutItem =
-  | { kind: "block"; id: string }
-  | { kind: "separator"; id: string; title: string };
+type BlockLayoutItem = import("../types").BlockLayoutItem;
 
 const BLOCK_LAYOUT_KEY = "miradio.blocks.layout";
 const SIDE_WIDTH_KEY = "miradio.music.sideWidth";
@@ -329,6 +331,8 @@ function MusicBrowserBase({
   onPreviewNow,
   onImportPaths,
   showToast,
+  blockLayout: sharedLayout,
+  onBlockLayoutChange,
 }: MusicBrowserProps) {
   // Lo primero que se ve al abrir: las listas.
   const [mode, setMode] = useState<Mode>("blocks");
@@ -391,13 +395,32 @@ function MusicBrowserBase({
     return m;
   }, [blocks]);
 
+  // El orden y los grupos viven en los ajustes (se sincronizan con la nube y
+  // los demás equipos). Antes solo se guardaban en este equipo: si los ajustes
+  // aún no tienen nada, se sube lo que hubiera aquí.
+  const layoutJson = JSON.stringify(blockLayout);
+  const sharedJson = sharedLayout ? JSON.stringify(sharedLayout) : "";
+  const lastShared = useRef("");
+  useEffect(() => {
+    if (sharedLayout === undefined) return; // ajustes sin cargar
+    if (sharedJson && sharedJson !== lastShared.current) {
+      // Llega de fuera (otro equipo, la nube): manda.
+      lastShared.current = sharedJson;
+      if (sharedJson !== layoutJson) setBlockLayout(sharedLayout as BlockLayoutItem[]);
+      return;
+    }
+    if (blocks.length === 0 || layoutJson === sharedJson) return;
+    lastShared.current = layoutJson;
+    onBlockLayoutChange?.(blockLayout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedJson, layoutJson, blocks.length]);
   useEffect(() => {
     try {
-      localStorage.setItem(BLOCK_LAYOUT_KEY, JSON.stringify(blockLayout));
+      localStorage.setItem(BLOCK_LAYOUT_KEY, layoutJson);
     } catch {
       /* sin almacenamiento */
     }
-  }, [blockLayout]);
+  }, [layoutJson]);
 
   // Mantiene el orden guardado y descarta listas que ya no existen. Al abrir
   // la app las listas aun no han llegado (lista vacia): entonces no se toca

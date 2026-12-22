@@ -11,8 +11,8 @@
 import { DEFAULT_SETTINGS, type Playlist, type Settings, type Track, type TrackDetails, type Waveform } from "../types";
 
 type Data = Record<string, unknown>;
-type Kind = "track" | "block" | "playlist" | "program" | "event" | "campaign";
-const KINDS: Kind[] = ["track", "block", "playlist", "program", "event", "campaign"];
+type Kind = "track" | "block" | "playlist" | "program" | "event" | "campaign" | "setting";
+const KINDS: Kind[] = ["track", "block", "playlist", "program", "event", "campaign", "setting"];
 
 export interface Me {
   station: { id: string; name: string };
@@ -273,6 +273,8 @@ function settingsNow(): Settings {
   for (const [field, kind] of Object.entries(SETTINGS_KIND)) {
     (s as unknown as Record<string, unknown>)[field] = [...items.get(kind)!.values()];
   }
+  const layout = items.get("setting")!.get("blockLayout") as { items?: unknown } | undefined;
+  s.blockLayout = Array.isArray(layout?.items) ? (layout!.items as Settings["blockLayout"]) : null;
   return s;
 }
 
@@ -289,6 +291,11 @@ async function saveSettings(next: Settings) {
       if (JSON.stringify(cur.get(id)) !== JSON.stringify(it)) out.push({ kind, id, data: it });
     }
     for (const id of cur.keys()) if (!seen.has(id)) out.push({ kind, id, deleted: true });
+  }
+  // Orden y grupos de las listas (Música), igual que en Studio.
+  if (Array.isArray(next.blockLayout)) {
+    const data = { items: next.blockLayout } as unknown as Data;
+    if (JSON.stringify(items.get("setting")!.get("blockLayout")) !== JSON.stringify(data)) out.push({ kind: "setting", id: "blockLayout", data });
   }
   await write(out);
 }

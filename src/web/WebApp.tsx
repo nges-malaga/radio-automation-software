@@ -201,6 +201,15 @@ export function WebApp() {
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const onBlockLayoutChange = useCallback((layout: Settings["blockLayout"]) => {
+    setSettings((prev) => {
+      if (JSON.stringify(prev.blockLayout ?? null) === JSON.stringify(layout ?? null)) return prev;
+      const next = { ...prev, blockLayout: layout };
+      void saveSettings(next).catch(() => undefined);
+      return next;
+    });
+  }, []);
   const [selPl, setSelPl] = useState("");
   const [cutsId, setCutsId] = useState("");
   const [upload, setUpload] = useState<UploadProgress | null>(null);
@@ -222,6 +231,7 @@ export function WebApp() {
     setBlocks(b);
     setPlaylists(p);
     setSettings(s);
+    setSettingsLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -351,6 +361,8 @@ export function WebApp() {
               </div>
             )}
             <MusicBrowser
+              blockLayout={settingsLoaded ? (settings.blockLayout ?? null) : undefined}
+              onBlockLayoutChange={onBlockLayoutChange}
               tracks={tracks}
               blocks={blocks}
               history={[]}
