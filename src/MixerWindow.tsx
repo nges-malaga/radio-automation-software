@@ -1578,6 +1578,7 @@ function NameField({ name, onRename, onRemove }: { name: string; onRename: (n: s
   if (editing) {
     return (
       <input
+        aria-label="Nombre del canal"
         className="mx-name-input"
         value={draft}
         autoFocus
@@ -2228,7 +2229,7 @@ function BusStrip({
             <div className="mixer-field mx-extra-out" key={i}>
               <span>Salida {i + 2}</span>
               <span className="mx-extra-row">
-                <select value={x} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? pickOut(e.target.value) : y)))}>
+                <select aria-label="Salida adicional" value={x} onChange={(e) => setExtras(extras.map((y, j) => (j === i ? pickOut(e.target.value) : y)))}>
                   {outOptions(false)}
                 </select>
                 <button type="button" className="ghost-btn" title="Quitar esta salida" onClick={() => setExtras(extras.filter((_, j) => j !== i))}>

@@ -302,12 +302,14 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
           <div className="io-card" key={ch.id}>
             <div className="io-card-head">
               <input
+                aria-label="Nombre del canal"
                 className="io-name"
                 value={ch.name}
                 placeholder="Nombre del canal"
                 onChange={(e) => updateInput(ch.id, { name: e.target.value })}
               />
               <select
+                aria-label="Tipo de entrada"
                 value={ch.kind}
                 onChange={(e) => {
                   const kind = e.target.value as VideoInputKind;
@@ -331,6 +333,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                 Activa
               </label>
               <button
+                aria-label="Quitar entrada"
                 type="button"
                 className="ghost-btn io-del"
                 title="Quitar entrada"

@@ -34,6 +34,7 @@ export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what
     <aside className="mlib" aria-label="Biblioteca">
       <div className="mlib-head">
         <input
+          aria-label="Buscar título, artista, álbum"
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}

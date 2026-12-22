@@ -607,6 +607,7 @@ function Pane({
 
       <div className="npane-tools">
         <input
+          aria-label="Filtrar por título, artista, etiqueta"
           className="nsearch"
           placeholder="Filtrar por título, artista, etiqueta…"
           value={search}
@@ -798,7 +799,7 @@ function Pane({
                       : `${t.title}${trimmed ? ` · recorte ${fmtTrim(t.trimStart)}–${fmtTrim(t.trimEnd ?? t.durationSecs)}` : ""}${t.limited ? " · limitada por pico" : ""}`
                   }
                 >
-                  <input type="checkbox" checked={isSel} readOnly tabIndex={-1} />
+                  <input aria-hidden="true" type="checkbox" checked={isSel} readOnly tabIndex={-1} />
                   <span className="nrow-cover" aria-hidden="true">
                     {t.cover ? <img src={coverSrc(t.cover)} alt="" loading="lazy" draggable={false} /> : <IconNote size={13} />}
                   </span>
@@ -849,6 +850,7 @@ function Pane({
                     {fmtGain(t.gainDb)}
                   </span>
                   <button
+                    aria-label="Marcadores (inicio, final, intro, mix y fade)"
                     type="button"
                     className="nact"
                     title="Marcadores (inicio, final, intro, mix y fade)"
@@ -1533,6 +1535,7 @@ export function Normalizer({
           </>
         ) : (
           <button
+            aria-label="Ocultar la librería; el análisis sigue en segundo plano"
             type="button"
             className="ghost-btn"
             onClick={onHide}

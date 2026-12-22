@@ -110,7 +110,7 @@ export function StudioLive({
               </div>
             </div>
             <div className="studio-live-add">
-              <input type="search" placeholder="Buscar en la biblioteca para añadir al directo…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input aria-label="Buscar en la biblioteca para añadir al directo" type="search" placeholder="Buscar en la biblioteca para añadir al directo…" value={q} onChange={(e) => setQ(e.target.value)} />
               {hits.length > 0 && (
                 <ul className="web-hits">
                   {hits.map((t) => (

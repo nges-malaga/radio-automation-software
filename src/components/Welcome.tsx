@@ -114,7 +114,7 @@ export function Welcome({
           Ajustes puedes ver cuánto ocupa y liberar espacio con un botón.
         </Help>
         <div className="field-row">
-          <input type="text" readOnly value={cloudDir || "La carpeta de datos de OmniCaster (por defecto)"} />
+          <input aria-label="Carpeta de datos" type="text" readOnly value={cloudDir || "La carpeta de datos de OmniCaster (por defecto)"} />
           <button
             type="button"
             className="btn"
@@ -132,7 +132,7 @@ export function Welcome({
           después.
         </Help>
         <div className="field-row">
-          <input type="text" readOnly value={musicDir || (join ? "La de la emisora (se baja de la nube)" : "Ninguna por ahora")} />
+          <input aria-label="Carpeta de música" type="text" readOnly value={musicDir || (join ? "La de la emisora (se baja de la nube)" : "Ninguna por ahora")} />
           <button type="button" className="btn" onClick={() => void pickScanFolder().then((p) => p && setMusicDir(p))}>
             Elegir carpeta…
           </button>
@@ -143,7 +143,7 @@ export function Welcome({
               Y la música de la emisora que este equipo no tenga, ¿dónde se guarda al bajarla?
             </p>
             <div className="field-row">
-              <input type="text" readOnly value={cloudDir || "La carpeta de datos de OmniCaster (por defecto)"} />
+              <input aria-label="Carpeta de datos" type="text" readOnly value={cloudDir || "La carpeta de datos de OmniCaster (por defecto)"} />
               <button type="button" className="btn" onClick={() => void pickFolder().then((p) => p && setCloudDir(p))}>
                 Elegir…
               </button>

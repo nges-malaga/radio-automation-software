@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FINE_POINTER } from "../platform";
 import { aiListenClear, aiListenStatus, aiPick, type AiChatMsg, type AiListenStatus, type AiPick } from "../api";
 import { closeOnBackdrop } from "../backdrop";
 import type { AiSettings } from "../types";
@@ -199,8 +200,9 @@ export function AiDj({ ai, context, insert, canNext, autoAsk, onClose, showToast
           }}
         >
           <input
+            aria-label="¿Qué quieres que suene?"
             className="input"
-            autoFocus
+            autoFocus={FINE_POINTER}
             placeholder="¿Qué quieres que suene?"
             value={text}
             disabled={busy}

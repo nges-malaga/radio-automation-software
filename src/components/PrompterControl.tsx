@@ -122,6 +122,7 @@ export function PrompterControl({
           {avisoKind === "msg" ? (
             <>
               <input
+                aria-label="Texto del aviso"
                 className="pmt-aviso-in"
                 value={aviso}
                 maxLength={300}
@@ -147,6 +148,7 @@ export function PrompterControl({
           ) : (
             <>
               <input
+                aria-label="Texto de la cuenta atrás"
                 className="pmt-aviso-in"
                 value={countLabel}
                 maxLength={80}
@@ -202,6 +204,7 @@ export function PrompterControl({
       {tab === "texto" && (
         <div className="pmt-body">
           <textarea
+            aria-label="Texto fijo"
             className="pmt-area"
             value={texto}
             placeholder="Texto fijo: se ajusta al tamaño de la pantalla…"
@@ -214,6 +217,7 @@ export function PrompterControl({
       {tab === "guion" && (
         <div className="pmt-body">
           <textarea
+            aria-label="Guion"
             className="pmt-area pmt-area-guion"
             value={guion}
             placeholder="Pega aquí el guion. Al enviarlo sale arriba del todo, en pausa."

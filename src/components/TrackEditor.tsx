@@ -523,7 +523,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
       <div className="modal modal-wide trim-modal" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head">
           <h3>Marcadores</h3>
-          <button type="button" className="ghost-btn" onClick={requestClose} title="Cerrar">
+          <button aria-label="Cerrar" type="button" className="ghost-btn" onClick={requestClose} title="Cerrar">
             <IconX size={16} />
           </button>
         </header>
@@ -570,7 +570,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
           </div>
 
           <div className="transport">
-            <button type="button" className="act-btn" onClick={() => seek(start)} title="Ir al cue in">
+            <button aria-label="Ir al cue in" type="button" className="act-btn" onClick={() => seek(start)} title="Ir al cue in">
               <IconPrev size={14} />
             </button>
             <button type="button" className="act-btn" onClick={() => seek(head - 5)} title="Atrás 5 s">
@@ -597,7 +597,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
             <button type="button" className="act-btn" onClick={() => seek(head + 5)} title="Adelante 5 s">
               +5 s
             </button>
-            <button type="button" className="act-btn" onClick={() => seek(Math.max(start, end - 10))} title="Ir a 10 s del final">
+            <button aria-label="Ir a 10 s del final" type="button" className="act-btn" onClick={() => seek(Math.max(start, end - 10))} title="Ir a 10 s del final">
               <IconNext size={14} />
             </button>
             <span className="transport-time" title="Posición del cursor">
@@ -742,6 +742,7 @@ function Marker({
         {set ? (
           <>
             <input
+              aria-label={`${label} (segundos)`}
               type="number"
               step="0.05"
               min={0}
@@ -764,7 +765,7 @@ function Marker({
               +
             </button>
             {!fixed && (
-              <button type="button" className="act-btn" onClick={() => onChange(0)} title="Quitar este punto">
+              <button aria-label="Quitar este punto" type="button" className="act-btn" onClick={() => onChange(0)} title="Quitar este punto">
                 <IconTrash size={12} />
               </button>
             )}

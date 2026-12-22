@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FINE_POINTER } from "../platform";
 import type { CompressorSettings, GateSettings, InsertSettings, LevelerSettings } from "../types";
 import { Help } from "./Help";
 import { pickVstFile, vstList } from "../api";
@@ -377,6 +378,7 @@ export function ColorBar({
                 type="button"
                 role="radio"
                 aria-checked={on}
+                aria-label={`Color ${c}`}
                 className={`mixer-swatch ${on ? "mixer-swatch-on" : ""}`}
                 style={{ background: c }}
                 onClick={() => {
@@ -446,7 +448,8 @@ export function PluginPicker({
       {!isNative && <p className="mixer-insert-hint">Los plugins solo suenan con el motor nativo.</p>}
       <div className="vst-pick">
         <input
-          autoFocus
+          aria-label={found ? `Buscar entre ${found.length} plugins…` : "Buscando plugins…"}
+          autoFocus={FINE_POINTER}
           placeholder={found ? `Buscar entre ${found.length} plugins…` : "Buscando plugins…"}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}

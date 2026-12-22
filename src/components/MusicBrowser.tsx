@@ -1138,6 +1138,7 @@ function MusicBrowserBase({
                   {last ?? <span className="bcell bcol-dur">{fmtTime(t.durationSecs)}</span>}
                   <div className="brow-acts">
                     <button
+                      aria-label="Añadir a la lista"
                       type="button"
                       className="act-btn"
                       title="Añadir a la lista"
@@ -1149,6 +1150,7 @@ function MusicBrowserBase({
                       <IconPlus size={14} />
                     </button>
                     <button
+                      aria-label="Más acciones"
                       type="button"
                       className="act-btn"
                       title="Más acciones"
@@ -1192,6 +1194,7 @@ function MusicBrowserBase({
         <div className="search-box">
           <IconSearch size={14} />
           <input
+            aria-label="Buscar en la biblioteca"
             ref={searchRef}
             type="search"
             placeholder="Buscar en la biblioteca…"
@@ -1318,6 +1321,7 @@ function MusicBrowserBase({
                       </span>
                       {renamingSeparator === item.id ? (
                         <input
+                          aria-label="Nombre del grupo"
                           className="block-sep-input"
                           value={separatorValue}
                           autoFocus
@@ -1334,6 +1338,7 @@ function MusicBrowserBase({
                         </span>
                       )}
                       <button
+                        aria-label="Renombrar separador"
                         type="button"
                         className="nav-act"
                         title="Renombrar separador"
@@ -1345,6 +1350,7 @@ function MusicBrowserBase({
                         <IconEdit size={11} />
                       </button>
                       <button
+                        aria-label="Quitar grupo (las listas no se tocan)"
                         type="button"
                         className="nav-act nav-act-danger"
                         title="Quitar grupo (las listas no se tocan)"
@@ -1381,6 +1387,7 @@ function MusicBrowserBase({
                   >
                     {renamingId === b.id ? (
                       <input
+                        aria-label="Nombre de la lista"
                         className="block-rename"
                         value={renameValue}
                         autoFocus
@@ -1406,7 +1413,11 @@ function MusicBrowserBase({
                     )}
                     <span className="nav-count">{blockCounts.get(b.id) ?? 0}</span>
                     <span className="nav-block-acts">
-                      <button
+                      <button aria-label={
+                          autoBlocks.includes(b.id)
+                            ? "El AutoDJ elige de esta lista"
+                            : "El AutoDJ ignora esta lista"
+                        }
                         type="button"
                         className={`nav-bolt ${autoBlocks.includes(b.id) ? "nav-bolt-on" : ""}`}
                         onClick={(e) => {
@@ -1422,6 +1433,7 @@ function MusicBrowserBase({
                         <IconBolt size={11} />
                       </button>
                       <button
+                        aria-label="Renombrar lista"
                         type="button"
                         className="nav-act"
                         onClick={(e) => {
@@ -1434,6 +1446,7 @@ function MusicBrowserBase({
                         <IconEdit size={11} />
                       </button>
                       <button
+                        aria-label="Eliminar lista (las canciones no se tocan)"
                         type="button"
                         className="nav-act nav-act-danger"
                         onClick={(e) => {
@@ -1452,6 +1465,7 @@ function MusicBrowserBase({
               {adding ? (
                 <div className="block-new">
                   <input
+                    aria-label={adding === "block" ? "Nombre de la lista…" : "Nombre del grupo…"}
                     autoFocus
                     placeholder={adding === "block" ? "Nombre de la lista…" : "Nombre del grupo…"}
                     value={adding === "block" ? newBlock : newSeparator}
@@ -1467,7 +1481,7 @@ function MusicBrowserBase({
                       if (e.key === "Escape") setAdding("");
                     }}
                   />
-                  <button type="button" className="btn btn-sm" title="Cancelar (Esc)" onClick={() => setAdding("")}>
+                  <button aria-label="Cancelar (Esc)" type="button" className="btn btn-sm" title="Cancelar (Esc)" onClick={() => setAdding("")}>
                     <IconX size={12} />
                   </button>
                 </div>

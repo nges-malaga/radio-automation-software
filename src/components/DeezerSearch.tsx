@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FINE_POINTER } from "../platform";
 import type { DeezerTrack } from "../types";
 import { closeOnBackdrop } from "../backdrop";
 import { deezerSearch, deezerTrack } from "../api";
@@ -109,7 +110,8 @@ export function DeezerSearch({ initialQuery = "", onClose, onPick, showToast }: 
             <div className="search-box">
               <IconSearch size={14} />
               <input
-                autoFocus
+                aria-label="Artista, canción o álbum"
+                autoFocus={FINE_POINTER}
                 type="search"
                 placeholder="Artista, canción o álbum…"
                 value={query}

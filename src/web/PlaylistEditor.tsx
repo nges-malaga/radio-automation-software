@@ -86,7 +86,7 @@ export function PlaylistEditor({
   return (
     <div className="web-pl">
       <div className="web-pl-bar">
-        <select value={selected} onChange={(e) => onSelect(e.target.value)}>
+        <select aria-label="Lista" value={selected} onChange={(e) => onSelect(e.target.value)}>
           {playlists.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} ({p.trackIds.length})
@@ -133,7 +133,7 @@ export function PlaylistEditor({
       </Help>
       {pl && (
         <div className="web-pl-add">
-          <input type="search" placeholder="Buscar canciones para añadir…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Buscar canciones para añadir" type="search" placeholder="Buscar canciones para añadir…" value={q} onChange={(e) => setQ(e.target.value)} />
           {hits.length > 0 && (
             <ul className="web-hits">
               {hits.map((t) => (

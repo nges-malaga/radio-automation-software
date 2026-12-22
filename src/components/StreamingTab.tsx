@@ -625,6 +625,7 @@ export function StreamingTab({
                 {isOpen ? (
                   <div className="io-card-head">
                     <input
+                      aria-label="Nombre de la emisión"
                       className="io-name"
                       value={s.name}
                       placeholder="Nombre de la emisión"
@@ -633,6 +634,7 @@ export function StreamingTab({
                       }
                     />
                     <select
+                      aria-label="Protocolo"
                       value={streamProtocol(s)}
                       title="Protocolo"
                       onChange={(e) => {
@@ -652,6 +654,7 @@ export function StreamingTab({
                       <option value="srt">SRT</option>
                     </select>
                     <select
+                      aria-label="Códec"
                       value={s.codec}
                       onChange={(e) => {
                         const codec = e.target.value as IcecastCodec;
@@ -688,6 +691,7 @@ export function StreamingTab({
                       Listo
                     </button>
                     <button
+                      aria-label="Quitar emisión"
                       type="button"
                       className="ghost-btn io-del"
                       title="Quitar emisión"
@@ -731,6 +735,7 @@ export function StreamingTab({
                       <IconEdit size={14} />
                     </button>
                     <button
+                      aria-label="Quitar emisión"
                       type="button"
                       className="ghost-btn io-del"
                       title="Quitar emisión"
@@ -1254,6 +1259,7 @@ export function VideoOutputsEditor({
                 {isOpen ? (
                   <div className="io-card-head">
                     <input
+                      aria-label="Nombre de la salida"
                       className="io-name"
                       value={output.name}
                       placeholder="Nombre de la salida"
@@ -1262,6 +1268,7 @@ export function VideoOutputsEditor({
                       }
                     />
                     <select
+                      aria-label="Tipo de salida"
                       value={output.kind}
                       onChange={(e) => {
                         const kind = e.target.value as VideoOutputKind;
@@ -1302,6 +1309,7 @@ export function VideoOutputsEditor({
                       Guardar
                     </button>
                     <button
+                      aria-label="Quitar salida"
                       type="button"
                       className="ghost-btn io-del"
                       title="Quitar salida"
@@ -1346,6 +1354,7 @@ export function VideoOutputsEditor({
                       <IconEdit size={14} />
                     </button>
                     <button
+                      aria-label="Quitar salida"
                       type="button"
                       className="ghost-btn io-del"
                       title="Quitar salida"

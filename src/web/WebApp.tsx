@@ -152,6 +152,7 @@ function Login({ error, onEnter }: { error: string; onEnter: () => void }) {
         <Help>Entra con tu email: te llegará un código de un solo uso. No hace falta contraseña.</Help>
         {msg && <p className="hint update-error">{msg}</p>}
         <input
+          aria-label="Email"
           type="email"
           autoComplete="email"
           placeholder="tu@email.com"
@@ -167,6 +168,7 @@ function Login({ error, onEnter }: { error: string; onEnter: () => void }) {
           <>
             <Help>Si ese email tiene acceso, te acaba de llegar un código (mira también en spam). Caduca en 10 minutos.</Help>
             <input
+              aria-label="Código de acceso"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
@@ -351,7 +353,7 @@ export function WebApp() {
             {playlists.length > 0 && (
               <div className="web-target hint">
                 El botón «+» de cada canción la añade a la playlist{" "}
-                <select value={selPl} onChange={(e) => setSelPl(e.target.value)}>
+                <select aria-label="Lista de emisión" value={selPl} onChange={(e) => setSelPl(e.target.value)}>
                   {playlists.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}

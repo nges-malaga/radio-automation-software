@@ -249,6 +249,7 @@ export function ScheduleEditor({
             <strong>Franja {index + 1}</strong>
             {blocks.length > 1 && (
               <button
+                aria-label="Quitar esta franja"
                 type="button"
                 className="ghost-btn camp-del"
                 title="Quitar esta franja"

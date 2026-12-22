@@ -1309,6 +1309,7 @@ function CampaignsTab({
                     Editar
                   </button>
                   <button
+                    aria-label="Eliminar campaña"
                     type="button"
                     className="ghost-btn camp-del"
                     onClick={() => remove(c)}
@@ -1521,6 +1522,7 @@ function CampaignEditor({
                   ↓
                 </button>
                 <button
+                  aria-label="Quitar"
                   type="button"
                   className="ghost-btn camp-del"
                   onClick={() => set({ trackIds: draft.trackIds.filter((x) => x !== id) })}
@@ -1548,6 +1550,7 @@ function CampaignEditor({
             ))}
           </select>
           <input
+            aria-label="Buscar en la biblioteca"
             className="nsearch"
             type="search"
             placeholder="Buscar en la biblioteca…"
@@ -1751,8 +1754,8 @@ function EnergyCurveField({ s, onChange }: { s: Settings; onChange: (s: Settings
           <div className="energy-curve">
             {sorted.map(({ p, i }) => (
               <div key={i} className="energy-row">
-                <input className="input" type="time" value={p.start} onChange={(e) => setPoint(i, { start: e.target.value })} />
-                <input className="input" placeholder="Nombre" value={p.label} onChange={(e) => setPoint(i, { label: e.target.value })} />
+                <input aria-label="Hora de inicio" className="input" type="time" value={p.start} onChange={(e) => setPoint(i, { start: e.target.value })} />
+                <input aria-label="Nombre" className="input" placeholder="Nombre" value={p.label} onChange={(e) => setPoint(i, { label: e.target.value })} />
                 <EnergyRangePicker
                   lo={p.energy}
                   hi={p.energyMax || p.energy}

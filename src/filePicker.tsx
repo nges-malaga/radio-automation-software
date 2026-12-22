@@ -239,7 +239,7 @@ function Picker({ mode, opts, done }: { mode: Mode; opts: PickOptions; done: (v:
                   </button>
                 ) : (
                   <span className="fp-newfolder">
-                    <input autoFocus value={newFolder} placeholder="Nombre" onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => e.key === "Enter" && mkdir()} />
+                    <input aria-label="Nombre" autoFocus value={newFolder} placeholder="Nombre" onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => e.key === "Enter" && mkdir()} />
                     <button type="button" className="btn btn-sm btn-accent" onClick={mkdir}>
                       Crear
                     </button>
@@ -288,7 +288,7 @@ function Picker({ mode, opts, done }: { mode: Mode; opts: PickOptions; done: (v:
         </div>
         <div className="fp-foot">
           {mode === "save" && (
-            <input className="fp-filename" value={name} placeholder="Nombre del archivo" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && confirm()} />
+            <input aria-label="Nombre del archivo" className="fp-filename" value={name} placeholder="Nombre del archivo" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && confirm()} />
           )}
           {mode === "open" && !opts.directory && (
             <span className="hint fp-sel">{selected.length > 1 ? `${selected.length} archivos elegidos` : selected[0] ? baseOf(selected[0]) : opts.multiple ? "Haz clic en los archivos que quieras" : ""}</span>
@@ -296,7 +296,7 @@ function Picker({ mode, opts, done }: { mode: Mode; opts: PickOptions; done: (v:
           {opts.directory && <span className="hint fp-sel">{listing ? baseOf(listing.path) : ""}</span>}
           {exists && <span className="hint update-error">Se reemplazará el archivo que ya existe</span>}
           {filters.length > 1 && !opts.directory && (
-            <select value={filter} onChange={(e) => setFilter(Number(e.target.value))}>
+            <select aria-label="Tipo de archivo" value={filter} onChange={(e) => setFilter(Number(e.target.value))}>
               {filters.map((f, i) => (
                 <option key={f.name} value={i}>
                   {f.name}

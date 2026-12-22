@@ -660,7 +660,7 @@ export function MaximizerPanel({
           <span className="gp-name">
             Perfil <Help>Cómo reparte el trabajo entre las 5 bandas (cortes en 120, 500, 2000 y 7000 Hz): cuánto limita cada una y un ligero color de ecualización.</Help>
           </span>
-          <select value={m.profile ?? "radio"} onChange={(e) => set({ profile: e.target.value as MaximizerProfile })} title={MB_PROFILES.find((p) => p[0] === (m.profile ?? "radio"))?.[2]}>
+          <select aria-label="Perfil del maximizador" value={m.profile ?? "radio"} onChange={(e) => set({ profile: e.target.value as MaximizerProfile })} title={MB_PROFILES.find((p) => p[0] === (m.profile ?? "radio"))?.[2]}>
             {MB_PROFILES.map(([v, t, h]) => (
               <option key={v} value={v} title={h}>
                 {t}

@@ -261,8 +261,9 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
           </Help>
         </div>
         <div className="talk-shelly">
-          <input value={shelly} onChange={(e) => setShelly(e.target.value)} placeholder="IP de la Shelly, p. ej. 10.10.1.50" />
+          <input aria-label="IP de la Shelly" value={shelly} onChange={(e) => setShelly(e.target.value)} placeholder="IP de la Shelly, p. ej. 10.10.1.50" />
           <input
+            aria-label="Contraseña de la Shelly"
             type="password"
             value={shellyPass}
             onChange={(e) => setShellyPass(e.target.value)}

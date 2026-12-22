@@ -412,6 +412,7 @@ export function PlaylistZone({
                   </button>
                 ))}
                 <button
+                  aria-label="Añadir a una lista"
                   type="button"
                   className="plrow-block plrow-block-add"
                   title="Añadir a una lista"
@@ -530,6 +531,7 @@ export function PlaylistZone({
           )}
           {editing ? (
             <input
+              aria-label="Nombre de la lista"
               className="name-input"
               value={draft}
               autoFocus

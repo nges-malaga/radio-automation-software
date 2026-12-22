@@ -480,6 +480,7 @@ function ModelSelect({
     return (
       <div style={{ display: "flex", gap: 6 }}>
         <input
+          aria-label="Modelo"
           type="text"
           value={value}
           spellCheck={false}

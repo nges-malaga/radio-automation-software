@@ -346,6 +346,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                   ⋮⋮
                 </span>
                 <input
+                  aria-label="Programa activo"
                   type="checkbox"
                   checked={program.enabled}
                   title="Programa activo"
@@ -374,6 +375,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                   Al aire
                 </button>
                 <button
+                  aria-label={expanded ? "Plegar" : "Desplegar para editar"}
                   type="button"
                   className={`ghost-btn prog-chevron ${expanded ? "prog-chevron-open" : ""}`}
                   onClick={() => toggle(program.id)}
@@ -476,6 +478,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                   </div>
                   <div className="prog-actions">
                     <button
+                      aria-label="Eliminar el programa"
                       type="button"
                       className="ghost-btn prog-del"
                       onClick={() => void remove(program)}

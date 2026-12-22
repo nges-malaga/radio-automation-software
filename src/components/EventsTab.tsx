@@ -549,6 +549,7 @@ export function EventsTab({
                     Editar
                   </button>
                   <button
+                    aria-label="Eliminar evento"
                     type="button"
                     className="ghost-btn camp-del"
                     onClick={() => remove(event)}
@@ -992,6 +993,7 @@ function EventEditor({
                 ))}
               </select>
               <input
+                aria-label="Buscar en la biblioteca"
                 className="nsearch"
                 type="search"
                 placeholder="Buscar en la biblioteca…"

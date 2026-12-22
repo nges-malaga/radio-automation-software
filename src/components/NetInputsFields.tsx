@@ -82,7 +82,7 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
                 }}
               />
               <input type="text" value={n.name} onChange={(e) => set(n.id, { name: e.target.value })} style={{ flex: 1 }} aria-label="Nombre" />
-              <button type="button" className="btn btn-sm" onClick={() => save(list.filter((x) => x.id !== n.id))} title="Quitar entrada">
+              <button aria-label="Quitar entrada" type="button" className="btn btn-sm" onClick={() => save(list.filter((x) => x.id !== n.id))} title="Quitar entrada">
                 <IconTrash />
               </button>
             </div>
