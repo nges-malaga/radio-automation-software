@@ -49,6 +49,7 @@ mod gpumon;
 mod cloud;
 mod cloudmedia;
 mod cloudsync;
+mod voz;
 pub mod ntpclock;
 
 pub struct AppState {
@@ -379,6 +380,7 @@ pub fn run() {
             relayoffer::relay_offer,
             liverec::liverec_stop,
             cloud::cloud_get,
+            voz::pisador_generar,
             cloud::cloud_join,
             cloud::cloud_leave,
             cloudmedia::cloud_media_status,

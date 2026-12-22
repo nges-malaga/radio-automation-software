@@ -214,6 +214,29 @@ fn intro_overlay_sounds_over_the_intro_gap() {
 }
 
 #[test]
+fn pisador_that_arrives_late_still_sounds() {
+    // El pisador del final se genera con la pista ya sonando: en cuanto
+    // llega en la lista, se programa en su momento (y solo una vez).
+    let a = track("a", 20.0);
+    let mut s = Sim::new(vec![(a.clone(), tone(20.0, 0.2))]);
+    s.ld.pcms.insert("ovl:v.wav".into(), tone(2.0, 0.4));
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(3.0);
+    let mut a2 = a.clone();
+    a2.outro_overlay = Some(Overlay { file: "v.wav".into(), at: 10.0, gain_db: 0.0, key: String::new() });
+    s.p.set_playlist(vec![a2.clone()], &mut s.ld);
+    s.run(6.0);
+    s.p.set_playlist(vec![a2], &mut s.ld);
+    s.run(5.0);
+    let (p1, v1) = s.at(9.0);
+    assert!((p1 - 0.2).abs() < 0.01 && v1 == 2, "aún sin pisador {p1} {v1}");
+    let (p2, v2) = s.at(11.0);
+    assert!((p2 - 0.6).abs() < 0.01 && v2 == 2, "canción + pisador, una sola vez {p2} {v2}");
+    let (p3, _) = s.at(13.0);
+    assert!((p3 - 0.2).abs() < 0.01, "terminó {p3}");
+}
+
+#[test]
 fn jingle_plays_whole_without_fades() {
     // Jingle de 5 s con un fade out automático: suena entero a volumen
     // completo y la siguiente entra a su final, sin cruce de 2 s.

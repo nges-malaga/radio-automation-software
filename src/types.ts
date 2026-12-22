@@ -128,6 +128,8 @@ export interface Track {
   audioKbps?: number;
   /** Intro superpuesto que el reproductor mezcla sobre esta pista (lo calcula la app) */
   introOverlay?: IntroOverlay;
+  /** Pisador del paso a la siguiente (lo calcula la app) */
+  outroOverlay?: IntroOverlay;
 }
 
 /** Audio de un bloque de intros que suena sobre el hueco inicio→intro de una pista. */
@@ -1049,6 +1051,38 @@ export interface IntroSettings {
   gainDb: number;
 }
 
+/** Un pisador (voz en off generada por la nube con Gemini). */
+export interface Pisador {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** "plantilla": una de las frases de `textos`; "ia": la escribe Gemini */
+  modo: "plantilla" | "ia";
+  /** Frases, una por línea, con huecos {titulo} {artista} {hora}… */
+  textos: string;
+  /** Indicaciones para Gemini (modo ia) */
+  instrucciones: string;
+  /** Dónde puede sonar */
+  momento: "intro" | "outro" | "ambos";
+  /** Franjas (días y horas); vacío = siempre */
+  schedules?: ScheduleBlock[];
+}
+
+export interface PisadorSettings {
+  enabled: boolean;
+  /** Canciones de espera entre pisadores */
+  gapSongs: number;
+  gainDb: number;
+  /** Voz de Gemini (Charon, Kore, Puck…) */
+  voz: string;
+  /** Cómo lo dice (tono del locutor) */
+  estilo: string;
+  emisora: string;
+  /** Segundos máximos en el paso si la siguiente no tiene la intro marcada */
+  outroSecs: number;
+  items: Pisador[];
+}
+
 /** Linux (quiosco): control remoto por VNC */
 export interface RemoteSettings {
   vnc: boolean;
@@ -1136,6 +1170,7 @@ export interface Settings {
   /** Avisos GET/POST ante eventos */
   notifications: NotificationRule[];
   intros: IntroSettings;
+  pisadores?: PisadorSettings | null;
   /** El VU de la pantalla principal mide la salida general o la de streaming */
   vuSource: "master" | "streaming";
   videoScreen: VideoScreenSettings;
@@ -1235,6 +1270,7 @@ export const DEFAULT_SETTINGS: Settings = {
   languageWeights: {},
   notifications: [],
   intros: { enabled: false, blockId: "", align: "end", gapSongs: 3, gainDb: 0 },
+  pisadores: null,
   vuSource: "master",
   videoScreen: { enabled: false, monitor: 1, audioMode: "cover", source: "program", captureInputId: "", mirror: false },
   leftPanelWidth: 0,

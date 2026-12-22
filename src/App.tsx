@@ -73,6 +73,8 @@ import type {
 } from "./types";
 import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
+import { elegirSlot, overlayDe, peticion, pisadoresDe, puntoSalida, type PisadorAudio, type PisadorSlot } from "./pisadores";
+import { pisadorGenerar } from "./api";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
 import { StudioCalls, type StudioSnapshot } from "./studioCalls";
@@ -1435,6 +1437,12 @@ export default function App() {
   const introSinceRef = useRef(1000);
   const introPlanRef = useRef<Map<string, IntroOverlay>>(new Map());
   const lastIntroFileRef = useRef("");
+  // Pisadores: se piden a la nube por adelantado para las próximas pistas.
+  const pisadorSinceRef = useRef(1000);
+  const pisadorPlanRef = useRef<Map<string, string>>(new Map());
+  const pisadorCacheRef = useRef<Map<string, { audio?: PisadorAudio; error?: string; at?: number; pending?: boolean }>>(new Map());
+  const pisadorErrRef = useRef<{ msg: string; at: number }>({ msg: "", at: 0 });
+  const [pisadorTick, setPisadorTick] = useState(0);
   const lastStartedIdRef = useRef("");
   const pendingPlayRef = useRef<{ listId: string; row: number } | null>(null);
   useEffect(() => {
@@ -1468,6 +1476,68 @@ export default function App() {
       return ov ? [{ ...t, introOverlay: ov }] : [t];
     });
     introPlanRef.current = plan;
+    // Pisadores: uno cada N canciones, en la intro o en el paso desde la anterior.
+    const pcfg = pisadoresDe(settingsRef.current.pisadores);
+    const pplan = new Map<string, string>();
+    if (pcfg.enabled && pcfg.items.length) {
+      let psince = pisadorSinceRef.current;
+      const now = Date.now();
+      let eta = now + Math.max(0, posRef.current.total - posRef.current.cur) * 1000;
+      const cache = pisadorCacheRef.current;
+      for (let i = Math.max(0, cur + 1); i < out.length && i <= cur + 4; i++) {
+        const t = out[i];
+        const prev = i > 0 ? out[i - 1] : undefined;
+        const slot: PisadorSlot | undefined = elegirSlot(t, prev, pcfg, psince, new Date(eta), !!t.introOverlay);
+        const before = psince;
+        if (slot) {
+          pplan.set(t.id, slot.key);
+          psince = 0;
+          // Solo se pide para las dos siguientes (el resto puede cambiar).
+          let c = cache.get(slot.key);
+          // Un fallo se reintenta a los 2 minutos (red, clave recién puesta…).
+          if (c?.error && now - (c.at ?? 0) > 120_000 && i <= cur + 2) {
+            cache.delete(slot.key);
+            c = undefined;
+          }
+          if (!c && i <= cur + 2) {
+            cache.set(slot.key, { pending: true });
+            const req = peticion(slot, pcfg, new Date(eta));
+            pisadorGenerar(req)
+              .then((audio) => cache.set(slot.key, { audio }))
+              .catch((e) => {
+                const msg = String(e);
+                cache.set(slot.key, { error: msg, at: Date.now() });
+                console.warn("Pisador:", msg);
+                const last = pisadorErrRef.current;
+                if (last.msg !== msg || now - last.at > 10 * 60_000) {
+                  pisadorErrRef.current = { msg, at: Date.now() };
+                  showToast(`Pisador: ${msg}`);
+                }
+              })
+              .finally(() => {
+                while (cache.size > 40) cache.delete(cache.keys().next().value as string);
+                setPisadorTick((n) => n + 1);
+              });
+          }
+          const audio = c?.audio;
+          const ov = audio ? overlayDe(slot, audio, pcfg) : undefined;
+          if (ov) {
+            const hostIdx = slot.momento === "intro" ? i : i - 1;
+            out[hostIdx] = slot.momento === "intro" ? { ...out[hostIdx], introOverlay: ov } : { ...out[hostIdx], outroOverlay: ov };
+          } else if (c && !c.pending) {
+            // Falló o no cupo: esta canción cuenta como una sin pisador.
+            pplan.delete(t.id);
+            psince = before + 1;
+          }
+        } else {
+          psince += 1;
+        }
+        eta += Math.max(0, (puntoSalida(t) || t.durationSecs || 0) - Math.max(0, t.trimStart || 0)) * 1000;
+      }
+    }
+    // La que ya suena (y su anterior) conservan lo planificado.
+    for (const [id, key] of pisadorPlanRef.current) if (!pplan.has(id) && ids.slice(0, cur + 1).includes(id)) pplan.set(id, key);
+    pisadorPlanRef.current = pplan;
     playerRef.current?.setPlaylist(out);
     const pending = pendingPlayRef.current;
     if (pending) {
@@ -1477,7 +1547,7 @@ export default function App() {
         playRowRef.current(idx);
       }
     }
-  }, [active, rows, tracks, nextPick, pickRows, playingRow, settings.intros]);
+  }, [active, rows, tracks, nextPick, pickRows, playingRow, settings.intros, settings.pisadores, pisadorTick]);
 
   // Indice del reproductor -> lista y fila. Al llegar a una siguiente de otra
   // lista, esa lista pasa a ser la activa.
@@ -1492,6 +1562,8 @@ export default function App() {
     const startedId = virtIdsRef.current[i] ?? "";
     if (startedId && startedId !== lastStartedIdRef.current) {
       lastStartedIdRef.current = startedId;
+      if (pisadorPlanRef.current.has(startedId)) pisadorSinceRef.current = 0;
+      else pisadorSinceRef.current += 1;
       const ov = introPlanRef.current.get(startedId);
       if (ov) {
         introSinceRef.current = 0;

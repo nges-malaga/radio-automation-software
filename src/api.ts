@@ -939,3 +939,8 @@ export function vstLatencies(): Promise<Record<string, number>> {
 export function artistImage(name: string): Promise<string | null> {
   return invoke("artist_image", { name });
 }
+
+/** Pide a la nube un pisador (voz en off de Gemini) y lo guarda en el equipo. */
+export function pisadorGenerar(req: Record<string, unknown>): Promise<{ file: string; durationSecs: number; texto: string }> {
+  return invoke("pisador_generar", { req });
+}

@@ -24,6 +24,7 @@ import { MixerEmbedded } from "../MixerWindow";
 import { VstSettings } from "./VstSettings";
 import { asioDrivers } from "../nativeEngine";
 import { AiTab } from "./AiTab";
+import { PisadoresSection } from "./PisadoresSection";
 import { EventsTab } from "./EventsTab";
 import { VideoTab } from "./VideoTab";
 import { StreamingTab } from "./StreamingTab";
@@ -952,6 +953,8 @@ function AutoDjTab({
           </>
         )}
       </fieldset>
+
+      <PisadoresSection settings={s} onChange={onChange} />
 
       <fieldset className="fieldset">
         <legend>Idiomas</legend>

@@ -62,8 +62,26 @@ pub struct TrackInfo {
     pub media_type: String,
     /// Puntos de mezcla/fade puestos por el análisis (no a mano)
     pub markers_auto: bool,
-    /// Intro superpuesto (audio de un bloque de intros) sobre esta pista
+    /// Intro superpuesto (audio de un bloque de intros o pisador) sobre esta pista
     pub intro_overlay: Option<Overlay>,
+    /// Pisador del final: suena sobre el paso a la siguiente
+    pub outro_overlay: Option<Overlay>,
+}
+
+impl TrackInfo {
+    fn overlays(&self) -> impl Iterator<Item = &Overlay> {
+        self.intro_overlay.iter().chain(self.outro_overlay.iter())
+    }
+}
+
+/// Audios superpuestos de la pista que ya están cargados.
+fn ready_overlays(t: &TrackInfo, ld: &mut dyn Loader) -> Vec<(Overlay, Arc<Pcm>)> {
+    t.overlays()
+        .filter_map(|o| match ld.get(&o.as_track()) {
+            Load::Ready(p) => Some((o.clone(), p)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Audio que suena encima del hueco inicio→intro de una pista.
@@ -88,7 +106,7 @@ impl Overlay {
 /// Pide la pista y su intro, sin esperar.
 fn want_all(ld: &mut dyn Loader, t: &TrackInfo) {
     ld.want(t);
-    if let Some(o) = &t.intro_overlay {
+    for o in t.overlays() {
         ld.want(&o.as_track());
     }
 }
@@ -192,6 +210,8 @@ pub struct Player {
     /// Pistas que fallaron seguidas al intentar sonar (evita bucles)
     fail_streak: usize,
     events: Vec<Event>,
+    /// Superpuestos ya programados (o pasados) de la pista que suena
+    ovl_done: Vec<String>,
 }
 
 const SILENCE_SECONDS: f64 = 3.0;
@@ -217,6 +237,7 @@ impl Default for Player {
             silent_since: None,
             pending: None,
             fail_streak: 0,
+            ovl_done: Vec::new(),
             events: Vec::new(),
         }
     }
@@ -248,7 +269,7 @@ impl Player {
         };
         self.playlist = tracks;
         for t in self.playlist.iter_mut() {
-            if let Some(o) = t.intro_overlay.as_mut() {
+            for o in t.intro_overlay.iter_mut().chain(t.outro_overlay.iter_mut()) {
                 o.key = format!("ovl:{}", o.file);
             }
         }
@@ -459,10 +480,7 @@ impl Player {
                             self.events.push(Event::Index(self.index));
                         }
                         let delay = if fast { 0.03 } else { 0.05 };
-                        let ovl = track.intro_overlay.as_ref().and_then(|o| match ld.get(&o.as_track()) {
-                            Load::Ready(p) => Some(p),
-                            _ => None,
-                        });
+                        let ovl = ready_overlays(&track, ld);
                         self.start_deck(&track, pcm, at, delay, core, ovl);
                         if let Some(next) = self.playlist.get(idx + 1) {
                             want_all(ld, next);
@@ -507,7 +525,7 @@ impl Player {
         }
     }
 
-    fn start_deck(&mut self, track: &TrackInfo, pcm: Arc<Pcm>, position: f64, delay: f64, core: &mut PlayCore, ovl: Option<Arc<Pcm>>) {
+    fn start_deck(&mut self, track: &TrackInfo, pcm: Arc<Pcm>, position: f64, delay: f64, core: &mut PlayCore, ovl: Vec<(Overlay, Arc<Pcm>)>) {
         let dur = pcm.duration();
         let end = trim_end_of(track, dur);
         let start = trim_start_of(track).max((end - 0.3).min(position));
@@ -540,8 +558,15 @@ impl Player {
     }
 
     /// Programa el intro sobre la pista que arranca en `start_at` desde `from`.
-    fn add_overlay(&mut self, track: &TrackInfo, pcm: Option<Arc<Pcm>>, from: f64, start_at: u64, core: &mut PlayCore) {
-        let (Some(o), Some(pcm)) = (track.intro_overlay.as_ref(), pcm) else { return };
+    fn add_overlay(&mut self, _track: &TrackInfo, ovl: Vec<(Overlay, Arc<Pcm>)>, from: f64, start_at: u64, core: &mut PlayCore) {
+        self.ovl_done.clear();
+        for (o, pcm) in ovl {
+            self.add_one_overlay(&o, pcm, from, start_at, core);
+        }
+    }
+
+    fn add_one_overlay(&mut self, o: &Overlay, pcm: Arc<Pcm>, from: f64, start_at: u64, core: &mut PlayCore) {
+        self.ovl_done.push(o.key.clone());
         let delay = o.at - from;
         if delay < -0.05 {
             return; // ya se paso el momento
@@ -558,6 +583,21 @@ impl Player {
             gain: Env::constant(1.0),
             norm: (10f64.powf(o.gain_db / 20.0)).clamp(0.01, 16.0) as f32,
         });
+    }
+
+    /// Un pisador que llega con la pista ya sonando (se genera mientras
+    /// suena) se programa en cuanto está cargado, si aún no pasó su momento.
+    fn late_overlays(&mut self, d: &Deck, core: &mut PlayCore, ld: &mut dyn Loader) {
+        if self.paused_offset.is_some() || self.index < 0 {
+            return;
+        }
+        let Some(t) = self.playlist.get(self.index as usize) else { return };
+        let missing: Vec<Overlay> = t.overlays().filter(|o| !self.ovl_done.contains(&o.key)).cloned().collect();
+        for o in missing {
+            if let Load::Ready(p) = ld.get(&o.as_track()) {
+                self.add_one_overlay(&o, p, d.from, d.start_at, core);
+            }
+        }
     }
 
     fn mix_point_of(&self, idx: i64) -> f64 {
@@ -614,6 +654,7 @@ impl Player {
         }
         self.keep_cache(ld);
         let Some(mut d) = self.deck else { return };
+        self.late_overlays(&d, core, ld);
         let total = d.end - d.offset;
         let pos = self.deck_pos(&d, core);
         let remaining = d.end - pos;
@@ -803,10 +844,7 @@ impl Player {
             duration: dur,
             fade_out_set: false,
         });
-        let ovl = track.intro_overlay.as_ref().and_then(|o| match ld.get(&o.as_track()) {
-            Load::Ready(p) => Some(p),
-            _ => None,
-        });
+        let ovl = ready_overlays(&track, ld);
         self.add_overlay(&track, ovl, next_start, start_at, core);
         self.fading_until = Some(start_at + core.frames(overlap + 0.2));
         self.index = next as i64;
@@ -865,7 +903,7 @@ impl Player {
             let i = self.index as usize;
             for t in self.playlist.iter().skip(i).take(2) {
                 ids.push(t.id.as_str());
-                if let Some(o) = &t.intro_overlay {
+                for o in t.overlays() {
                     ids.push(o.key.as_str());
                 }
             }
