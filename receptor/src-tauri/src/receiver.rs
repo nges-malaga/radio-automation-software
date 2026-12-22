@@ -525,28 +525,42 @@ impl Receiver {
             }
             if cfg.fm.rds {
                 let m = self.meta.lock().unwrap_or_else(|e| e.into_inner());
-                let (ps, rt) = rds_texts(&cfg.fm, &m.name, m.song.as_ref());
+                let t = rds_texts(&cfg.fm, &m.name, m.song.as_ref());
                 drop(m);
-                crate::fm::set_rds_texto(&ps, &rt);
+                crate::fm::set_rds(t);
             }
             std::thread::sleep(Duration::from_secs(5));
         }
     }
 }
 
-/// Nombre (PS, 8 caracteres) y radiotexto (lo que suena) del RDS.
-pub fn rds_texts(fm: &crate::fm::FmConfig, station: &str, song: Option<&cloud::Song>) -> (String, String) {
+/// Lo que dice el RDS: nombre (PS, 8 caracteres), radiotexto con lo que
+/// suena, dónde van el título y el artista (RT+) y la zona horaria (CT).
+pub fn rds_texts(fm: &crate::fm::FmConfig, station: &str, song: Option<&cloud::Song>) -> crate::fm::RdsTexto {
     let base = if fm.rds_ps.trim().is_empty() { station } else { fm.rds_ps.as_str() };
     let mut ps: String = base.trim().to_uppercase().chars().take(8).collect();
     // Centrado en los 8 huecos, que es como se ve bien en las radios
     let pad = 8usize.saturating_sub(ps.chars().count());
     ps = format!("{}{}", " ".repeat(pad / 2), ps);
-    let rt = match song.filter(|_| fm.rds_rt) {
-        Some(s) if !s.artist.trim().is_empty() && !s.title.trim().is_empty() => format!("{} - {}", s.artist.trim(), s.title.trim()),
-        Some(s) if !s.title.trim().is_empty() => s.title.trim().to_string(),
-        _ => station.trim().to_string(),
-    };
-    (ps, rt.chars().take(64).collect())
+    let clip = |s: &str, n: usize| -> String { s.trim().chars().take(n).collect() };
+    let (mut rt, mut titulo, mut artista) = (clip(station, 64), None, None);
+    if let Some(s) = song.filter(|_| fm.rds_rt) {
+        let (a, t) = (s.artist.trim(), s.title.trim());
+        if !t.is_empty() && !a.is_empty() {
+            // El artista va primero; si no cabe todo, se recorta el título.
+            let a = clip(a, 40);
+            let la = a.chars().count();
+            let t = clip(t, 64 - la - 3);
+            rt = format!("{a} - {t}");
+            artista = Some((0, la));
+            titulo = Some((la + 3, t.chars().count()));
+        } else if !t.is_empty() {
+            rt = clip(t, 64);
+            titulo = Some((0, rt.chars().count()));
+        }
+    }
+    let utc_offset_min = chrono::Local::now().offset().local_minus_utc() / 60;
+    crate::fm::RdsTexto { ps, rt, titulo, artista, utc_offset_min }
 }
 
 /// Mensajes de FFmpeg y libsrt en cristiano (de varias líneas, el motivo más claro).

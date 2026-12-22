@@ -31,7 +31,8 @@ emisiones SRT con puertos distintos (y en cada receptor, «Señal del estudio»)
   emisor (salida plana) o el receptor (salida preenfatizada).
 - **Señal MPX**: lo anterior más el codificador estéreo (piloto 19 kHz,
   subportadora 38 kHz enganchada al piloto) y RDS opcional (57 kHz: código PI,
-  nombre de 8 letras, tipo de programa y radiotexto con lo que suena). Necesita
+  nombre de 8 letras, tipo de programa, radiotexto con lo que suena, RT+ con
+  artista y título por separado y la hora CT cada minuto, con hora NTP). Necesita
   una tarjeta que funcione a 192 kHz; la señal sale igual por los dos canales.
 
 ## FFmpeg

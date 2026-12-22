@@ -5,6 +5,7 @@
 #![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 
 mod fm;
+mod ntpclock;
 mod cloud;
 mod config;
 mod ffmpeg;
@@ -310,6 +311,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            ntpclock::start();
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let rx = Receiver::new(dir.clone());
             rx.start();

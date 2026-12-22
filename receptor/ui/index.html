@@ -308,6 +308,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
               </select></label>
             </div>
             <div class="line"><span class="lbl">Radiotexto con lo que suena</span><button class="sw" id="rdsRt" aria-label="Radiotexto"></button></div>
+            <div class="line"><span class="lbl">Artista y título por separado (RT+) <button class="ih" data-h="rtplus">i</button></span><button class="sw" id="rdsRtp" aria-label="RT+"></button></div>
+            <div class="line"><span class="lbl">Hora (CT) <button class="ih" data-h="rdsct">i</button></span><button class="sw" id="rdsCt" aria-label="Hora por RDS"></button></div>
             <div class="field">
               <span class="lbl">Nivel del RDS<span class="grow"></span><span id="rdsLvV" class="val"></span></span>
               <input type="range" id="rdsLv" min="2" max="6" step="0.5">
@@ -404,6 +406,8 @@ const HELP = {
   fmdrive: "Cuánto se empuja el audio contra el limitador. Más empuje = suena más fuerte y más comprimido; menos = más natural. 0 dB respeta el nivel que manda el estudio.",
   fmout: "Ajusta el nivel que entra al emisor para que la desviación quede en su sitio (±75 kHz). Se calibra una vez con el medidor de modulación del emisor y no se vuelve a tocar.",
   fmst: "Sin estéreo se emite en mono (sin piloto): llega algo más lejos y con menos ruido en recepción débil.",
+  rtplus: "Marca dentro del radiotexto dónde están el artista y el título, para que las radios modernas (coches, DAB/FM con pantalla) los muestren en su sitio y no como texto corrido.",
+  rdsct: "Manda la hora y la fecha al empezar cada minuto: muchas radios de coche se ponen en hora con ella. Sale de la hora de Internet (NTP) y la zona horaria de este equipo, con el cambio de verano incluido.",
   rds: "Datos que muestran las radios: el nombre de la emisora (8 letras), el radiotexto con lo que suena y el tipo de programa. El código PI identifica a la emisora y lo asigna la autoridad de telecomunicaciones; en España empieza por E.",
   auto: "Arranca el receptor al iniciar sesión en Windows, directamente en la bandeja del sistema. Cerrar la ventana no lo para: sigue recibiendo en la bandeja; para pararlo, «Salir» en su icono.",
 };
@@ -554,7 +558,7 @@ $("nfChips").onclick = (e) => {
 };
 
 // ---- Procesado FM
-const FM_DEF = { modo: "off", preenfasisUs: 50, preenfasisEn: "emisor", empujeDb: 0, salidaDb: 0, estereo: true, pilotoPct: 9, rds: false, rdsPi: "", rdsPs: "", rdsRt: true, rdsPty: 0, rdsPct: 4 };
+const FM_DEF = { modo: "off", preenfasisUs: 50, preenfasisEn: "emisor", empujeDb: 0, salidaDb: 0, estereo: true, pilotoPct: 9, rds: false, rdsPi: "", rdsPs: "", rdsRt: true, rdsPty: 0, rdsPct: 4, rdsCt: true, rdsRtplus: true };
 const fmc = () => Object.assign({}, FM_DEF, S.fm || {});
 const saveFm = (patch) => save({ fm: Object.assign(fmc(), patch) }, "fmErr");
 const dbTxt = (g) => (g > 0 ? "+" : "") + Number(g).toFixed(1) + " dB";
@@ -576,6 +580,9 @@ function renderFm() {
   if (document.activeElement !== $("rdsPs")) $("rdsPs").value = f.rdsPs;
   $("rdsPty").value = String(f.rdsPty);
   $("rdsRt").classList.toggle("on", !!f.rdsRt);
+  $("rdsRtp").classList.toggle("on", !!f.rdsRtplus);
+  $("rdsRtp").disabled = !f.rdsRt;
+  $("rdsCt").classList.toggle("on", !!f.rdsCt);
   $("rdsLv").value = f.rdsPct; $("rdsLvV").textContent = f.rdsPct + " %";
   $("fmNote").textContent = f.modo === "mpx"
     ? "La señal MPX sale igual por los dos canales de la tarjeta: conecta uno a la entrada MPX del emisor."
@@ -596,6 +603,8 @@ $("rdsPi").onchange = () => { const v = $("rdsPi").value.trim().toUpperCase(); c
 $("rdsPs").onchange = () => saveFm({ rdsPs: $("rdsPs").value });
 $("rdsPty").onchange = () => saveFm({ rdsPty: Number($("rdsPty").value) });
 $("rdsRt").onclick = () => saveFm({ rdsRt: !fmc().rdsRt });
+$("rdsRtp").onclick = () => saveFm({ rdsRtplus: !fmc().rdsRtplus });
+$("rdsCt").onclick = () => saveFm({ rdsCt: !fmc().rdsCt });
 $("rdsLv").oninput = () => { $("rdsLvV").textContent = $("rdsLv").value + " %"; };
 $("rdsLv").onchange = () => saveFm({ rdsPct: Number($("rdsLv").value) });
 async function save(patch, errId = "credErr") {

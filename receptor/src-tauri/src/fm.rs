@@ -44,6 +44,10 @@ pub struct FmConfig {
     pub rds_pty: u8,
     /// RDS en % de la desviación (3–5 lo normal)
     pub rds_pct: f32,
+    /// Hora (CT, grupo 4A) cada minuto
+    pub rds_ct: bool,
+    /// RT+ (artista y título por separado, grupos 3A + 11A)
+    pub rds_rtplus: bool,
 }
 
 impl Default for FmConfig {
@@ -62,6 +66,8 @@ impl Default for FmConfig {
             rds_rt: true,
             rds_pty: 0,
             rds_pct: 4.0,
+            rds_ct: true,
+            rds_rtplus: true,
         }
     }
 }
@@ -80,13 +86,70 @@ impl FmConfig {
 pub struct RdsTexto {
     pub ps: String,
     pub rt: String,
+    /// RT+: (inicio, longitud) del título y del artista dentro de `rt`, en caracteres
+    pub titulo: Option<(usize, usize)>,
+    pub artista: Option<(usize, usize)>,
+    /// Desfase de la hora local respecto a UTC, en minutos (para el CT)
+    pub utc_offset_min: i32,
 }
-pub static RDS_TEXTO: Mutex<RdsTexto> = Mutex::new(RdsTexto { ps: String::new(), rt: String::new() });
+pub static RDS_TEXTO: Mutex<RdsTexto> =
+    Mutex::new(RdsTexto { ps: String::new(), rt: String::new(), titulo: None, artista: None, utc_offset_min: 0 });
 
+#[cfg(test)]
 pub fn set_rds_texto(ps: &str, rt: &str) {
     let mut t = RDS_TEXTO.lock().unwrap_or_else(|e| e.into_inner());
     t.ps = ps.to_string();
     t.rt = rt.to_string();
+    t.titulo = None;
+    t.artista = None;
+}
+
+pub fn set_rds(t: RdsTexto) {
+    *RDS_TEXTO.lock().unwrap_or_else(|e| e.into_inner()) = t;
+}
+
+/// Grupo 4A (hora y fecha): `utc_ms` en epoch y el desfase local en minutos.
+pub fn ct_group(pi: u16, tp_pty: u16, utc_ms: i64, offset_min: i32) -> [u16; 4] {
+    let secs = utc_ms.div_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    let mjd = (days + 40_587) as u32;
+    let hour = (sod / 3600) as u32;
+    let min = ((sod % 3600) / 60) as u32;
+    let half_hours = (offset_min.unsigned_abs() / 30).min(31);
+    let sign = (offset_min < 0) as u32;
+    let b = (4 << 12) | tp_pty | ((mjd >> 15) & 0x3) as u16;
+    let c = (((mjd & 0x7FFF) << 1) | ((hour >> 4) & 1)) as u16;
+    let d = (((hour & 0xF) << 12) | (min << 6) | (sign << 5) | half_hours) as u16;
+    [pi, b, c, d]
+}
+
+/// Identificador de aplicación de RT+ y su grupo (11A).
+pub const RTPLUS_AID: u16 = 0x4BD7;
+const RTPLUS_GROUP: u16 = 11;
+const RTP_TITLE: u16 = 1;
+const RTP_ARTIST: u16 = 4;
+
+/// Grupo 3A: anuncia que RT+ va en los grupos 11A.
+pub fn rtplus_announce(pi: u16, tp_pty: u16) -> [u16; 4] {
+    let b = (3 << 12) | tp_pty | (RTPLUS_GROUP << 1);
+    [pi, b, 0x0000, RTPLUS_AID]
+}
+
+/// Grupo 11A con las dos etiquetas (título y artista).
+pub fn rtplus_tags(pi: u16, tp_pty: u16, toggle: bool, running: bool, t1: Option<(usize, usize)>, t2: Option<(usize, usize)>) -> [u16; 4] {
+    let (ty1, s1, l1) = match t1 {
+        Some((s, l)) if l > 0 && s < 64 => (RTP_TITLE, s as u16, (l.min(64 - s) - 1) as u16),
+        _ => (0, 0, 0),
+    };
+    let (ty2, s2, l2) = match t2 {
+        Some((s, l)) if l > 0 && s < 64 => (RTP_ARTIST, s as u16, (l.min(32).min(64 - s) - 1) as u16),
+        _ => (0, 0, 0),
+    };
+    let b = (RTPLUS_GROUP << 12) | tp_pty | ((toggle as u16) << 4) | ((running as u16) << 3) | ((ty1 >> 3) & 0x7);
+    let c = ((ty1 & 0x7) << 13) | ((s1 & 0x3F) << 7) | ((l1 & 0x3F) << 1) | ((ty2 >> 5) & 1);
+    let d = ((ty2 & 0x1F) << 11) | ((s2 & 0x3F) << 5) | (l2 & 0x1F);
+    [pi, b, c, d]
 }
 
 // ------------------------------------------------------------ filtros
@@ -323,17 +386,30 @@ fn rds_text(s: &str, len: usize) -> Vec<u8> {
     v
 }
 
-/// Genera la secuencia de bits (grupos 0A con el nombre y 2A con el radiotexto).
+/// Genera la secuencia de bits: 0A (nombre), 2A (radiotexto), 4A (hora, cada
+/// minuto) y 3A + 11A (RT+).
 pub struct RdsBits {
     pi: u16,
     pty: u16,
     stereo: bool,
     ps: Vec<u8>,
     rt: Vec<u8>,
+    /// Segmentos de 4 caracteres que hay que mandar (hasta el fin de texto)
+    rt_segs: usize,
     rt_on: bool,
+    ct_on: bool,
+    rtp_on: bool,
     ab: bool,
     last_rt: String,
+    tags: (Option<(usize, usize)>, Option<(usize, usize)>),
+    rtp_toggle: bool,
+    offset_min: i32,
+    last_minute: i64,
     group: u32,
+    ps_seg: u16,
+    rt_seg: u16,
+    /// Reloj (epoch ms) para el CT; en las pruebas se fija
+    clock: fn() -> i64,
     bits: Vec<u8>,
     pos: usize,
 }
@@ -347,10 +423,20 @@ impl RdsBits {
             stereo: cfg.estereo,
             ps: rds_text("", 8),
             rt: rds_text("", 64),
+            rt_segs: 16,
             rt_on: cfg.rds_rt,
+            ct_on: cfg.rds_ct,
+            rtp_on: cfg.rds_rt && cfg.rds_rtplus,
             ab: false,
             last_rt: String::new(),
+            tags: (None, None),
+            rtp_toggle: false,
+            offset_min: 0,
+            last_minute: -1,
             group: 0,
+            ps_seg: 0,
+            rt_seg: 0,
+            clock: crate::ntpclock::now_ms,
             bits: Vec::new(),
             pos: 0,
         }
@@ -359,27 +445,56 @@ impl RdsBits {
     fn refresh(&mut self) {
         let Ok(t) = RDS_TEXTO.try_lock() else { return };
         self.ps = rds_text(&t.ps, 8);
+        self.offset_min = t.utc_offset_min;
         if t.rt != self.last_rt {
             self.last_rt = t.rt.clone();
             self.rt = rds_text(&t.rt, 64);
-            let n = t.rt.chars().count();
+            let n = t.rt.chars().count().min(64);
             if n < 64 {
                 self.rt[n] = 0x0D; // fin del texto
             }
+            self.rt_segs = ((n + 1).div_ceil(4)).clamp(1, 16);
+            self.rt_seg = 0;
             self.ab = !self.ab; // los receptores borran el texto anterior
+            self.tags = (t.titulo, t.artista);
+            self.rtp_toggle = !self.rtp_toggle; // cambio de canción
         }
     }
 
     fn next_group(&mut self) -> [u16; 4] {
-        // Cada 8 grupos: 4 de nombre (0A) y 4 de radiotexto (2A).
         let g = self.group;
         self.group = self.group.wrapping_add(1);
-        if g % 8 == 0 {
+        if g % 4 == 0 {
             self.refresh();
         }
         let tp_pty = self.pty << 5;
-        if !self.rt_on || g % 8 < 4 {
-            let seg = (g % 4) as u16;
+        // Hora: en cuanto empieza un minuto nuevo.
+        if self.ct_on {
+            let now = (self.clock)();
+            let minute = now.div_euclid(60_000);
+            if minute != self.last_minute {
+                let first = self.last_minute < 0;
+                self.last_minute = minute;
+                // Al arrancar no se manda a mitad de minuto: espera al siguiente.
+                if !first {
+                    return ct_group(self.pi, tp_pty, minute * 60_000, self.offset_min);
+                }
+            }
+        }
+        // Ciclo de 16 grupos (~1,4 s): nombre, radiotexto y, al final, RT+.
+        let k = g % 16;
+        let rtp = self.rtp_on && self.tags != (None, None);
+        if k == 15 && rtp {
+            return if (g / 16) % 2 == 0 {
+                rtplus_tags(self.pi, tp_pty, self.rtp_toggle, true, self.tags.0, self.tags.1)
+            } else {
+                rtplus_announce(self.pi, tp_pty)
+            };
+        }
+        let es_ps = !self.rt_on || matches!(k, 0..=3 | 8..=11);
+        if es_ps {
+            let seg = self.ps_seg;
+            self.ps_seg = (self.ps_seg + 1) % 4;
             // DI: el bit d0 (estéreo) va en el segmento 3
             let di = if seg == 3 && self.stereo { 1 } else { 0 };
             let b = tp_pty | (1 << 3) /* música */ | (di << 2) | seg;
@@ -387,7 +502,8 @@ impl RdsBits {
             let d = ((self.ps[seg as usize * 2] as u16) << 8) | self.ps[seg as usize * 2 + 1] as u16;
             [self.pi, b, c, d]
         } else {
-            let seg = ((g / 8 * 4 + g % 4) % 16) as u16;
+            let seg = self.rt_seg;
+            self.rt_seg = (self.rt_seg + 1) % self.rt_segs as u16;
             let b = (2 << 12) | tp_pty | ((self.ab as u16) << 4) | seg;
             let i = seg as usize * 4;
             let c = ((self.rt[i] as u16) << 8) | self.rt[i + 1] as u16;
@@ -647,7 +763,7 @@ mod tests {
     #[test]
     fn rds_grupos_y_texto() {
         set_rds_texto("NGRADIO", "Canción de prueba");
-        let cfg = FmConfig { rds: true, rds_pi: "E2A1".into(), ..Default::default() };
+        let cfg = FmConfig { rds: true, rds_pi: "E2A1".into(), rds_ct: false, ..Default::default() };
         let mut b = RdsBits::new(&cfg);
         let g0 = b.next_group();
         assert_eq!(g0[0], 0xE2A1);
@@ -686,7 +802,7 @@ mod tests {
 
     #[test]
     fn mpx_piloto_estereo_y_rds() {
-        let cfg = FmConfig { modo: "mpx".into(), rds: true, rds_pi: "E2A1".into(), ..Default::default() };
+        let cfg = FmConfig { modo: "mpx".into(), rds: true, rds_pi: "E2A1".into(), rds_ct: false, ..Default::default() };
         let mut m = Mpx::new(&cfg);
         let mut i = 0usize;
         let mut out = Vec::new();
@@ -725,7 +841,7 @@ mod tests {
     fn rds_se_puede_decodificar() {
         // Se demodula el MPX, se leen los símbolos bifase y se deshace el
         // diferencial: tienen que salir los mismos bits que genera RdsBits.
-        let cfg = FmConfig { modo: "mpx".into(), rds: true, rds_pi: "E2A1".into(), ..Default::default() };
+        let cfg = FmConfig { modo: "mpx".into(), rds: true, rds_pi: "E2A1".into(), rds_ct: false, ..Default::default() };
         let mut m = Mpx::new(&cfg);
         set_rds_texto("NGRADIO", "Canción de prueba");
         let mut esperado = RdsBits::new(&cfg);
@@ -755,6 +871,74 @@ mod tests {
             }
         }
         assert_eq!(errores, 0, "bits mal: {errores} de {nbits}");
+    }
+
+    #[test]
+    fn ct_codifica_fecha_y_hora() {
+        // 2026-12-22 19:05 UTC, España en invierno (+60 min)
+        let ms = 1_797_966_300_000i64; // comprobado abajo
+        let g = ct_group(0xE2A1, 10 << 5, ms, 60);
+        assert_eq!(g[1] >> 12, 4);
+        assert_eq!(g[1] & (1 << 11), 0, "versión A");
+        let mjd = (((g[1] & 3) as u32) << 15) | (g[2] >> 1) as u32;
+        let hour = (((g[2] & 1) as u32) << 4) | (g[3] >> 12) as u32;
+        let min = ((g[3] >> 6) & 0x3F) as u32;
+        let off = (g[3] & 0x1F) as i32 * if g[3] & 0x20 != 0 { -30 } else { 30 };
+        // MJD 61396 = 22-12-2026 (51544 era el 1-1-2000; 9852 días después)
+        assert_eq!(mjd, 51_544 + 9_852);
+        assert_eq!((hour, min, off), (19, 5, 60));
+        assert_eq!(ms / 86_400_000, 20_809, "22-12-2026 en días desde 1970");
+        // Desfase negativo (América): signo y medias horas
+        let g2 = ct_group(0, 0, ms, -300);
+        assert_eq!(g2[3] & 0x3F, 0x20 | 10);
+    }
+
+    #[test]
+    fn ct_se_manda_al_cambiar_de_minuto() {
+        use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
+        static T: AtomicI64 = AtomicI64::new(0);
+        T.store(1_797_966_300_000 + 30_000, Relaxed);
+        let cfg = FmConfig { rds: true, rds_pi: "E2A1".into(), ..Default::default() };
+        let mut b = RdsBits::new(&cfg);
+        b.clock = || T.load(Relaxed);
+        // A mitad de minuto no se manda (al arrancar)
+        for _ in 0..20 {
+            assert_ne!(b.next_group()[1] >> 12, 4);
+        }
+        T.store(1_797_966_360_000 + 40, Relaxed);
+        let g = b.next_group();
+        assert_eq!(g[1] >> 12, 4, "en el minuto nuevo va el CT");
+        assert_eq!((g[3] >> 6) & 0x3F, 6);
+        for _ in 0..20 {
+            assert_ne!(b.next_group()[1] >> 12, 4, "solo una vez por minuto");
+        }
+    }
+
+    #[test]
+    fn rtplus_marca_titulo_y_artista() {
+        let rt = "Marcos Witt - Tu fidelidad";
+        set_rds(RdsTexto { ps: "NGRADIO".into(), rt: rt.into(), titulo: Some((14, 12)), artista: Some((0, 11)), utc_offset_min: 60 });
+        let cfg = FmConfig { rds: true, rds_pi: "E2A1".into(), rds_ct: false, ..Default::default() };
+        let mut b = RdsBits::new(&cfg);
+        let grupos: Vec<[u16; 4]> = (0..64).map(|_| b.next_group()).collect();
+        let anuncio = grupos.iter().find(|g| g[1] >> 12 == 3).expect("hay 3A");
+        assert_eq!(anuncio[3], RTPLUS_AID);
+        assert_eq!(anuncio[1] & 0x1F, 11 << 1, "en los grupos 11A");
+        let t = grupos.iter().find(|g| g[1] >> 12 == 11).expect("hay 11A");
+        let ty1 = (((t[1] & 7) as u16) << 3) | (t[2] >> 13);
+        let s1 = (t[2] >> 7) & 0x3F;
+        let l1 = ((t[2] >> 1) & 0x3F) + 1;
+        let ty2 = (((t[2] & 1) as u16) << 5) | (t[3] >> 11);
+        let s2 = (t[3] >> 5) & 0x3F;
+        let l2 = (t[3] & 0x1F) + 1;
+        assert_eq!((ty1, s1, l1), (1, 14, 12));
+        assert_eq!((ty2, s2, l2), (4, 0, 11));
+        assert_ne!(t[1] & (1 << 3), 0, "running");
+        let chars: Vec<char> = rt.chars().collect();
+        assert_eq!(chars[14..26].iter().collect::<String>(), "Tu fidelidad");
+        // El radiotexto solo manda los segmentos necesarios (26 + fin = 7)
+        let segs: std::collections::BTreeSet<u16> = grupos.iter().filter(|g| g[1] >> 12 == 2).map(|g| g[1] & 0xF).collect();
+        assert_eq!(segs.len(), 7);
     }
 
     #[test]
