@@ -478,12 +478,14 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// La portada pertenece al album, no a la cancion. Todas las pistas del
-/// mismo album comparten un unico archivo en `covers/`. Sin album no hay
-/// forma de agrupar, asi que se guarda una por cancion.
+/// La portada de la música pertenece al album: todas las pistas del mismo
+/// album comparten un unico archivo en `covers/`. Lo que no es música
+/// (programas, cuñas, jingles…) lleva cada uno la suya aunque compartan
+/// album (p. ej. todos los episodios de un programa). Sin album no hay forma
+/// de agrupar, asi que tambien se guarda una por cancion.
 fn cover_key(track: &Track) -> String {
     let album = normalize_cover_album(&track.album);
-    if album.is_empty() {
+    if album.is_empty() || !track.media_type.trim().is_empty() {
         format!("track-{}", track.id)
     } else {
         format!("album-{:016x}", fnv1a(album.as_bytes()))
@@ -629,7 +631,23 @@ fn sync_album_cover(data_dir: &Path, tracks: &mut [Track], key: &str) -> bool {
         Some((_, name)) => Some(name),
         None => {
             let mut chosen = None;
+            // Una portada propia (programas): primero la que traiga su archivo;
+            // la que tenía hasta ahora podía ser la compartida del album.
+            if key.starts_with("track-") {
+                for &index in &indices {
+                    let path = PathBuf::from(tracks[index].file.trim());
+                    if path.is_file() {
+                        if let Some(name) = extract_cover(data_dir, &path, key) {
+                            chosen = Some(name);
+                            break;
+                        }
+                    }
+                }
+            }
             for &index in &indices {
+                if chosen.is_some() {
+                    break;
+                }
                 if let Some(name) = copy_cover_to_key(data_dir, &tracks[index].cover, key) {
                     chosen = Some(name);
                     break;
@@ -3124,6 +3142,19 @@ mod tests {
             cover_checked: true,
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn programas_del_mismo_album_tienen_portada_propia() {
+        let mut a = track("p1", "De huérfano a hijo", "");
+        let mut b = track("p2", "De huérfano a hijo", "");
+        a.media_type = "programa".into();
+        b.media_type = "programa".into();
+        assert_ne!(cover_key(&a), cover_key(&b));
+        assert_eq!(cover_key(&a), "track-p1");
+        let m1 = track("m1", "Álbum", "");
+        let m2 = track("m2", "Álbum", "");
+        assert_eq!(cover_key(&m1), cover_key(&m2), "la música sigue compartiendo");
     }
 
     #[test]
