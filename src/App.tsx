@@ -73,6 +73,7 @@ import type {
 } from "./types";
 import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
+import { moveRow, posToRow, rowToPos } from "./rowpos";
 import { elegirSlot, overlayDe, peticion, pisadoresDe, puntoSalida, type PisadorAudio, type PisadorSlot } from "./pisadores";
 import { pisadorGenerar } from "./api";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
@@ -2149,8 +2150,12 @@ export default function App() {
       // La que suena sigue marcada en su sitio nuevo sin esperar al reproductor
       // (si no, durante un instante la lista y el AutoDJ ven la fila equivocada).
       if (listId === activeIdRef.current && playingRowRef.current >= 0) {
-        const playingId = pl.trackIds[playingRowRef.current];
-        const now = playingId ? nearestIndex(ids, playingId, playingRowRef.current) : -1;
+        // playingRow es número de fila (no posición en la lista guardada).
+        const byId = new Map(tracksRef.current.map((t) => [t.id, t]));
+        const oldPos = rowToPos(pl.trackIds, byId, playingRowRef.current);
+        const playingId = pl.trackIds[oldPos];
+        const newPos = playingId ? nearestIndex(ids, playingId, oldPos) : -1;
+        const now = newPos >= 0 ? posToRow(ids, byId, newPos) : -1;
         if (now >= 0 && now !== playingRowRef.current) {
           playingRowRef.current = now;
           setPlayingRow(now);
@@ -2193,7 +2198,9 @@ export default function App() {
    */
   const placeIds = (cur: string[], add: string[], at: number, listId: string): string[] => {
     const playingId =
-      listId === activeIdRef.current && playingRowRef.current >= 0 ? cur[playingRowRef.current] : undefined;
+      listId === activeIdRef.current && playingRowRef.current >= 0
+        ? cur[rowToPos(cur, tracksRef.current, playingRowRef.current)]
+        : undefined;
     const moving = new Set(add.filter((id) => id !== playingId));
     let to = Math.max(0, Math.min(cur.length, at));
     const kept: string[] = [];
@@ -2269,7 +2276,8 @@ export default function App() {
   const dropTrackAt = useCallback(
     (trackId: string, at: number) => {
       const listId = viewIdRef.current;
-      void mutateView((ids) => placeIds(ids, [trackId], at, listId));
+      // `at` es número de fila: se pasa a posición en la lista guardada.
+      void mutateView((ids) => placeIds(ids, [trackId], rowToPos(ids, tracksRef.current, at), listId));
     },
     [mutateView],
   );
@@ -2509,7 +2517,10 @@ export default function App() {
         }
         return;
       }
-      void mutateView((ids) => ids.filter((_, idx) => idx !== i));
+      void mutateView((ids) => {
+        const k = rowToPos(ids, tracksRef.current, i);
+        return ids.filter((_, idx) => idx !== k);
+      });
     },
     [mutateView, showToast],
   );
@@ -2561,7 +2572,7 @@ export default function App() {
     setRemoveAfter(null);
     void mutateById(listId, (ids) => {
       // Quita la aparicion que ya no suena (la anterior a la actual si se repite).
-      const cur = active?.id === listId && playingRow >= 0 ? playingRow : ids.length;
+      const cur = active?.id === listId && playingRow >= 0 ? rowToPos(ids, tracksRef.current, playingRow) : ids.length;
       let at = -1;
       for (let k = Math.min(cur, ids.length - 1); k >= 0; k -= 1) {
         if (ids[k] === trackId) {
@@ -2576,12 +2587,9 @@ export default function App() {
 
   const reorderRow = useCallback(
     (from: number, to: number) => {
-      void mutateView((ids) => {
-        const copy = [...ids];
-        const [moved] = copy.splice(from, 1);
-        copy.splice(Math.max(0, Math.min(copy.length, to)), 0, moved);
-        return copy;
-      });
+      // `from` y `to` son filas (to = sitio final de la fila movida). Se mueve
+      // la pista de verdad, saltando las que no se ven (desactivadas o borradas).
+      void mutateView((ids) => moveRow(ids, tracksRef.current, from, to));
     },
     [mutateView],
   );
@@ -4117,10 +4125,10 @@ export default function App() {
           });
           void mutateList((ids) => {
             const copy = [...ids];
-            const playingId = playingRowRef.current >= 0 ? ids[playingRowRef.current] : undefined;
             // Posición real de la que suena (no la primera vez que sale su id:
             // una cuña puede estar varias veces en la lista).
-            let pIdx = playingRowRef.current;
+            let pIdx = playingRowRef.current >= 0 ? rowToPos(ids, tracksRef.current, playingRowRef.current) : -1;
+            const playingId = pIdx >= 0 ? ids[pIdx] : undefined;
             for (const id of picked) {
               if (id === playingId || copy.slice(pIdx + 1).includes(id)) continue; // ya está por sonar
               // Estaba entre las emitidas: se mueve al final (una lista no repite pistas).
@@ -4508,11 +4516,17 @@ export default function App() {
           const pick = nextPickRef.current;
           if (pick) {
             setNextPick(null);
-            return void mutateById(pick.listId, (ids) => ids.filter((_, k) => k !== pick.index));
+            return void mutateById(pick.listId, (ids) => {
+              const k = rowToPos(ids, tracksRef.current, pick.index);
+              return ids.filter((_, x) => x !== k);
+            });
           }
           const i = playingRowRef.current + 1;
           if (playingRowRef.current < 0 || i >= rowsRef.current.length) return;
-          return void mutateList((ids) => ids.filter((_, k) => k !== i));
+          return void mutateList((ids) => {
+            const k = rowToPos(ids, tracksRef.current, i);
+            return ids.filter((_, x) => x !== k);
+          });
         }
         // Cue desde el iPad: suena por el canal del cue de Studio.
         case "cue-row": return previewRow(n(0));
