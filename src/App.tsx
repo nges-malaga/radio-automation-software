@@ -5182,7 +5182,19 @@ export default function App() {
 
   // ---- El directo para los estaciones de trabajo: qué suena, la lista en
   // antena y por dónde va (al cambiar algo y cada 10 s).
-  const liveKey = `${activeId}|${rows.map((r) => r.id).join(",")}|${playingRow}|${paused}|${nextPick?.index ?? -1}|${autopilotOn}|${settings.liveMode}`;
+  const liveKey = `${activeId}|${rows.map((r) => r.id).join(",")}|${playingRow}|${paused}|${nextPick?.index ?? -1}|${autopilotOn}|${settings.liveMode}|${settings.liveProgramId ?? ""}`;
+  const listenersRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (workstation) return;
+    // Oyentes para la web y la app (vía la nube)
+    const loadListeners = () =>
+      void invoke<{ total: number; configured: boolean; error: string }>("listeners_now")
+        .then((v) => (listenersRef.current = v.configured && !v.error ? v.total : undefined))
+        .catch(() => undefined);
+    loadListeners();
+    const tl = window.setInterval(loadListeners, 10_000);
+    return () => window.clearInterval(tl);
+  }, [workstation]);
   useEffect(() => {
     if (workstation) return;
     const send = () => {
@@ -5207,6 +5219,8 @@ export default function App() {
         live: settingsRef.current.liveMode,
         title: i >= 0 ? (r[i]?.title ?? "") : "",
         artist: i >= 0 ? (r[i]?.artist ?? "") : "",
+        program: settingsRef.current.liveMode ? (settingsRef.current.liveProgramId ?? "") : "",
+        listeners: listenersRef.current,
       });
     };
     const first = window.setTimeout(send, 300);

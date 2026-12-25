@@ -102,6 +102,10 @@ export interface LiveState {
   live: boolean;
   title: string;
   artist: string;
+  /** Programa en antena en modo LIVE (id de Ajustes › Programas), "" si no */
+  program?: string;
+  /** Oyentes ahora (Icecast/StreamCore), si se conocen */
+  listeners?: number;
 }
 
 /**
