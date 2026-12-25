@@ -13,6 +13,7 @@ import { DeckZone } from "../components/DeckZone";
 import { PlaylistZone } from "../components/PlaylistZone";
 import { PlayerBar } from "../components/PlayerBar";
 import { AudienceModal } from "../components/Audience";
+import { LiveCheckModal } from "../components/LiveCheckModal";
 import type { Block, PlaylistRow, Settings } from "../types";
 
 /** Lo que publica Studio para el mando (ver App.tsx, «Mando (iPad)»). */
@@ -52,10 +53,25 @@ type LiveSnap = {
   autoEventLabel: string | null;
   talkReady?: boolean;
   talkOn?: boolean;
+  liveCheck?: { deadline: number; total: number } | null;
 };
 
 const run = (what: string, ...args: unknown[]) =>
   void callMain("mandoDo", what, args).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+
+/** «¿Sigues ahí?» también en el mando: se contesta desde el móvil. */
+function MandoLiveCheck({ snap }: { snap: LiveSnap }) {
+  if (!snap.liveCheck) return null;
+  return (
+    <LiveCheckModal
+      deadline={snap.liveCheck.deadline}
+      total={snap.liveCheck.total}
+      program=""
+      onContinue={() => run("liveCheck", "continue")}
+      onEnd={() => run("liveCheck", "end")}
+    />
+  );
+}
 
 /** Directo en el mando: programa, lo que suena, la playlist y el transporte, como en Studio. */
 export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => void; view?: "live" | "programs" }) {
@@ -132,6 +148,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   };
   return (
     <div className="mando-live">
+      <MandoLiveCheck snap={snap} />
       <div className="mando-live-top">
         <div className="mando-live-head">
         {tabs}
@@ -326,6 +343,7 @@ function PhoneLive({
   }
   return (
     <div className="mph">
+      <MandoLiveCheck snap={snap} />
       <div className="mph-tabs">{tabs}</div>
 
       <section className="mph-card mph-now">

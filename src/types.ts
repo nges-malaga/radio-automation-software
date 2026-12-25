@@ -163,8 +163,9 @@ export function chapterAt(t: Pick<Track, "chapters">, fileSecs: number): TrackCh
 }
 
 /** Grabación de los directos */
-/** «¿Sigues ahí?»: en directo, a las en punto y a las y media se pide
- *  confirmación; si nadie responde, se sale del LIVE y sigue la automatización. */
+/** «¿Sigues ahí?»: en directo se pide confirmación pasados 10 min del final
+ *  del horario del programa (o a los 60 min si no tiene horario) y luego cada
+ *  15 min; si nadie responde, se sale del LIVE y sigue la automatización. */
 export interface LiveCheckSettings {
   enabled: boolean;
   /** Segundos de cuenta atrás */
@@ -1001,6 +1002,8 @@ export interface Program {
   cover: string;
   /** Hora de inicio prevista ("22:00"); vacio = sin hora */
   startsAt: string;
+  /** Horario (días, inicio y fin): dentro de él no salta «¿Sigues ahí?» */
+  schedules?: ScheduleBlock[];
   enabled: boolean;
   /** Lista a la que van las grabaciones de este programa; vacío = la general */
   recordBlockId?: string;

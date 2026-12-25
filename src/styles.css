@@ -5804,3 +5804,8 @@ label .help-inline { margin-left: 6px; }
 .block-sep-input:focus { border-color: var(--accent); }
 /* Librería: las filas se pintan solo cuando están a la vista */
 .nrow { content-visibility: auto; contain-intrinsic-size: auto 40px; }
+
+/* «¿Sigues ahí?» en su propia ventana (siempre encima) */
+body.lcheck-win { background: #0b0d12; }
+body.lcheck-win .lcheck-back { padding: 0; background: transparent; backdrop-filter: none; }
+body.lcheck-win .lcheck { width: 100%; height: 100vh; border-radius: 0; display: flex; flex-direction: column; justify-content: center; }

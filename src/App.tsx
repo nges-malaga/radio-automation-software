@@ -73,6 +73,7 @@ import type {
 } from "./types";
 import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
+import { LIVE_CHECK_REPEAT_MS, firstAsk, nextAsk } from "./livecheck";
 import { moveRow, posToRow, rowToPos } from "./rowpos";
 import { elegirSlot, overlayDe, peticion, pisadoresDe, puntoSalida, type PisadorAudio, type PisadorSlot } from "./pisadores";
 import { pisadorGenerar } from "./api";
@@ -112,7 +113,9 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { NativeAppFeed } from "./nativeFeed";
 import { NativePlayer, type RelayState } from "./nativeEngine";
 import {
+  closeLiveCheckWindow,
   closeNowPlayingOut,
+  openLiveCheckWindow,
   closeVideoOut,
   openNowPlayingOut,
   openToolWindow,
@@ -3719,34 +3722,42 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autopilotOn, active?.id, settings.campaigns]);
 
-  // «¿Sigues ahí?»: en directo, a las en punto y a las y media se pide
-  // confirmación con cuenta atrás; sin respuesta, fuera del LIVE y vuelve la automatización.
+  // «¿Sigues ahí?»: en directo no se pregunta dentro del horario del programa;
+  // pasados 10 min de su final (o a los 60 min si no tiene horario) sale el aviso,
+  // y tras «Sigo», cada 15 min. Sin respuesta, fuera del LIVE y vuelve la automatización.
   const [liveCheck, setLiveCheck] = useState<{ deadline: number; total: number } | null>(null);
-  const liveOnAt = useRef(Date.now());
-  const liveCheckKey = useRef("");
+  const nextAskRef = useRef(Number.POSITIVE_INFINITY);
+  const liveProgramOf = (s: Settings) => (s.programs ?? []).find((pr) => pr.id === s.liveProgramId) ?? null;
   useEffect(() => {
-    if (settings.liveMode) liveOnAt.current = Date.now();
-    else setLiveCheck(null);
-  }, [settings.liveMode]);
+    if (settings.liveMode) nextAskRef.current = firstAsk(liveProgramOf(settingsRef.current), new Date());
+    else {
+      nextAskRef.current = Number.POSITIVE_INFINITY;
+      setLiveCheck(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.liveMode, settings.liveProgramId]);
   useEffect(() => {
     const tick = () => {
       const s = settingsRef.current;
       const cfg = { ...LIVE_CHECK_DEFAULTS, ...(s.liveCheck ?? {}) };
       if (!s.liveMode || !cfg.enabled || s.stationMode === "workstation") return;
       const now = new Date();
-      const m = now.getMinutes();
-      if (m !== 0 && m !== 30) return;
-      const key = `${dayKey(now)} ${now.getHours()}:${m}`;
-      if (liveCheckKey.current === key) return;
-      liveCheckKey.current = key;
-      // Recién empezado el directo, no se pregunta.
-      if (Date.now() - liveOnAt.current < 5 * 60_000) return;
+      nextAskRef.current = nextAsk(liveProgramOf(s), now, nextAskRef.current);
+      if (now.getTime() < nextAskRef.current) return;
+      nextAskRef.current = Number.POSITIVE_INFINITY; // hasta que se conteste
       const secs = Math.max(10, cfg.seconds || 60);
       setLiveCheck((c) => c ?? { deadline: Date.now() + secs * 1000, total: secs });
     };
     tick();
     const t = window.setInterval(tick, 1000);
     return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const continueLive = useCallback(() => {
+    setLiveCheck(null);
+    const now = new Date();
+    nextAskRef.current = nextAsk(liveProgramOf(settingsRef.current), now, now.getTime() + LIVE_CHECK_REPEAT_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const endLiveByCheck = useCallback(
     (timedOut: boolean) => {
@@ -3769,6 +3780,34 @@ export default function App() {
     const t = window.setTimeout(() => endLiveByCheck(true), Math.max(0, liveCheck.deadline - Date.now()));
     return () => window.clearTimeout(t);
   }, [liveCheck, endLiveByCheck]);
+
+  // El aviso va en su propia ventana, siempre encima (del mezclador, del
+  // navegador…). Si no se puede abrir, sale dentro de la principal.
+  const [liveCheckInWindow, setLiveCheckInWindow] = useState(false);
+  useEffect(() => {
+    if (!liveCheck) {
+      setLiveCheckInWindow(false);
+      void closeLiveCheckWindow();
+      return;
+    }
+    let cancelled = false;
+    const program = liveProgramOf(settingsRef.current)?.name ?? "";
+    void openLiveCheckWindow({ deadline: liveCheck.deadline, total: liveCheck.total, program }).then((ok) => {
+      if (!cancelled) setLiveCheckInWindow(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveCheck]);
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    void listen<{ action?: string }>("livecheck://answer", (e) => {
+      if (e.payload?.action === "end") endLiveByCheck(false);
+      else continueLive();
+    }).then((u) => (off = u));
+    return () => off?.();
+  }, [endLiveByCheck, continueLive]);
 
   // Al quitar el LIVE, lo que debia sonar durante el directo no se recupera.
   const liveOffAt = useRef(0);
@@ -4556,6 +4595,7 @@ export default function App() {
         case "fade": return updateSettings({ ...settings, fadeSeconds: n(0) });
         case "program": return updateSettings({ ...settings, liveProgramId: String(a[0] ?? "") });
         case "live": return updateSettings({ ...settings, liveMode: !!a[0] });
+        case "liveCheck": return a[0] === "end" ? endLiveByCheck(false) : continueLive();
         default: throw new Error(`Orden del mando desconocida: ${what}`);
       }
     },
@@ -4912,6 +4952,7 @@ export default function App() {
     recording: recSecs !== null,
     talkReady: !!settings.talk && settings.talk.mics.length > 0 && settings.talk.music.length > 0,
     talkOn: !!settings.talkActive,
+    liveCheck: liveCheck && settings.liveMode ? liveCheck : null,
   };
   const mandoLiveKey = JSON.stringify(mandoLive);
   const mandoLiveRef = useRef(mandoLive);
@@ -6047,12 +6088,12 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                {liveCheck && settings.liveMode && (
+                {liveCheck && settings.liveMode && !liveCheckInWindow && (
                   <LiveCheckModal
                     deadline={liveCheck.deadline}
                     total={liveCheck.total}
                     program={(settings.programs ?? []).find((pr) => pr.id === settings.liveProgramId)?.name ?? ""}
-                    onContinue={() => setLiveCheck(null)}
+                    onContinue={continueLive}
                     onEnd={() => endLiveByCheck(false)}
                   />
                 )}

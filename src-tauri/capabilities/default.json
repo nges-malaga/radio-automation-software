@@ -2,7 +2,7 @@
   "$schema": "gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permisos base de MiRadio: eventos de ventana, dialogos, drag-drop y actualizaciones",
-  "windows": ["main", "settings", "mixer", "library", "videoout", "videonp", "chat", "ai"],
+  "windows": ["main", "settings", "mixer", "library", "videoout", "videonp", "chat", "ai", "livecheck"],
   "permissions": [
     "core:default",
     "core:window:allow-destroy",
@@ -26,6 +26,7 @@
     "core:window:allow-set-skip-taskbar",
     "core:window:allow-set-ignore-cursor-events",
     "core:window:allow-set-focusable",
+    "core:window:allow-request-user-attention",
     "core:window:allow-available-monitors",
     "core:webview:allow-create-webview-window",
     "dialog:default",

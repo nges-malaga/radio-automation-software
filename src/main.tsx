@@ -28,6 +28,7 @@ const LibraryWindow = lazy(() => import("./LibraryWindow").then((m) => ({ defaul
 const VideoOutWindow = lazy(() => import("./VideoOutWindow").then((m) => ({ default: m.VideoOutWindow })));
 const ChatWindow = lazy(() => import("./ChatWindow").then((m) => ({ default: m.ChatWindow })));
 const AiWindow = lazy(() => import("./AiWindow").then((m) => ({ default: m.AiWindow })));
+const LiveCheckWindow = lazy(() => import("./LiveCheckWindow").then((m) => ({ default: m.LiveCheckWindow })));
 // Sin el menu contextual del navegador (Atrás, Actualizar, Imprimir...): la
 // aplicacion pone los suyos. En los campos de texto se deja (copiar/pegar).
 window.addEventListener("contextmenu", (e) => {
@@ -46,7 +47,7 @@ const ready = !kind && !IS_WEB ? uiStateRestore().finally(() => {
 }) : Promise.resolve();
 
 void ready.then(() => ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><Suspense fallback={null}>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : <App />}</Suspense></React.StrictMode>,
+  <React.StrictMode><Suspense fallback={null}>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : kind === "livecheck" ? <LiveCheckWindow /> : <App />}</Suspense></React.StrictMode>,
 ));
 
 installMenuFit();

@@ -10,9 +10,57 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export type ToolKind = "settings" | "mixer" | "library" | "chat";
 
-export function toolKind(): ToolKind | "videoout" | "videonp" | "ai" | null {
+export function toolKind(): ToolKind | "videoout" | "videonp" | "ai" | "livecheck" | null {
   const w = new URLSearchParams(window.location.search).get("w");
-  return w === "settings" || w === "mixer" || w === "library" || w === "chat" || w === "videoout" || w === "videonp" || w === "ai" ? w : null;
+  return w === "settings" || w === "mixer" || w === "library" || w === "chat" || w === "videoout" || w === "videonp" || w === "ai" || w === "livecheck" ? w : null;
+}
+
+// ------------------------------------------------------------ «¿Sigues ahí?»
+
+/**
+ * Ventana propia del «¿Sigues ahí?»: siempre encima de todo (también del
+ * mezclador y del navegador), en el centro de la pantalla.
+ */
+export async function openLiveCheckWindow(o: { deadline: number; total: number; program: string }): Promise<boolean> {
+  try {
+    const old = await WebviewWindow.getByLabel("livecheck");
+    if (old) await old.destroy().catch(() => undefined);
+    const q = new URLSearchParams({ w: "livecheck", deadline: String(o.deadline), total: String(o.total), program: o.program });
+    const win = new WebviewWindow("livecheck", {
+      url: `index.html?${q.toString()}`,
+      title: "¿Sigues ahí? — OmniCaster",
+      width: 700,
+      height: 600,
+      resizable: false,
+      decorations: false,
+      alwaysOnTop: true,
+      center: true,
+      focus: true,
+      skipTaskbar: false,
+      shadow: true,
+      dragDropEnabled: false,
+    });
+    return await new Promise<boolean>((resolve) => {
+      void win.once("tauri://created", () => {
+        void win.setAlwaysOnTop(true).catch(() => undefined);
+        void win.setFocus().catch(() => undefined);
+        void win.requestUserAttention(2).catch(() => undefined);
+        resolve(true);
+      });
+      void win.once("tauri://error", () => resolve(false));
+    });
+  } catch {
+    return false;
+  }
+}
+
+export async function closeLiveCheckWindow(): Promise<void> {
+  try {
+    const w = await WebviewWindow.getByLabel("livecheck");
+    if (w) await w.destroy();
+  } catch {
+    /* ya cerrada */
+  }
 }
 
 // ------------------------------------------------------------ video de emision

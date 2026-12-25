@@ -4,6 +4,7 @@ import { deleteProgramCover, importProgramCover, pickAnyFolder, pickImageFile, t
 import { IconChevron, IconNote, IconPlus, IconTrash } from "../icons";
 import { LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, type Block, type LiveRecordSettings, type Program, type Settings } from "../types";
 import { Help } from "./Help";
+import { ScheduleEditor } from "./ScheduleEditor";
 
 interface ProgramsTabProps {
   settings: Settings;
@@ -183,11 +184,11 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
       <fieldset className="fieldset">
         <legend>Control de presencia en directo</legend>
         <Help>
-          Hombre muerto («¿Sigues ahí?»): con LIVE activado, a las en punto y a las y media aparece un aviso a
-          pantalla completa con una cuenta atrás. Si nadie pulsa «Continuar en directo», se sale del LIVE, se
-          reanudan los eventos y la lista sigue con la siguiente pista (vuelve la automatización). Evita que la
-          emisora se quede con el micrófono abierto y el estudio vacío. No salta si el directo empezó hace menos
-          de 5 minutos.
+          Hombre muerto («¿Sigues ahí?»): con LIVE activado no salta dentro del horario del programa en
+          directo. Pasados 10 minutos de su final (o a los 60 minutos de empezar, si el programa no tiene
+          horario) aparece en una ventana propia, siempre encima de todo, y también en el mando del móvil, con
+          una cuenta atrás y un pitido por los altavoces del PC. Si se contesta «Continuar», vuelve a preguntar
+          cada 15 minutos. Si nadie contesta, se sale del LIVE y vuelve la automatización.
         </Help>
         <label className="check-field">
           <input type="checkbox" checked={chk.enabled} onChange={(e) => setChk({ enabled: e.target.checked })} />
@@ -461,6 +462,16 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                         />
                       </span>
                     </label>
+                    <div className="field">
+                      <span className="field-label">
+                        Horario <Help>Días y horas en que se emite. Dentro del horario no salta «¿Sigues ahí?»; a los 10 minutos de terminar, sí.</Help>
+                      </span>
+                      <ScheduleEditor
+                        blocks={program.schedules ?? []}
+                        mode="stream"
+                        onChange={(b) => update(program.id, { schedules: b, startsAt: b.find((x) => x.start)?.start ?? program.startsAt })}
+                      />
+                    </div>
                     <label className="field">
                       <span className="field-label">Sus grabaciones van a la lista</span>
                       <select

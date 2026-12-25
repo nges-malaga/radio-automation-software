@@ -379,6 +379,8 @@ pub struct Program {
     pub enabled: bool,
     /// Lista a la que van las grabaciones de este programa
     pub record_block_id: String,
+    /// Horario (días, inicio y fin): dentro no salta «¿Sigues ahí?»
+    pub schedules: Vec<ScheduleBlock>,
 }
 
 /// Entrada o salida de audio habilitada en Ajustes > Sonido.
