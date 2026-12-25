@@ -59,3 +59,31 @@ export function firstAsk(p: Program | null | undefined, now: Date): number {
   if (until !== null) return until + LIVE_CHECK_GRACE_MS;
   return now.getTime() + LIVE_CHECK_FIRST_MS;
 }
+
+const DIAS = ["", "L", "M", "X", "J", "V", "S", "D"];
+
+/** «L–V», «L, X, V», «Todos los días»… */
+export function daysLabel(days: number[]): string {
+  const d = [...new Set(days)].filter((x) => x >= 1 && x <= 7).sort((a, b) => a - b);
+  if (d.length === 7) return "Todos los días";
+  if (d.length === 0) return "";
+  const consecutive = d.length > 2 && d.every((x, i) => i === 0 || x === d[i - 1] + 1);
+  return consecutive ? `${DIAS[d[0]]}–${DIAS[d[d.length - 1]]}` : d.map((x) => DIAS[x]).join(", ");
+}
+
+/** Resumen corto del horario para la lista: «L–V 13:30–15:00 (+1)». */
+export function scheduleSummary(p: Program): string {
+  const bl = programBlocks(p);
+  if (bl.length === 0) return "";
+  const b = bl[0];
+  return `${daysLabel(b.days)} ${b.start}–${b.end}${bl.length > 1 ? ` (+${bl.length - 1})` : ""}`;
+}
+
+/** Franja de hoy (o la que está en curso), para la barra del directo. */
+export function todaySlot(p: Program | null | undefined, now: Date): { start: string; end: string } | null {
+  const wd = now.getDay() === 0 ? 7 : now.getDay();
+  const bl = programBlocks(p);
+  const inside = bl.find((b) => insideUntil({ ...(p as Program), schedules: [b] }, now) !== null);
+  const b = inside ?? bl.find((x) => x.days.includes(wd));
+  return b ? { start: b.start ?? "", end: b.end ?? "" } : null;
+}

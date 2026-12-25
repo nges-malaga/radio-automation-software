@@ -5,6 +5,7 @@ import { IconChevron, IconNote, IconPlus, IconTrash } from "../icons";
 import { LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, type Block, type LiveRecordSettings, type Program, type Settings } from "../types";
 import { Help } from "./Help";
 import { ScheduleEditor } from "./ScheduleEditor";
+import { scheduleSummary } from "../livecheck";
 
 interface ProgramsTabProps {
   settings: Settings;
@@ -72,6 +73,30 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
     });
   };
 
+  // La ficha se edita en borrador: nada se guarda hasta pulsar «Guardar».
+  const [drafts, setDrafts] = useState<Map<string, Program>>(new Map());
+  const edit = (base: Program, patch: Partial<Program>) =>
+    setDrafts((prev) => new Map(prev).set(base.id, { ...(prev.get(base.id) ?? base), ...patch }));
+  const dirty = (program: Program) => {
+    const d = drafts.get(program.id);
+    return !!d && JSON.stringify(d) !== JSON.stringify(program);
+  };
+  const discard = (id: string) =>
+    setDrafts((prev) => {
+      const next = new Map(prev);
+      next.delete(id);
+      return next;
+    });
+  const save = (program: Program) => {
+    const d = drafts.get(program.id);
+    if (!d) return;
+    const blocks = (d.schedules ?? []).filter((b) => b.days.length && b.start && b.end);
+    // «Empieza a las» ya no se edita: sale de la primera franja.
+    update(program.id, { ...d, schedules: blocks, startsAt: blocks[0]?.start ?? (blocks.length ? "" : d.startsAt) });
+    discard(program.id);
+    showToast(`Programa «${d.name.trim() || "sin título"}» guardado`);
+  };
+
   const toggle = (id: string) => {
     setOpen((prev) => {
       const next = new Set(prev);
@@ -93,6 +118,8 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
   };
 
   const remove = async (program: Program) => {
+    if (!window.confirm(`¿Eliminar el programa «${program.name.trim() || "sin título"}»? No se puede deshacer.`)) return;
+    discard(program.id);
     if (program.cover) {
       try {
         await deleteProgramCover(program.cover);
@@ -118,6 +145,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         void deleteProgramCover(program.cover).catch(() => undefined);
       }
       update(program.id, { cover });
+      setDrafts((prev) => (prev.has(program.id) ? new Map(prev).set(program.id, { ...prev.get(program.id)!, cover }) : prev));
       showToast("Portada guardada");
     } catch (error) {
       showToast(`No se pudo guardar la portada: ${String(error)}`);
@@ -366,7 +394,8 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                   {program.subtitle && <span>{program.subtitle}</span>}
                 </button>
                 {live && <span className="prog-live">AL AIRE</span>}
-                <span className="prog-time">{program.startsAt || "—"}</span>
+                {dirty(program) && <span className="prog-unsaved">Sin guardar</span>}
+                <span className="prog-time">{scheduleSummary(program) || program.startsAt || "—"}</span>
                 <button
                   type="button"
                   className="ghost-btn"
@@ -387,7 +416,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                 </button>
               </div>
 
-              {expanded && (
+              {expanded && (() => { const D = drafts.get(program.id) ?? program; return (
                 <div className="prog-row">
                   <div className="prog-cover">
                     {program.cover ? (
@@ -409,74 +438,63 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                       <span className="field-label">Título</span>
                       <input
                         type="text"
-                        value={program.name}
+                        value={D.name}
                         maxLength={80}
                         placeholder="Noche de Rock"
-                        onChange={(e) => update(program.id, { name: e.target.value })}
+                        onChange={(e) => edit(program, { name: e.target.value })}
                       />
                     </label>
                     <label className="field">
                       <span className="field-label">Artista / bajada</span>
                       <input
                         type="text"
-                        value={program.subtitle}
+                        value={D.subtitle}
                         maxLength={120}
                         placeholder="Lo mejor del rock clásico"
-                        onChange={(e) => update(program.id, { subtitle: e.target.value })}
+                        onChange={(e) => edit(program, { subtitle: e.target.value })}
                       />
                     </label>
                     <label className="field">
                       <span className="field-label">Álbum</span>
                       <input
                         type="text"
-                        value={program.album ?? ""}
+                        value={D.album ?? ""}
                         placeholder="Opcional"
-                        onChange={(e) => update(program.id, { album: e.target.value })}
+                        onChange={(e) => edit(program, { album: e.target.value })}
                       />
                     </label>
                     <label className="field">
                       <span className="field-label">Año</span>
                       <input
                         type="text"
-                        value={program.year ?? ""}
+                        value={D.year ?? ""}
                         placeholder="Opcional"
-                        onChange={(e) => update(program.id, { year: e.target.value })}
+                        onChange={(e) => edit(program, { year: e.target.value })}
                       />
                     </label>
                     <label className="field">
                       <span className="field-label">Género</span>
                       <input
                         type="text"
-                        value={program.genre ?? ""}
+                        value={D.genre ?? ""}
                         placeholder="Opcional"
-                        onChange={(e) => update(program.id, { genre: e.target.value })}
+                        onChange={(e) => edit(program, { genre: e.target.value })}
                       />
                     </label>
-                    <label className="field">
-                      <span className="field-label">Empieza a las</span>
-                      <span className="field-unit">
-                        <input
-                          type="time"
-                          value={program.startsAt}
-                          onChange={(e) => update(program.id, { startsAt: e.target.value })}
-                        />
-                      </span>
-                    </label>
-                    <div className="field">
+                    <div className="field prog-schedule">
                       <span className="field-label">
-                        Horario <Help>Días y horas en que se emite. Dentro del horario no salta «¿Sigues ahí?»; a los 10 minutos de terminar, sí.</Help>
+                        Horarios <Help>Días y horas en que se emite; puedes añadir varias franjas. Dentro del horario no salta «¿Sigues ahí?»; a los 10 minutos de terminar, sí.</Help>
                       </span>
-                      <ScheduleEditor
-                        blocks={program.schedules ?? []}
-                        mode="stream"
-                        onChange={(b) => update(program.id, { schedules: b, startsAt: b.find((x) => x.start)?.start ?? program.startsAt })}
-                      />
+                      {(D.schedules ?? []).length === 0 && program.startsAt && (
+                        <p className="hint">Antes tenía solo la hora de inicio ({program.startsAt}): añade su franja con los días y la hora de fin.</p>
+                      )}
+                      <ScheduleEditor blocks={D.schedules ?? []} mode="stream" onChange={(b) => edit(program, { schedules: b })} />
                     </div>
                     <label className="field">
                       <span className="field-label">Sus grabaciones van a la lista</span>
                       <select
-                        value={program.recordBlockId ?? ""}
-                        onChange={(e) => update(program.id, { recordBlockId: e.target.value })}
+                        value={D.recordBlockId ?? ""}
+                        onChange={(e) => edit(program, { recordBlockId: e.target.value })}
                       >
                         <option value="">La general (Grabar los directos)</option>
                         {blocks.map((b) => (
@@ -486,6 +504,15 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                         ))}
                       </select>
                     </label>
+                    <div className="prog-save">
+                      <button type="button" className="btn btn-sm btn-accent" disabled={!dirty(program)} onClick={() => save(program)}>
+                        Guardar
+                      </button>
+                      <button type="button" className="btn btn-sm" disabled={!dirty(program)} onClick={() => discard(program.id)}>
+                        Deshacer
+                      </button>
+                      <span className="hint">{dirty(program) ? "Hay cambios sin guardar" : "Todo guardado"}</span>
+                    </div>
                   </div>
                   <div className="prog-actions">
                     <button
@@ -499,7 +526,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                     </button>
                   </div>
                 </div>
-              )}
+              ); })()}
             </section>
           );
         })}

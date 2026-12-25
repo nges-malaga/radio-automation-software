@@ -1,4 +1,5 @@
 import { trackUrl } from "../api";
+import { todaySlot } from "../livecheck";
 import { IconNote } from "../icons";
 import type { Program } from "../types";
 import { ListenersBadge } from "./Audience";
@@ -49,7 +50,10 @@ export function LiveBar({
         <span className="livebar-tag">{live ? "EN DIRECTO" : "EN CUE"}</span>
         <span className="livebar-name">{active?.name || "Sin programa"}</span>
         {active?.subtitle && <span className="livebar-sub">{active.subtitle}</span>}
-        {active?.startsAt && <span className="livebar-time">Empieza a las {active.startsAt}</span>}
+        {(() => {
+          const slot = todaySlot(active, new Date());
+          return slot ? <span className="livebar-time">De {slot.start} a {slot.end}</span> : null;
+        })()}
       </div>
 
       {others.length > 0 && (

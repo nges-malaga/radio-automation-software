@@ -5809,3 +5809,9 @@ label .help-inline { margin-left: 6px; }
 body.lcheck-win { background: #0b0d12; }
 body.lcheck-win .lcheck-back { padding: 0; background: transparent; backdrop-filter: none; }
 body.lcheck-win .lcheck { width: 100%; height: 100vh; border-radius: 0; display: flex; flex-direction: column; justify-content: center; }
+
+/* Programas: ficha en borrador con Guardar / Deshacer */
+.prog-save { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.prog-unsaved { font-size: 11px; font-weight: 700; color: #f5b74e; letter-spacing: 0.04em; }
+.prog-fields .prog-schedule { flex-direction: column; align-items: stretch; }
+.prog-fields .prog-schedule .field-label { display: inline-flex; align-items: center; gap: 6px; }
