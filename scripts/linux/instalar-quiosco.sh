@@ -4,7 +4,7 @@
 # OmniCaster y no abre nada más.
 #
 # Uso (como root):
-#   sudo bash -c "$(curl -fsSL cloud.ngradio.es/install)"     (instrucciones en https://cloud.ngradio.es/install)
+#   wget -qO- cloud.ngradio.es/install | sudo bash     (instrucciones en https://cloud.ngradio.es/install)
 # o bien:
 #   curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-quiosco.sh -o instalar-quiosco.sh
 #   sudo bash instalar-quiosco.sh
@@ -23,6 +23,11 @@
 
 set -euo pipefail
 
+# Todo va dentro de principal(): así bash lee el script entero antes de empezar y se puede
+# ejecutar directamente desde la red (wget -qO- cloud.ngradio.es/install | sudo bash) sin que
+# nada a medio camino se coma el resto del script.
+principal() {
+
 KIOSK_USER="${KIOSK_USER:-radio}"
 CABLES="${CABLES:-4}"
 PLUGINS="${PLUGINS-lsp airwindows dragonfly}"
@@ -33,7 +38,7 @@ APP="$APP_DIR/OmniCaster.AppImage"
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "Ejecútalo como root (sudo bash $0)"
+[ "$(id -u)" -eq 0 ] || die "Ejecútalo como administrador (con sudo delante)"
 command -v apt-get >/dev/null || die "Este script es para Debian/Ubuntu (apt)"
 
 say "Paquetes del sistema (pantalla mínima, audio, códecs, FFmpeg)"
@@ -386,3 +391,6 @@ cables virtuales «OmniCaster Cable N» de 8 canales.
 Acceso remoto (VNC, WireGuard y la carpeta de música por la red): se activa
 en OmniCaster › Ajustes › Acceso remoto.
 EOF
+}
+
+principal "$@"

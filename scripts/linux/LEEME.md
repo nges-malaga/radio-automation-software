@@ -16,7 +16,7 @@ tareas y sin nada más. Si OmniCaster se cierra o se cuelga, se vuelve a abrir.
 2. Entra como administrador y ejecuta:
 
    ```bash
-   sudo bash -c "$(curl -fsSL cloud.ngradio.es/install)"
+   wget -qO- cloud.ngradio.es/install | sudo bash
    ```
 
    (Instrucciones en https://cloud.ngradio.es/install. Lo mismo a mano:
@@ -27,7 +27,7 @@ tareas y sin nada más. Si OmniCaster se cierra o se cuelga, se vuelve a abrir.
 En el primer arranque OmniCaster instala de serie LSP Plugins, Airwindows y
 Dragonfly Reverb (y los mantiene al día; más en Ajustes › Plugins VST).
 
-Opciones: `sudo KIOSK_USER=estudio CABLES=6 PLUGINS="lsp dragonfly" bash -c "$(curl -fsSL cloud.ngradio.es/install)"`, o
+Opciones: `wget -qO- cloud.ngradio.es/install | sudo KIOSK_USER=estudio CABLES=6 PLUGINS="lsp dragonfly" bash`, o
 `MIRADIO_APPIMAGE=/ruta/OmniCaster.AppImage` para instalar un AppImage concreto.
 
 ## Para el técnico
@@ -92,7 +92,7 @@ El disco lo ocupa la música que se baje del maestro: en Ajustes › Nube elige
 «Bajar solo la de las listas y los eventos».
 
 ```bash
-sudo bash -c "$(curl -fsSL cloud.ngradio.es/install/vps)"
+wget -qO- cloud.ngradio.es/install/vps | sudo bash
 ```
 
 (Instrucciones en https://cloud.ngradio.es/install/vps.)

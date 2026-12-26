@@ -10,6 +10,8 @@
 #   - Acceso por el navegador (noVNC) con contraseña: http://IP:6080/vnc.html
 #
 # Uso (como root):
+#   wget -qO- cloud.ngradio.es/install/vps | sudo bash     (instrucciones en https://cloud.ngradio.es/install/vps)
+# o bien:
 #   curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-vps.sh -o instalar-vps.sh
 #   sudo bash instalar-vps.sh
 #
@@ -23,6 +25,11 @@
 
 set -euo pipefail
 
+# Todo va dentro de principal(): así bash lee el script entero antes de empezar y se puede
+# ejecutar directamente desde la red (wget -qO- cloud.ngradio.es/install | sudo bash) sin que
+# nada a medio camino se coma el resto del script.
+principal() {
+
 VPS_USER="${VPS_USER:-radio}"
 SCREEN="${SCREEN:-1600x900}"
 SRT_PORT="${SRT_PORT:-9720}"
@@ -34,7 +41,7 @@ DISPLAY_NUM=":1"
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "Ejecútalo como root (sudo bash $0)"
+[ "$(id -u)" -eq 0 ] || die "Ejecútalo como administrador (con sudo delante)"
 command -v apt-get >/dev/null || die "Este script es para Ubuntu/Debian (apt)"
 
 say "Paquetes del sistema (pantalla virtual, audio virtual, FFmpeg, acceso remoto)"
@@ -243,3 +250,6 @@ El acceso por noVNC no va cifrado: cambia la contraseña cuando quieras
 (VNC_PASSWORD=... sudo -E bash instalar-vps.sh) o usa NOVNC_LOCAL=1 y entra
 por un túnel SSH:  ssh -L 6080:localhost:6080 usuario@$IP
 EOF
+}
+
+principal "$@"
