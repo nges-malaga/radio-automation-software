@@ -467,6 +467,17 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
 
       <fieldset className="fieldset">
         <legend>Rendimiento</legend>
+        <label className="check-field">
+          <input type="checkbox" checked={v.direct ?? false} onChange={(e) => set({ direct: e.target.checked })} />
+          Vídeo directo (sin capturar ventanas)
+        </label>
+        <Help>
+          OmniCaster monta la imagen por dentro (el vídeo que suena, las carátulas, los rótulos y las fuentes
+          NDI) y la entrega ya lista, en vez de dibujarla en una ventana y capturarla. Gasta bastante menos y no
+          depende de la pantalla. Una cámara conectada a este equipo se sigue tomando de su ventana. Los rótulos
+          pueden variar un poco respecto a la pantalla de emisión. Se aplica al volver a empezar la emisión y las
+          salidas de vídeo; si algo no se ve bien, desactívalo y todo vuelve a ser como antes.
+        </Help>
         <EncoderField value={v.encoder ?? "auto"} onChange={(encoder) => set({ encoder })} />
         <label className="field">
           <span className="field-label">Resolución máxima</span>

@@ -252,6 +252,20 @@ impl Player {
         self.index
     }
 
+    /// Id de la pista actual ("" si no hay)
+    pub fn current_id(&self) -> String {
+        usize::try_from(self.index).ok().and_then(|i| self.playlist.get(i)).map(|t| t.id.clone()).unwrap_or_default()
+    }
+
+    /// Sin nadie al mando la lista no se acaba nunca: se repite.
+    pub fn keep_going(&mut self, core: &mut PlayCore, ld: &mut dyn Loader) {
+        self.loop_playlist = true;
+        // Se había acabado justo antes de notarlo.
+        if self.deck.is_none() && self.pending.is_none() && self.paused_offset.is_none() && self.index >= 0 && !self.playlist.is_empty() {
+            self.play_at(0, core, ld);
+        }
+    }
+
     pub fn is_paused(&self) -> bool {
         self.paused_offset.is_some()
     }

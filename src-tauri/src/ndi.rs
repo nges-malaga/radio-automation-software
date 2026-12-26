@@ -1015,6 +1015,9 @@ fn push_np(jpeg: Vec<u8>) -> Result<(), String> {
 /// «np» = «Lo que suena»; «ndi:NOMBRE» = una fuente NDI que ya se esté
 /// recibiendo (no se abre ninguna nueva desde el móvil).
 pub fn snapshot_jpeg(src: &str) -> Option<Vec<u8>> {
+    if src == "np" && crate::vrender::enabled() {
+        return crate::vrender::snapshot_np();
+    }
     if src == "np" {
         let r = np_receiver();
         let l = r.latest.lock().unwrap_or_else(|e| e.into_inner());
@@ -1040,6 +1043,32 @@ pub fn snapshot_jpeg(src: &str) -> Option<Vec<u8>> {
     (l.seq > 0 && !l.jpeg.is_empty()).then(|| l.jpeg.as_ref().clone())
 }
 
+/// Última imagen de una fuente NDI encajada en `w`x`h` (BGRA), para el
+/// realizador. None = no llega señal; Some(None) = la misma de antes.
+#[allow(clippy::option_option)]
+pub fn fitted(source: &str, w: usize, h: usize, have: &mut u64) -> Option<Option<Vec<u8>>> {
+    if runtime().is_err() {
+        return None;
+    }
+    let r = receiver(source);
+    *r.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    let (raw, sw, sh, seq, at) = {
+        let l = r.latest.lock().unwrap_or_else(|e| e.into_inner());
+        (l.raw.clone(), l.raw_w, l.raw_h, l.raw_seq, l.at)
+    };
+    if sw == 0 || at.map(|a| a.elapsed() > Duration::from_secs(3)).unwrap_or(true) {
+        *have = 0;
+        return None;
+    }
+    if seq == *have {
+        return Some(None);
+    }
+    *have = seq;
+    let mut v = Vec::new();
+    fit_bgra(&raw, sw, sh, w, h, &mut v);
+    Some(Some(v))
+}
+
 /// Entrada de FFmpeg con la imagen de «Lo que suena».
 pub fn ffmpeg_np_input() -> Result<Vec<String>, String> {
     let base = server_url()?;
@@ -1057,6 +1086,14 @@ pub fn ffmpeg_np_input() -> Result<Vec<String>, String> {
 
 fn serve(req: tiny_http::Request) {
     let url = req.url().to_string();
+    if url.starts_with("/scene") {
+        let w = query_num(&url, "w").unwrap_or(1280).clamp(16, 7680) & !1;
+        let h = query_num(&url, "h").unwrap_or(720).clamp(16, 4320) & !1;
+        let fps = query_num(&url, "fps").unwrap_or(25).clamp(1, 60) as u32;
+        let fed = query_num(&url, "fed").map(|v| v as u64);
+        crate::vrender::serve(req, url.contains("k=program"), w, h, fps, fed);
+        return;
+    }
     if url.starts_with("/np") {
         serve_mjpeg(req, np_receiver(), false);
         return;

@@ -760,6 +760,8 @@ export interface VideoSettings {
   ndiLowBandwidth?: boolean;
   /** Compresión del vídeo emitido: auto | nvenc | qsv | amf | x264 */
   encoder?: string;
+  /** Vídeo directo: la imagen la monta OmniCaster en vez de capturar sus ventanas */
+  direct?: boolean;
 }
 
 /** Ventana de video de la emision (los videos de la lista, en pantalla). */
@@ -1326,6 +1328,7 @@ export const DEFAULT_SETTINGS: Settings = {
     maxHeight: 720,
     ndiLowBandwidth: false,
     encoder: "auto",
+    direct: false,
   },
   streaming: {
     icecast: [],

@@ -490,6 +490,7 @@ fn control_loop(
     meters_on: Arc<AtomicBool>,
 ) {
     let mut spare: Vec<Voice> = Vec::with_capacity(16);
+    let mut last_on = std::time::Instant::now() - Duration::from_secs(60);
     let mut last_emit = std::time::Instant::now();
     let mut pending_events: Vec<OutEvent> = Vec::new();
     // Diagnóstico de parones de los medidores: cuánto se esperó a cada
@@ -514,6 +515,16 @@ fn control_loop(
             let w_sh = t_sh.elapsed().as_millis();
             worst = (worst.0.max(w_ctl), worst.1.max(w_sh));
             player.tick(&mut g.core.play, loader);
+            // Panel colgado: si la radio estaba sonando (no si se paró a
+            // propósito, p. ej. en un directo), la lista no se acaba.
+            if crate::uiwatch::down() {
+                if last_on.elapsed() < Duration::from_secs(45) {
+                    player.keep_going(&mut g.core.play, loader);
+                }
+            }
+            if player.is_playing(&g.core.play) {
+                last_on = std::time::Instant::now();
+            }
             // Las voces terminadas se liberan aqui, fuera del hilo de audio.
             std::mem::swap(&mut g.core.play.voices.dead, &mut spare);
             let now = g.core.play.now;
@@ -629,6 +640,38 @@ pub fn engine_start(app: AppHandle, state: State<'_, EngineState>) -> Result<(),
         *g = Some(Engine::start(app.clone()));
     }
     Ok(())
+}
+
+/// Lo que suena ahora, para que un panel recargado se enganche sin cortarlo.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub id: String,
+    pub index: i64,
+    pub playing: bool,
+    pub paused: bool,
+}
+
+/// None si el motor no está en marcha (arranque normal).
+#[tauri::command]
+pub fn engine_snapshot(state: State<'_, EngineState>) -> Option<Snapshot> {
+    let g = state.0.lock().ok()?;
+    let engine = g.as_ref()?;
+    let ctl = lock_ctl(&engine.ctl);
+    let s = lock(&engine.shared);
+    let p = &ctl.player;
+    Some(Snapshot { id: p.current_id(), index: p.index(), playing: p.is_playing(&s.core.play), paused: p.is_paused() })
+}
+
+/// Lo que suena: id, título, artista y segundo del archivo.
+pub fn now(app: &AppHandle) -> Option<(String, String, String, f64)> {
+    let state = app.try_state::<EngineState>()?;
+    let g = state.0.lock().ok()?;
+    let engine = g.as_ref()?;
+    let ctl = lock_ctl(&engine.ctl);
+    let s = lock(&engine.shared);
+    let (id, title, artist, pos, _) = ctl.player.now_playing(&s.core.play)?;
+    Some((id, title, artist, pos))
 }
 
 #[tauri::command]

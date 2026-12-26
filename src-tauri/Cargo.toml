@@ -1,6 +1,6 @@
 [package]
 name = "miradio"
-version = "1.5.20"
+version = "1.5.21"
 description = "Estudio de automatizacion de radio: biblioteca por bloques, piloto automatico y crossfade"
 authors = ["MiRadio"]
 edition = "2021"
@@ -48,6 +48,9 @@ uuid = { version = "1", features = ["v4"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 libloading = "0.8"
 jpeg-encoder = "0.6"
+# Realizador de vídeo: carátulas y rótulos
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
 # Monitor del sistema (CPU, memoria, red, procesos): solo lo que se pide
 sysinfo = { version = "0.33", default-features = false, features = ["system", "network", "disk"] }
 # Plugins VST3 en canales y buses (en el propio proceso, sin el ayudante aislado)
@@ -73,9 +76,15 @@ x11-dl = "2"
 libc = "0.2"
 # Entradas de sonido directas (la misma versión que usa cpal).
 alsa = "0.9"
+# Terminar el proceso de dibujo colgado (la misma versión que usa Tauri).
+webkit2gtk = { version = "2", features = ["v2_34"] }
 
 # El JPEG de la vista NDI se codifica en cada fotograma: siempre optimizado.
 [profile.release.package.jpeg-encoder]
+opt-level = 3
+
+# Conversión de color y rótulos en cada fotograma.
+[profile.release.package.image]
 opt-level = 3
 
 [profile.release]

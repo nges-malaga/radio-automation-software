@@ -13,6 +13,13 @@ type OutEvent =
   | { type: "ended" }
   | { type: "diag"; message: string };
 
+export interface EngineSnapshot {
+  id: string;
+  index: number;
+  playing: boolean;
+  paused: boolean;
+}
+
 interface StatePayload {
   events: OutEvent[];
   index: number;
@@ -87,6 +94,10 @@ export class NativePlayer {
       this.unlistenRelay = await listen<{ state: string; message: string }>("engine://relay", (e) => {
         this.onRelay?.(e.payload.state as RelayState, e.payload.message);
       });
+      // Si el motor ya estaba en marcha es que el panel se ha recargado: se
+      // engancha a lo que suena en vez de empezar de nuevo.
+      const snap = await invoke<EngineSnapshot | null>("engine_snapshot").catch(() => null);
+      if (snap?.id && (snap.playing || snap.paused)) this.adopting = this.boot = snap;
       await inOrder(() => invoke("engine_start"));
     })().catch((error) => {
       this.onError(`No se pudo arrancar el motor nativo: ${String(error)}`);
@@ -131,9 +142,33 @@ export class NativePlayer {
     this.setOpt({ silenceThresholdDb: v });
   }
 
+  /** Pista que ya sonaba al recargarse el panel, hasta que llega su lista. */
+  private adopting: EngineSnapshot | null = null;
+
+  /** Lo que ya sonaba al abrir el panel (null = arranque normal). */
+  async running(): Promise<EngineSnapshot | null> {
+    await this.ready;
+    return this.boot;
+  }
+  private boot: EngineSnapshot | null = null;
+
+  /** No se puede seguir con lo que sonaba (su lista ya no la tiene). */
+  dropRunning() {
+    this.adopting = null;
+    this.boot = null;
+    void this.cmd({ op: "setPlaylist", tracks: this.playlist });
+  }
+
   setPlaylist(tracks: Track[]) {
     this.playlist = tracks;
-    void this.cmd({ op: "setPlaylist", tracks });
+    void this.ready.then(() => {
+      if (this.adopting) {
+        // Una lista vacía o a medio cargar haría perder el sitio a la que suena.
+        if (!tracks.some((t) => t.id === this.adopting?.id)) return;
+        this.adopting = null;
+      }
+      return this.cmd({ op: "setPlaylist", tracks });
+    });
   }
 
   async playAt(index: number): Promise<void> {
@@ -348,6 +383,8 @@ export class NativePlayer {
     if (this.disposed) return;
     const prevIndex = this.state.index;
     this.state = s;
+    // Aún sin la lista: el número de pista no dice nada al panel.
+    if (this.adopting) s = { ...s, events: s.events.filter((e) => e.type === "tick" || e.type === "diag") };
     let indexReported = false;
     for (const e of s.events) {
       switch (e.type) {
@@ -366,7 +403,7 @@ export class NativePlayer {
           break;
       }
     }
-    if (!indexReported && s.index !== prevIndex) this.onIndexChange?.(s.index);
+    if (!this.adopting && !indexReported && s.index !== prevIndex) this.onIndexChange?.(s.index);
     this.waiters = this.waiters.filter((w) => !w(s));
   }
 }

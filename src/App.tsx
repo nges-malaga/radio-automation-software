@@ -82,7 +82,6 @@ import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
 import { StudioCalls, type StudioSnapshot } from "./studioCalls";
 import { StreamEncoder } from "./streaming";
-import { LiveBar } from "./components/LiveBar";
 import { LiveCheckModal } from "./components/LiveCheckModal";
 import { AudienceModal } from "./components/Audience";
 import { cloudGet, cloudNode, type LiveState } from "./cloud";
@@ -105,14 +104,13 @@ import {
 import { MusicBrowser } from "./components/MusicBrowser";
 import { mediaRule, setMediaTypes } from "./mediaTypes";
 import { PlaylistZone } from "./components/PlaylistZone";
-import { DeckZone } from "./components/DeckZone";
 import { VuMeter } from "./components/VuMeter";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
 import { ChatPanel } from "./components/ChatPanel";
 import { VideoSwitcher } from "./components/VideoSwitcher";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { NativeAppFeed } from "./nativeFeed";
-import { NativePlayer, type RelayState } from "./nativeEngine";
+import { NativePlayer, type EngineSnapshot, type RelayState } from "./nativeEngine";
 import {
   closeLiveCheckWindow,
   closeNowPlayingOut,
@@ -136,7 +134,7 @@ import { invoke } from "@tauri-apps/api/core";
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
 const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_input_status", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
 import { TalkButton } from "./components/TalkButton";
-import { PlayerBar } from "./components/PlayerBar";
+import { DeckZoneLive, LiveBarLive, PlayerBarLive, cueTicker, posTicker, recTicker, useEndsAt, useTicker } from "./ticker";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
 import type { SettingsTab } from "./components/SettingsPanel";
@@ -610,7 +608,8 @@ export default function App() {
   /** Bucle de la lista que suena (solo sin AutoDJ, que ya la rellena por el final) */
   const loopWantedRef = useRef(false);
   const [paused, setPaused] = useState(true);
-  const [pos, setPos] = useState({ cur: 0, total: 0 });
+  // El segundo que suena va en `posTicker`: aquí solo interesa si cambia la duración.
+  const posTotal = useTicker(posTicker, (p) => p.total);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [audienceOpen, setAudienceOpen] = useState(false);
@@ -679,17 +678,24 @@ export default function App() {
   );
   // Tipos de medio (Ajustes › Tipos de medio) para toda la interfaz
   useEffect(() => setMediaTypes(settings.mediaTypes), [settings.mediaTypes]);
+  // El vigilante (uiwatch.rs) pregunta cada 5 s si el panel responde.
+  useEffect(() => {
+    const pong = () => invoke<number>("ui_pong").catch(() => 0);
+    void invoke<EngineSnapshot | null>("engine_snapshot")
+      .catch(() => null)
+      .then(async (engine) => {
+        const times = await pong();
+        if (engine && times) showToast("El panel se había quedado colgado y se ha recargado solo. La radio no se ha cortado.");
+      });
+    const off = listen("ui://ping", () => void pong());
+    return () => void off.then((f) => f());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Aviso si la vez anterior se cerró mal (por ejemplo, un plugin)
   useEffect(() => {
     const t = window.setTimeout(() => void showLastCrash(), 2500);
     return () => window.clearTimeout(t);
   }, []);
-  const [liveClock, setLiveClock] = useState(() => Date.now());
-  useEffect(() => {
-    if (!liveRun) return;
-    const t = window.setInterval(() => setLiveClock(Date.now()), 500);
-    return () => window.clearInterval(t);
-  }, [liveRun]);
   const [manualAuto, setManualAuto] = useState<{ id: string; until: number } | null>(null);
   const [streamStatus, setStreamStatus] = useState<StreamStatus | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -701,7 +707,6 @@ export default function App() {
   const [preview, setPreview] = useState<{
     track: Track;
     playing: boolean;
-    pos: number;
     from: number;
     to: number;
   } | null>(null);
@@ -765,7 +770,7 @@ export default function App() {
   const studioRef = useRef<StudioCalls | null>(null);
   const [studio, setStudio] = useState<StudioSnapshot>({ status: "off", error: "", calls: [] });
   const [callMuted, setCallMuted] = useState(false);
-  const posRef = useRef(pos);
+  const posRef = useRef(posTicker.get());
   const toastTimer = useRef(0);
   const topupBusy = useRef(false);
   const normalizerRef = useRef(false);
@@ -804,18 +809,23 @@ export default function App() {
       /* sin Web Audio: sonara por la salida del sistema */
     }
     previewAudioRef.current = audio;
-    const sync = () =>
-      setPreview((prev) => {
-        if (!prev) return prev;
-        const to = previewToRef.current;
-        if (to > 0 && audio.currentTime >= to) {
-          audio.pause();
-          return { ...prev, playing: false, pos: to };
-        }
-        return { ...prev, playing: !audio.paused, pos: audio.currentTime };
-      });
-    const onEnded = () =>
-      setPreview((prev) => (prev ? { ...prev, playing: false, pos: prev.to } : prev));
+    const playing = (on: boolean) => setPreview((prev) => (!prev || prev.playing === on ? prev : { ...prev, playing: on }));
+    const sync = () => {
+      if (!previewRef.current) return;
+      const to = previewToRef.current;
+      if (to > 0 && audio.currentTime >= to) {
+        if (!audio.paused) audio.pause();
+        cueTicker.set(to);
+        playing(false);
+        return;
+      }
+      cueTicker.set(audio.currentTime);
+      playing(!audio.paused);
+    };
+    const onEnded = () => {
+      if (previewRef.current) cueTicker.set(previewRef.current.to);
+      playing(false);
+    };
     audio.addEventListener("timeupdate", sync);
     audio.addEventListener("play", sync);
     audio.addEventListener("pause", sync);
@@ -860,7 +870,8 @@ export default function App() {
       } catch {
         /* aun sin metadatos */
       }
-      setPreview({ track, playing: true, pos: from, from, to });
+      cueTicker.set(from);
+      setPreview({ track, playing: true, from, to });
       void audio.play().catch((error) => showToast(`No se pudo escuchar en cue: ${String(error)}`));
     };
     audio.src = playUrl(track.file);
@@ -937,9 +948,11 @@ export default function App() {
   // Motor de emisión: al abrir la app se recupera el estado y se evita
   // dejar procesos FFmpeg huérfanos de una recarga anterior.
   useEffect(() => {
-    void getStreamStatus()
-      .then((status) => {
-        if (status.running) {
+    void Promise.all([getStreamStatus(), invoke<EngineSnapshot | null>("engine_snapshot").catch(() => null)])
+      .then(([status, engine]) => {
+        // Con el motor nativo en marcha, el panel solo se ha recargado: la
+        // emisión sigue saliendo y no se toca.
+        if (status.running && !engine) {
           void stopStreaming()
             .then(setStreamStatus)
             .catch(() => undefined);
@@ -999,7 +1012,7 @@ export default function App() {
       const totalS = Math.floor(total);
       if (curS !== posRef.current.cur || totalS !== posRef.current.total) {
         posRef.current = { cur: curS, total: totalS };
-        setPos(posRef.current);
+        posTicker.set(posRef.current);
       }
     };
     playerRef.current = player;
@@ -1140,13 +1153,15 @@ export default function App() {
 
   // Directo grabado: el tramo que suena ahora (sus metadatos cambian a lo
   // largo de la pista, como cambiaron en el directo).
-  const playingChapter = useMemo(() => {
+  const chapterTrack = useMemo(() => {
     if (liveTrack || playingRow < 0) return null;
     const row = rows[playingRow];
     const track = row ? tracks.find((item) => item.id === row.id) : undefined;
-    if (!track?.chapters?.length) return null;
-    return chapterAt(track, pos.cur + Math.max(0, track.trimStart || 0));
-  }, [liveTrack, playingRow, rows, tracks, pos.cur]);
+    return track?.chapters?.length ? track : null;
+  }, [liveTrack, playingRow, rows, tracks]);
+  const playingChapter = useTicker(posTicker, (p) =>
+    chapterTrack ? chapterAt(chapterTrack, p.cur + Math.max(0, chapterTrack.trimStart || 0)) : null,
+  );
 
   // Cancion que esta sonando ahora.
   const nowPlayingTrack = useMemo(() => {
@@ -1245,7 +1260,11 @@ export default function App() {
   // ---- Grabación del directo: al activar LIVE se graba lo que sale al
   // aire; cada cambio de programa/metadatos es un tramo con su segundo. ----
   const recOnRef = useRef(false);
-  const [recSecs, setRecSecs] = useState<number | null>(null);
+  const [recording, setRecording] = useState(false);
+  const setRecSecs = useCallback((v: number | null) => {
+    if (v !== null) recTicker.set(v);
+    setRecording(v !== null);
+  }, []);
   const recMeta = useMemo(
     () => ({
       title: liveProgram?.name ?? "",
@@ -1293,14 +1312,14 @@ export default function App() {
     void invoke("liverec_mark", { meta: recMeta }).catch(() => undefined);
   }, [recMeta]);
   useEffect(() => {
-    if (recSecs === null) return;
+    if (!recording) return;
     const t = window.setInterval(() => {
       void invoke<{ active: boolean; secs: number }>("liverec_status")
         .then((st) => setRecSecs(st.active ? st.secs : null))
         .catch(() => undefined);
     }, 1000);
     return () => window.clearInterval(t);
-  }, [recSecs === null]);
+  }, [recording, setRecSecs]);
   // Archivo de emisión: graba siempre lo que sale al aire (motor nativo:
   // siempre llega el audio; motor web: hace falta el capturador de emisión).
   const archiveCfg = { ...BROADCAST_ARCHIVE_DEFAULT, ...(settings.broadcastArchive ?? {}) };
@@ -1706,16 +1725,23 @@ export default function App() {
     // Si estaba sonando al cerrar, sigue sonando; si estaba en pausa, queda
     // preparada en ese punto (salvo que este activo "reproducir al iniciar").
     const wantPlay = settingsRef.current.stationMode !== "workstation" && (session.playing || settings.autoPlayOnStart);
-    void player
-      .restoreAt(index, session.positionSecs, wantPlay)
-      .then(() => {
-        // No arrancó aunque debía: que suene desde el principio de esa pista.
-        if (wantPlay && !player.isPlaying) return playRowRef.current(index);
-      })
-      .then(() => {
-        setPaused(!player.isPlaying);
-        pausedRef.current = !player.isPlaying;
-      })
+    void (async () => {
+      const on = player instanceof NativePlayer ? await player.running() : null;
+      if (on && player instanceof NativePlayer) {
+        // Panel recargado con la radio sonando: se sigue con lo que hay.
+        if (virtIdsRef.current.includes(on.id) || rows.some((row) => row.id === on.id)) {
+          setPaused(on.paused);
+          pausedRef.current = on.paused;
+          return;
+        }
+        player.dropRunning();
+      }
+      await player.restoreAt(index, session.positionSecs, wantPlay);
+      // No arrancó aunque debía: que suene desde el principio de esa pista.
+      if (wantPlay && !player.isPlaying) await playRowRef.current(index);
+      setPaused(!player.isPlaying);
+      pausedRef.current = !player.isPlaying;
+    })()
       .catch((e) => {
         const msg = String(e instanceof Error ? e.message : e);
         void invoke("crash_note", { text: `No se pudo continuar donde se quedó: ${msg}` }).catch(() => undefined);
@@ -1728,13 +1754,14 @@ export default function App() {
   useEffect(() => {
     void (async () => {
       try {
-        const [t, bs, ps, s, hist, session] = await Promise.all([
+        const [t, bs, ps, s, hist, session, engine] = await Promise.all([
           listTracks(),
           listBlocks(),
           listPlaylists(),
           getSettings(),
           listHistory().catch(() => [] as HistoryEntry[]),
           loadSession().catch(() => null),
+          invoke<EngineSnapshot | null>("engine_snapshot").catch(() => null),
         ]);
         let loaded = migrateLegacyRtmp(s);
         // Primer arranque: el asistente pregunta qué es este equipo. Si ya se
@@ -1745,7 +1772,8 @@ export default function App() {
           else setShowWelcome(true);
         }
         // HABLAR se quedó activo (Studio se cerró hablando): se deja como estaba antes.
-        if (loaded.talkActive) loaded = talkRestored(loaded);
+        // (si solo se ha recargado el panel, el locutor sigue hablando: no se toca)
+        if (loaded.talkActive && !engine) loaded = talkRestored(loaded);
         setTracks(t);
         setBlocks(bs);
         setPlaylists(ps);
@@ -3077,10 +3105,18 @@ export default function App() {
     };
     const icecast = cur ? list.map((x) => (x.id === RELAY_STREAM_ID ? stream : x)) : [...list, stream];
     const next = { ...s, streaming: { ...s.streaming, icecast } };
-    setSettings(next);
-    void saveSettings(next).catch(() => undefined);
     void (async () => {
       try {
+        // Panel recargado y el relevo ya sale igual: no se corta.
+        if (cur && JSON.stringify(cur) === JSON.stringify(stream)) {
+          const now = await getStreamStatus().catch(() => null);
+          if (now?.outputs.some((o) => o.id === `icecast:${RELAY_STREAM_ID}` && o.running)) {
+            setStreamStatus(now);
+            return;
+          }
+        }
+        setSettings(next);
+        void saveSettings(next).catch(() => undefined);
         const status = await startStreaming(next, group);
         setStreamStatus(status);
         if (status.needsAudio && !(playerRef.current instanceof NativePlayer) && !streamEncoderRef.current && mixerRef.current) {
@@ -3129,7 +3165,13 @@ export default function App() {
     // la emision tiene que arrancar igual (y solo una vez).
     window.setTimeout(() => {
       // Solo el audio: el vídeo nunca arranca solo (se lanza con EMITIR VÍDEO).
-      if (!streamStatusRef.current?.running) void setStreamGroupRef.current("audio", true);
+      // Se pregunta al motor: si el panel solo se ha recargado, ya se está emitiendo.
+      void getStreamStatus()
+        .catch(() => null)
+        .then((now) => {
+          if (now?.outputs.some((o) => o.running && o.kind === "icecast")) setStreamStatus(now);
+          else void setStreamGroupRef.current("audio", true);
+        });
     }, 3000);
   }, [mixer, settings.streaming?.autoStart, hasStreamOutputs]);
 
@@ -3150,6 +3192,7 @@ export default function App() {
       screen: settings.videoScreen,
     });
   }, [settings.video, settings.videoScreen]);
+  const localVideoDone = useRef(false);
   useEffect(() => {
     if (!mixer) return;
     let cancelled = false;
@@ -3160,6 +3203,15 @@ export default function App() {
             const status = await stopStreaming("local");
             if (!cancelled) setStreamStatus(status);
             return;
+          }
+          // La primera vez, si ya salen (panel recargado), se dejan como están.
+          if (!localVideoDone.current) {
+            localVideoDone.current = true;
+            const now = await getStreamStatus().catch(() => null);
+            if (now?.localRunning) {
+              if (!cancelled) setStreamStatus(now);
+              return;
+            }
           }
           const status = await startStreaming(settingsRef.current, "local");
           if (cancelled) return;
@@ -4194,23 +4246,22 @@ export default function App() {
   }, [autopilotOn, playingRow, rows, settings, autoScopeKey]);
 
   // Horas estimadas de emisión de cada pista pendiente
+  const songEndsAt = useEndsAt();
   const estStart = useMemo(() => {
     const out: string[] = new Array(rows.length).fill("");
     if (rows.length === 0) return out;
-    let t = Date.now();
     const current = playingRow; // -1 = parado
+    let t = current >= 0 ? songEndsAt : Date.now();
+    const hour = new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" });
     for (let i = 0; i < rows.length; i++) {
-      if (i === current) {
-        t += Math.max(0, pos.total - pos.cur) * 1000;
-      } else {
-        if (i > current) {
-          out[i] = new Date(t).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-        }
+      if (i > current) {
+        out[i] = hour.format(t);
         t += rows[i].durationSecs * 1000;
       }
     }
     return out;
-  }, [rows, playingRow, pos]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, playingRow, songEndsAt, playingRow < 0 ? nowTick : 0]);
 
   // ---- API compatible con RadioBOSS (ngradio.es) ----
   // Configuracion: los oyentes salen de las propias emisiones Icecast
@@ -4721,12 +4772,29 @@ export default function App() {
   }, []);
   // Ventana de video: se abre/cierra con el ajuste y recibe el estado 5 veces por segundo.
   const videoScreen = settings.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
+  // Vídeo directo: la imagen la monta el motor. Con vídeo saliendo no se
+  // cambia de modo: cerrar la ventana dejaría sin imagen lo que la captura.
+  const wantDirect = settings.video?.direct ?? false;
+  const videoOutRunning = streamStatus?.outputs.some((o) => o.running && o.kind !== "icecast") ?? false;
+  const [directVideo, setDirectVideo] = useState(wantDirect);
+  if (directVideo !== wantDirect && !videoOutRunning) setDirectVideo(wantDirect);
+  // Una cámara de este equipo la abre la ventana de emisión: ahí sí hace falta.
+  const localCam =
+    videoScreen.source === "capture" &&
+    (settings.video?.inputs ?? []).some((i) => i.id === videoScreen.captureInputId && i.kind === "capture");
   useEffect(() => {
     if (!videoScreen.enabled) {
       void closeVideoOut();
       return;
     }
+    let gone = false;
     void openVideoOut(videoScreen.monitor).then((ok) => {
+      if (gone) return;
+      if (ok === "hidden" && directVideo && !localCam) {
+        // Nadie la ve y nadie la captura: sobra.
+        void closeVideoOut();
+        return;
+      }
       if (ok === "hidden") showToast("La pantalla de emisión está en el monitor de OmniCaster: queda oculta (se emite igual). Elige otro monitor para verla.");
       else if (!ok) showToast("No se pudo abrir la ventana de vídeo");
     });
@@ -4734,8 +4802,11 @@ export default function App() {
       const st = videoSource();
       if (st) void emitEvent("video://state", st);
     }, 200);
-    return () => window.clearInterval(t);
-  }, [videoScreen.enabled, videoScreen.monitor, videoSource, showToast]);
+    return () => {
+      gone = true;
+      window.clearInterval(t);
+    };
+  }, [videoScreen.enabled, videoScreen.monitor, videoSource, showToast, directVideo, localCam]);
 
   // Pared del ratón: queda en el monitor de OmniCaster y no se pierde en la pantalla de emisión.
   useEffect(() => {
@@ -4784,13 +4855,14 @@ export default function App() {
     const big = outs.reduce((a, o) => (o.width * o.height > a.width * a.height ? o : a));
     return `${big.width}x${big.height}`;
   }, [settings.video]);
+  const directOut = directVideo && (settings.video?.enabled ?? false);
   useEffect(() => {
-    if (!npSize) {
-      void closeNowPlayingOut();
-      return;
+    if (!npSize || directOut) void closeNowPlayingOut();
+    if (!npSize && !directOut) return;
+    if (npSize && !directOut) {
+      const [w, h] = npSize.split("x").map(Number);
+      void openNowPlayingOut(w || 1280, h || 720);
     }
-    const [w, h] = npSize.split("x").map(Number);
-    void openNowPlayingOut(w || 1280, h || 720);
     // Si la pantalla de emisión está abierta, su intervalo ya envía el estado.
     if (videoScreen.enabled) return;
     const t = window.setInterval(() => {
@@ -4798,7 +4870,7 @@ export default function App() {
       if (st) void emitEvent("video://state", st);
     }, 200);
     return () => window.clearInterval(t);
-  }, [npSize, videoScreen.enabled, videoSource]);
+  }, [npSize, directOut, videoScreen.enabled, videoSource]);
 
   // FFmpeg descargado/actualizado por OmniCaster: avisos al empezar y al terminar.
   useEffect(() => {
@@ -4953,7 +5025,7 @@ export default function App() {
     defaultBlockId,
     rotationValue,
     autoEventLabel: activeAutoEvent ? activeAutoEvent.name || eventSourceLabel(activeAutoEvent, blocks) : null,
-    recording: recSecs !== null,
+    recording,
     talkReady: !!settings.talk && settings.talk.mics.length > 0 && settings.talk.music.length > 0,
     talkOn: !!settings.talkActive,
     liveCheck: liveCheck && settings.liveMode ? liveCheck : null,
@@ -4965,20 +5037,21 @@ export default function App() {
   useEffect(() => {
     if (mandoOn) void emitEvent("mando://live", mandoLiveRef.current);
   }, [mandoLiveKey, mandoOn]);
-  const mandoPosRef = useRef({ pos, liveRun, paused, playingRow, recSecs, preview });
-  mandoPosRef.current = { pos, liveRun, paused, playingRow, recSecs, preview };
+  const mandoPosRef = useRef({ liveRun, paused, playingRow, recording, preview });
+  mandoPosRef.current = { liveRun, paused, playingRow, recording, preview };
   useEffect(() => {
     if (!mandoOn) return;
     const t = window.setInterval(() => {
-      const { pos: p, liveRun: lr, paused: pa, playingRow: pr, recSecs: rs, preview: pv } = mandoPosRef.current;
+      const { liveRun: lr, paused: pa, playingRow: pr, recording: rec, preview: pv } = mandoPosRef.current;
+      const p = posTicker.get();
       const now = Date.now();
       void emitEvent("mando://pos", {
         cur: lr ? Math.max(0, (now - lr.startedAt) / 1000) : p.cur,
         total: lr ? (lr.endsAt - lr.startedAt) / 1000 : p.total,
         spinning: lr ? true : !pa && pr >= 0,
-        recSecs: rs,
+        recSecs: rec ? recTicker.get() : null,
         preview: pv
-          ? { title: pv.track.title, artist: pv.track.artist, cover: pv.track.cover ?? "", playing: pv.playing, pos: pv.pos, from: pv.from, to: pv.to }
+          ? { title: pv.track.title, artist: pv.track.artist, cover: pv.track.cover ?? "", playing: pv.playing, pos: cueTicker.get(), from: pv.from, to: pv.to }
           : null,
       });
     }, 1000);
@@ -5032,7 +5105,7 @@ export default function App() {
   const mobileSnapshot = useMemo(() => {
     if (!mobileCfg?.enabled) return null;
     const now = deckRow
-      ? { title: deckRow.title, artist: deckRow.artist, cover: deckRow.cover || "", dur: pos.total || deckRow.durationSecs, playing: !paused && playingRow >= 0 }
+      ? { title: deckRow.title, artist: deckRow.artist, cover: deckRow.cover || "", dur: posTotal || deckRow.durationSecs, playing: !paused && playingRow >= 0 }
       : { title: "", artist: "", cover: "", dur: 0, playing: false };
     const nextIndex = nextPick ? (nextPick.listId === active?.id ? nextPick.index : -1) : playingRow >= 0 ? playingRow + 1 : -1;
     return {
@@ -5161,19 +5234,17 @@ export default function App() {
     };
     // pos.cur no entra: el móvil avanza la barra solo (se reenvía cada 10 s).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobileCfg?.enabled, deckRow, nextRow, rows, playingRow, paused, pos.total, nextPick, active, autoIds, autopilotOn, audioStreamRunning, videoStreamRunning, audioStreamReady, videoStreamReady, streamBusy, streamStatus, settings.video, vsNow, settings.mixerChannels, settings.radioName, settings.events, settings.campaigns, settings.programs, mobileUpd, settings.pastVisible, blocks, playlists, libraryHits, settings.streaming, settings.mixerBuses, settings.masterVolume, settings.defaultBlockId, rotationValue, activeAutoEvent, settings.audioDevices, mDiag, blockCounts, aiRemote, settings.ai, settings.energyCurve, enrichSt]);
+  }, [mobileCfg?.enabled, deckRow, nextRow, rows, playingRow, paused, posTotal, nextPick, active, autoIds, autopilotOn, audioStreamRunning, videoStreamRunning, audioStreamReady, videoStreamReady, streamBusy, streamStatus, settings.video, vsNow, settings.mixerChannels, settings.radioName, settings.events, settings.campaigns, settings.programs, mobileUpd, settings.pastVisible, blocks, playlists, libraryHits, settings.streaming, settings.mixerBuses, settings.masterVolume, settings.defaultBlockId, rotationValue, activeAutoEvent, settings.audioDevices, mDiag, blockCounts, aiRemote, settings.ai, settings.energyCurve, enrichSt]);
   const mobileUpdRef = useRef(mobileUpd);
   mobileUpdRef.current = mobileUpd;
   const mobileSnapRef = useRef(mobileSnapshot);
   mobileSnapRef.current = mobileSnapshot;
-  const mobilePosRef = useRef(pos);
-  mobilePosRef.current = pos;
   useEffect(() => {
     if (!mobileCfg?.enabled) return;
     const publish = () => {
       const snap = mobileSnapRef.current;
       if (!snap) return;
-      const full = { ...snap, now: { ...snap.now, pos: mobilePosRef.current.cur } };
+      const full = { ...snap, now: { ...snap.now, pos: posTicker.get().cur } };
       const covers = snap.now.cover ? [snap.now.cover] : [];
       void invoke("mobile_publish", { snapshot: JSON.stringify(full), covers }).catch(() => undefined);
     };
@@ -6091,7 +6162,7 @@ export default function App() {
                     {studio.calls[0].name}
                   </button>
                 )}
-                <LiveBar
+                <LiveBarLive
                   programs={(settings.programs ?? []).filter((program) => program.enabled)}
                   activeId={settings.liveProgramId}
                   live={settings.liveMode}
@@ -6103,7 +6174,7 @@ export default function App() {
                     setSettingsOpen(true);
                   }}
                   onOpenAudience={() => setAudienceOpen(true)}
-                  recSecs={recSecs}
+                  recording={recording}
                 />
                 {audienceOpen && <AudienceModal onClose={() => setAudienceOpen(false)} />}
                 {prompterOpen && (
@@ -6141,15 +6212,12 @@ export default function App() {
                     setBlockMenu({ trackId: deckRow.id, x: e.clientX, y: e.clientY });
                   }}
                 >
-                <DeckZone
+                <DeckZoneLive
                   title={liveRun ? liveRun.meta.title : deckRow?.title ?? ""}
                   artist={liveRun ? liveRun.meta.artist : deckRow?.artist ?? ""}
                   album={liveRun ? liveRun.meta.album : deckRow?.album ?? ""}
                   cover={liveRun ? liveRun.meta.cover : deckRow?.cover ?? ""}
-                  current={
-                    liveRun ? Math.max(0, (liveClock - liveRun.startedAt) / 1000) : pos.cur
-                  }
-                  total={liveRun ? (liveRun.endsAt - liveRun.startedAt) / 1000 : pos.total}
+                  live={liveRun}
                   spinning={liveRun ? true : !paused && playingRow >= 0}
                   next={nextRow ? nextRow.title : null}
                   nextArtist={nextRow?.artist ?? ""}
@@ -6244,7 +6312,7 @@ export default function App() {
         ]}
       />
 
-      <PlayerBar
+      <PlayerBarLive
         onOpenMixer={() => void openToolWindow("mixer")}
         paused={paused}
         autopilot={autopilotOn}
@@ -6267,7 +6335,6 @@ export default function App() {
                 artist: preview.track.artist,
                 cover: preview.track.cover ? trackUrl({ file: preview.track.cover }) : "",
                 playing: preview.playing,
-                pos: preview.pos,
                 from: preview.from,
                 to: preview.to,
               }

@@ -150,6 +150,8 @@ struct StreamProcess {
     warned_full: bool,
     /// Audio descartado porque el encoder no daba abasto (bytes PCM 48 kHz estéreo)
     lost_bytes: u64,
+    /// Audio entregado al encoder (marca el paso de la imagen en vídeo directo)
+    fed: crate::vrender::Fed,
     /// SRT en modo listener: puede pasar horas esperando a que llame un
     /// receptor sin avanzar, y eso no es estar colgado.
     waits_for_caller: bool,
@@ -307,6 +309,7 @@ pub fn stream_start(
     group: Option<String>,
 ) -> Result<StreamStatus, String> {
     let group = group.as_deref().unwrap_or("all");
+    crate::perflog::note(&format!("Emisión: el panel pide arrancar «{group}»"));
     // "output:<id>": una sola salida (la que solo emite con programa).
     let only_output = group.strip_prefix("output:").map(|s| s.to_string());
     // "stream:<id>": una sola emisión de audio (p. ej. la del relevo).
@@ -383,6 +386,15 @@ pub fn stream_start(
     });
     let gfxcapture = cfg!(windows) && needs_program && has_filter(&ffmpeg, "gfxcapture");
     let ddagrab = cfg!(windows) && needs_program && !gfxcapture && has_filter(&ffmpeg, "ddagrab");
+    // Con vídeo directo la ventana solo se captura si enseña una cámara de este equipo.
+    crate::vrender::configure(
+        settings.video.direct,
+        if settings.video.direct && settings.video_screen.enabled {
+            program_video_input_args(30, settings.video_screen.monitor, gfxcapture, ddagrab).ok()
+        } else {
+            None
+        },
+    );
 
     if want_audio {
     for stream in settings.streaming.icecast.iter().filter(|s| s.enabled && only_stream.as_ref().map(|id| *id == s.id).unwrap_or(true)) {
@@ -495,7 +507,7 @@ pub fn stream_start(
             if kind == "ndi" && crate::ndi::runtime().is_ok() {
                 let (w, h, fps) = (output.width.max(16) & !1, output.height.max(16) & !1, output.fps.clamp(1, 60));
                 let video_args = if use_program {
-                    program_args(fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np)
+                    program_args(fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np, (w, h))
                 } else {
                     match settings.video.inputs.iter().find(|i| i.id == video_choice) {
                         Some(input) if input.kind == "ndi" => Err(
@@ -567,7 +579,7 @@ pub fn stream_start(
                 continue;
             }
             let args = if use_program && kind == "rtmp" {
-                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np).and_then(|video_args| {
+                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np, (output.width, output.height)).and_then(|video_args| {
                     rtmp_args_for_video(
                         video_args,
                         &output.source,
@@ -583,7 +595,7 @@ pub fn stream_start(
                     )
                 })
             } else if use_program && kind == "whip" {
-                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np).and_then(|video_args| {
+                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np, (output.width, output.height)).and_then(|video_args| {
                     rtmp_args_for_video(
                         video_args,
                         &output.source,
@@ -599,7 +611,7 @@ pub fn stream_start(
                     )
                 })
             } else if use_program && kind == "screen" {
-                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np)
+                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, use_np, (output.width, output.height))
                     .and_then(|video_args| video_output_args_for_source(output, video_args))
             } else {
                 match kind.as_str() {
@@ -711,7 +723,7 @@ pub fn stream_start(
                                 video_ffmpeg
                             };
                             let backup_args = if backup == "program" || backup_np {
-                                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, backup_np).and_then(|video_args| {
+                                program_args(output.fps, settings.video_screen.monitor, gfxcapture, ddagrab, backup_np, (output.width, output.height)).and_then(|video_args| {
                                     if kind == "rtmp" || kind == "whip" {
                                         rtmp_args_for_video(
                                             video_args,
@@ -875,6 +887,7 @@ pub fn stream_start(
 
 #[tauri::command]
 pub fn stream_stop(state: State<StreamingState>, group: Option<String>) -> StreamStatus {
+    crate::perflog::note(&format!("Emisión: el panel pide parar «{}»", group.as_deref().unwrap_or("all")));
     let mut inner = match state.inner.lock() {
         Ok(inner) => inner,
         Err(_) => return empty_status(None, Some("El motor de emisión no responde".to_string())),
@@ -1121,7 +1134,7 @@ fn monitor_input_for(
     let use_np = choice == "nowplaying";
     let use_program = choice.is_empty() || choice == "program" || use_np;
     Some(if use_program {
-        program_args(output.fps, screen_monitor, gfxcapture, ddagrab, use_np)
+        program_args(if crate::vrender::enabled() { 2 } else { output.fps }, screen_monitor, gfxcapture, ddagrab, use_np, (output.width, output.height))
     } else {
         match video.inputs.iter().find(|i| i.id == choice) {
             Some(input) => video_input_args(input, ndi_device, (480, 270, output.fps)),
@@ -1241,6 +1254,12 @@ fn spawn_process_ex(
     let listener_flag = srt_listener_args(&args);
     // Cada arranque es una conexión nueva (las marcas cuentan desde cero).
     let sync = if wants_audio { crate::syncmarks::attach(&id, &mut args) } else { None };
+    // Vídeo directo: la imagen va al compás del sonido que recibe este FFmpeg.
+    let fed = if wants_audio && ndi_out.is_none() {
+        crate::vrender::follow_audio(&mut args)
+    } else {
+        Default::default()
+    };
     let mut command = Command::new(ffmpeg);
     command
         // Avance por stderr: el supervisor ve si FFmpeg se queda colgado.
@@ -1415,6 +1434,7 @@ fn spawn_process_ex(
         progress,
         started: Instant::now(),
         warned_full: false,
+        fed,
         lost_bytes: 0,
         waits_for_caller,
         sync,
@@ -2451,7 +2471,10 @@ fn has_muxer(ffmpeg: &Path, name: &str) -> bool {
 /// Entrada de video con la ventana de programa de OmniCaster.
 /// Imagen de una ventana de OmniCaster: la pantalla de emision («OmniCaster
 /// Programa», sigue la botonera) o la de lo que suena («OmniCaster Lo que suena»).
-fn program_args(fps: u32, monitor: u32, gfxcapture: bool, ddagrab: bool, now_playing: bool) -> Result<Vec<String>, String> {
+fn program_args(fps: u32, monitor: u32, gfxcapture: bool, ddagrab: bool, now_playing: bool, size: (u32, u32)) -> Result<Vec<String>, String> {
+    if crate::vrender::enabled() {
+        return crate::vrender::ffmpeg_input(now_playing, size.0, size.1, fps);
+    }
     if !now_playing {
         return program_video_input_args(fps, monitor, gfxcapture, ddagrab);
     }
@@ -3301,6 +3324,7 @@ fn push_pcm(shared: &Arc<Mutex<EngineInner>>, data: &[u8]) -> Result<(), String>
         match result {
             Ok(()) => {
                 process.warned_full = false;
+                process.fed.fetch_add(data.len() as u64, Ordering::SeqCst);
                 if let Some(sy) = process.sync.as_ref() {
                     crate::syncmarks::on_chunk(sy, chunk_tap, frames);
                 }

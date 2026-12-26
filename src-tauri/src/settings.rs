@@ -1035,6 +1035,9 @@ pub struct VideoSettings {
     /// Compresión del vídeo emitido: «auto» (hardware si hay), «nvenc»,
     /// «qsv», «amf» o «x264» (procesador).
     pub encoder: String,
+    /// Vídeo directo: la imagen la monta OmniCaster (vrender) en vez de
+    /// capturar sus ventanas.
+    pub direct: bool,
 }
 
 impl VideoSettings {
@@ -1065,6 +1068,7 @@ impl Default for VideoSettings {
             max_height: 720,
             ndi_low_bandwidth: false,
             encoder: "auto".into(),
+            direct: false,
         }
     }
 }

@@ -11,6 +11,8 @@ pub mod syncmarks;
 pub mod hls;
 #[cfg(target_os = "linux")]
 mod kiosk;
+mod uiwatch;
+mod vrender;
 mod winstate;
 pub mod analysis;
 pub mod backup;
@@ -176,6 +178,7 @@ pub fn run() {
             srtoffer::on_startup(&data_dir);
             relayoffer::on_startup(app.handle().clone(), &data_dir);
             archive::on_startup();
+            vrender::on_startup(app.handle().clone());
             if let Some(w) = app.get_webview_window("main") {
                 winstate::on_startup(&w, &data_dir);
             }
@@ -351,6 +354,8 @@ pub fn run() {
             engine::engine_devices,
             engine::engine_inputs,
             media::media_base,
+            uiwatch::ui_pong,
+            engine::engine_snapshot,
             engine::engine_input_status,
             engine::engine_asio_drivers,
             engine::netin::netin_status,
