@@ -5854,3 +5854,14 @@ body.lcheck-win .lcheck { width: 100%; height: 100vh; border-radius: 0; display:
 .cd-foot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .cd-foot progress { flex: 1; height: 8px; accent-color: var(--accent); }
 .cd-grow { flex: 1; }
+
+/* Unir a la nube con un código */
+.pair-form { display: flex; flex-direction: column; gap: 6px; }
+.pair-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.pair-row input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; }
+.pair-row .btn { height: 36px; white-space: nowrap; }
+.pair-form .form-error { margin: 4px 0 0; }
+.pair-box { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); }
+.pair-box p { margin: 0; font-size: 14px; line-height: 1.45; }
+.pair-code { font: 700 38px/1.1 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.12em; text-align: center; user-select: all; }
+.welcome-file { align-self: flex-start; }

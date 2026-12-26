@@ -14,6 +14,7 @@
 #   MIRADIO_APPIMAGE=/ruta.AppImage   usar este AppImage en vez de descargarlo
 #   CABLES=4                    cables de audio virtuales (8 canales cada uno)
 #   NUBE=cloud.ngradio.es        al terminar, unir el equipo a esa nube con un código (NUBE=no: no unir)
+#   TZ_LOCAL=Europe/Madrid      zona horaria (si no, la detecta)
 #   PLUGINS="lsp airwindows dragonfly"   plugins VST3 que OmniCaster instala al
 #                               primer arranque ("" = ninguno; ver Ajustes › Plugins VST)
 #
@@ -80,6 +81,16 @@ if echo "$GPUS" | grep -qi intel; then
   apt-get install -y --no-install-recommends libmfx-gen1.2 >/dev/null 2>&1 \
     || apt-get install -y --no-install-recommends libmfx1 >/dev/null 2>&1 || true
 fi
+
+# Ubuntu Server se instala en hora universal: se pone la de aquí (la dice la nube de la que se
+# bajó el instalador) y se sincroniza por internet. TZ_LOCAL=Europe/Madrid para elegirla.
+ZONA="${TZ_LOCAL:-}"
+case "$(timedatectl show -p Timezone --value 2>/dev/null)" in ""|UTC|Etc/UTC) ZONA="${ZONA:-${OC_TZ_DEFECTO:-}}" ;; esac
+if [ -n "$ZONA" ] && [ -f "/usr/share/zoneinfo/$ZONA" ]; then
+  say "Hora local: $ZONA"
+  timedatectl set-timezone "$ZONA" || true
+fi
+timedatectl set-ntp true 2>/dev/null || true
 
 say "Usuario del quiosco: $KIOSK_USER"
 if ! id "$KIOSK_USER" >/dev/null 2>&1; then
@@ -351,6 +362,8 @@ echo 'exec openbox-session' > "$HOME_DIR/.xinitrc"
 # OmniCaster se vuelve a abrir si se cierra o se cuelga
 cat > "$HOME_DIR/.local/bin/miradio-quiosco" <<EOF
 #!/usr/bin/env bash
+# Sin esto, con algunas tarjetas gráficas quedan restos de texto en la pantalla
+export WEBKIT_DISABLE_DMABUF_RENDERER=\${WEBKIT_DISABLE_DMABUF_RENDERER-1}
 while true; do
   "$APP" >>"\$HOME/miradio.log" 2>&1
   sleep 2
@@ -376,6 +389,9 @@ sed -i 's|<keyboard>|<keyboard>\
     <keybind key="C-A-t"><action name="Execute"><command>xterm</command></action></keybind>\
     <keybind key="C-A-r"><action name="Execute"><command>pkill -f OmniCaster.AppImage</command></action></keybind>|' \
   "$HOME_DIR/.config/openbox/rc.xml"
+# La ventana principal, siempre a toda la pantalla
+sed -i '0,/<applications>/s|<applications>|<applications>\
+  <application title="OmniCaster — Estudio*"><maximized>yes</maximized></application>|' "$HOME_DIR/.config/openbox/rc.xml"
 
 chown -R "$KIOSK_USER:$KIOSK_USER" "$HOME_DIR/.config" "$HOME_DIR/.local" "$HOME_DIR/.bash_profile" "$HOME_DIR/.xinitrc"
 

@@ -26,9 +26,10 @@ fn launched_maximized() -> bool {
         si.dwFlags & STARTF_USESHOWWINDOW != 0 && si.wShowWindow == 3
     }
 }
+/// En Linux (quiosco) la ventana no tiene botones: siempre a toda la pantalla.
 #[cfg(not(windows))]
 fn launched_maximized() -> bool {
-    false
+    cfg!(target_os = "linux")
 }
 
 fn saved_maximized(dir: &Path) -> bool {

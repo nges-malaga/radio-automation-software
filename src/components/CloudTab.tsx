@@ -6,6 +6,7 @@ import { pickFolder } from "../api";
 import { formatBytes } from "./cloudFmt";
 import { cloudGet, cloudJoinPick, cloudLeave, cloudMediaSet, cloudMediaStatus, cloudNode, cloudSyncSet, cloudSyncStatus, cloudLocalUsage, cloudFreeSpace, cloudSetMediaDir, cloudMediaDir, type CloudStatus, type MediaStatus, type SyncStatus } from "../cloud";
 import { Help } from "./Help";
+import { PairCodeBox } from "./PairCodeBox";
 import { newSrtKey } from "./StreamingTab";
 import type { IcecastStream, RelayOffer } from "../types";
 
@@ -70,13 +71,21 @@ export function CloudTab({
         <legend>Maestro (nube)</legend>
         <Help>
           El maestro reúne los datos de la emisora, avisa si un equipo se cae y permite manejarlo
-          desde su panel web. Para unir este equipo, crea su archivo de alta en el panel del maestro
-          («Añadir un equipo») y ábrelo aquí.
+          desde su panel web. Para unir este equipo, pide un código y acéptalo en el panel (Nodos ›
+          Conectar con código), o abre un archivo de alta creado allí.
         </Help>
         {!j ? (
-          <button type="button" className="btn btn-accent" disabled={busy} onClick={() => void join()}>
-            Unirse a un maestro…
-          </button>
+          <>
+            <PairCodeBox
+              onJoined={(n) => {
+                cloudNode.start(n);
+                showToast(`Unido a ${n.station.name} como «${n.node.name}»`);
+              }}
+            />
+            <button type="button" className="ghost-btn welcome-file" disabled={busy} onClick={() => void join()}>
+              Tengo un archivo de alta…
+            </button>
+          </>
         ) : (
           <>
             <div className="field-row">

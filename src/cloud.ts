@@ -27,6 +27,11 @@ export async function cloudJoinPick(): Promise<CloudJoin | null> {
   if (!file) return null;
   return invoke<CloudJoin>("cloud_join", { file });
 }
+/** Unirse con un código: este equipo lo enseña y se acepta en el panel (Nodos › Conectar con código). */
+export interface PairCode { api: string; code: string; secret: string; expiresIn: number }
+export const cloudPairStart = (api: string) => invoke<PairCode>("cloud_pair_start", { api });
+export const cloudPairPoll = (pair: PairCode) =>
+  invoke<{ state: "pending" | "approved" | "rejected" | "expired"; join: CloudJoin | null }>("cloud_pair_poll", { pair });
 export function cloudLeave(): Promise<void> {
   return invoke("cloud_leave");
 }

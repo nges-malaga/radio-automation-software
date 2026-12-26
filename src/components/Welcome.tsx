@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Settings } from "../types";
 import { pickFolder, pickScanFolder, scanFolder } from "../api";
-import { cloudJoinPick, cloudNode, cloudSetMediaDir, cloudSyncSet, type CloudJoin } from "../cloud";
+import { cloudGet, cloudJoinPick, cloudNode, cloudSetMediaDir, cloudSyncSet, type CloudJoin } from "../cloud";
 import { Help } from "./Help";
+import { PairCodeBox } from "./PairCodeBox";
 
 type Mode = "broadcast" | "workstation";
 
@@ -28,16 +29,28 @@ export function Welcome({
   const [busy, setBusy] = useState(false);
   const ws = mode === "workstation";
 
+  // Ya unido (con el código, al instalar el quiosco): no se vuelve a pedir.
+  useEffect(() => {
+    void cloudGet()
+      .then((j) => {
+        if (!j) return;
+        setJoin(j);
+        if (j.node.role === "studio") setMode("workstation");
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const joined = (j: CloudJoin) => {
+    setJoin(j);
+    cloudNode.start(j);
+    if (ws && j.node.role !== "studio") {
+      showToast("Ojo: en el panel este equipo no tiene el papel «Estudio (edita, sin emisión)», que es el de una estación de trabajo.");
+    }
+  };
   const doJoin = async () => {
     try {
       const j = await cloudJoinPick();
-      if (j) {
-        setJoin(j);
-        cloudNode.start(j);
-        if (ws && j.node.role !== "studio") {
-          showToast(`Ojo: ese archivo es de un equipo «${j.node.role}». Para una estación de trabajo, créalo en el panel con el papel «studio».`);
-        }
-      }
+      if (j) joined(j);
     } catch (e) {
       showToast(String(e));
     }
@@ -92,7 +105,7 @@ export function Welcome({
     <>
       <h2>Tu emisora</h2>
       <Help>
-        Si tu emisora tiene un maestro en la nube, ábrelo con el archivo de alta que se crea en su panel («Añadir un equipo»).
+        Si tu emisora tiene un maestro en la nube, une este equipo con un código (se acepta en el panel, en Nodos) o con el archivo de alta.
         {ws ? " Una estación de trabajo lo necesita: de ahí saca la biblioteca y la música." : " Si no, puedes hacerlo más tarde en Ajustes › Maestro (nube)."}
       </Help>
       {join ? (
@@ -100,9 +113,12 @@ export function Welcome({
           Unido a <b>{join.station.name}</b> como «{join.node.name}».
         </p>
       ) : (
-        <button type="button" className="btn btn-accent" onClick={() => void doJoin()}>
-          Abrir el archivo de alta…
-        </button>
+        <>
+          <PairCodeBox onJoined={joined} />
+          <button type="button" className="ghost-btn welcome-file" onClick={() => void doJoin()}>
+            Tengo un archivo de alta…
+          </button>
+        </>
       )}
     </>,
     // 2. La música
@@ -175,8 +191,8 @@ export function Welcome({
               {busy ? "Preparando…" : "Empezar"}
             </button>
           ) : (
-            <button type="button" className="btn btn-accent" onClick={() => setStep(step + 1)}>
-              Siguiente
+            <button type="button" className={step === 1 && !join ? "btn" : "btn btn-accent"} onClick={() => setStep(step + 1)}>
+              {step === 1 && !join ? "Usar sin nube" : "Siguiente"}
             </button>
           )}
         </div>

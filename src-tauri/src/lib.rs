@@ -391,6 +391,8 @@ pub fn run() {
             cloud::cloud_get,
             voz::pisador_generar,
             cloud::cloud_join,
+            cloud::cloud_pair_start,
+            cloud::cloud_pair_poll,
             cloud::cloud_leave,
             cloudmedia::cloud_media_status,
             cloudmedia::cloud_media_set,
