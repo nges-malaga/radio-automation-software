@@ -10,7 +10,7 @@ import { IconPlus, IconTrash } from "../icons";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listMonitors, type MonitorInfo } from "../bridge";
-import { listVideoCaptureDevices, pickFfmpegFile, ndiNative, probeNdi } from "../api";
+import { IS_LINUX, NDI_LICENSE, confirmAsk, listVideoCaptureDevices, pickFfmpegFile, ndiNative, probeNdi } from "../api";
 import { DEFAULT_SETTINGS } from "../types";
 import { VideoOutputsEditor } from "./StreamingTab";
 import { Help } from "./Help";
@@ -152,6 +152,22 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
       (v.ndiFfmpegPath ?? "").trim() !== "";
     if (hasNdi) void refreshNdi();
   }, []);
+
+  const [installing, setInstalling] = useState(false);
+  const [ndiMsg, setNdiMsg] = useState("");
+  const installNdi = async () => {
+    if (IS_LINUX && !(await confirmAsk(NDI_LICENSE, "Aceptar e instalar"))) return;
+    setInstalling(true);
+    setNdiMsg("Descargando NDI… puede tardar un par de minutos.");
+    try {
+      setNdiMsg(await invoke<string>("ndi_install_runtime"));
+    } catch (e) {
+      setNdiMsg(String(e));
+    } finally {
+      setInstalling(false);
+      void refreshNdi();
+    }
+  };
 
   const pickNdiFfmpeg = async () => {
     const path = await pickFfmpegFile();
@@ -500,7 +516,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             <span className="field-label">FFmpeg con NDI</span>
             <input
               value={v.ndiFfmpegPath ?? ""}
-              placeholder="ffmpeg-ndi.exe (opcional)"
+              placeholder={IS_LINUX ? "No hace falta (opcional)" : "ffmpeg-ndi.exe (opcional)"}
               onChange={(e) => set({ ndiFfmpegPath: e.target.value })}
             />
           </label>
@@ -515,7 +531,17 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
           >
             {ndiBusy ? "Buscando…" : "Buscar fuentes"}
           </button>
+          {ndi && !ndi.available && (
+            <button type="button" className="btn btn-sm btn-accent" disabled={installing} onClick={() => void installNdi()}>
+              {installing ? "Instalando NDI…" : "Instalar NDI"}
+            </button>
+          )}
         </div>
+        {ndiMsg && (
+          <p className="hint" role="status">
+            {ndiMsg}
+          </p>
+        )}
         <p className="hint">
           {ndiBusy
             ? "Comprobando NDI…"

@@ -13,7 +13,7 @@ import {
   PluginPicker,
   setVstHidden,
 } from "./components/MixerControls";
-import { confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
+import { IS_LINUX, NDI_LICENSE, confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState, toolKind } from "./bridge";
 import { TalkButton } from "./components/TalkButton";
@@ -1090,7 +1090,8 @@ function MixerBoard({
   );
   const [ndiBusy, setNdiBusy] = useState("");
   const installNdi = async () => {
-    setNdiBusy("Descargando el NDI Runtime…");
+    if (IS_LINUX && !(await confirmAsk(NDI_LICENSE, "Aceptar e instalar"))) return;
+    setNdiBusy("Descargando NDI…");
     try {
       const msg = await invoke<string>("ndi_install_runtime");
       setNdiBusy(msg);
@@ -1348,7 +1349,7 @@ function MixerBoard({
         <button
           type="button"
           className="btn btn-sm"
-          title="Para usar NDI (entradas y salidas de audio por la red) hace falta el NDI Runtime gratuito de NDI. Se descarga de ndi.link y Windows pedirá permiso para instalarlo."
+          title="Para usar NDI (entradas y salidas de audio por la red) hace falta el NDI Runtime gratuito de NDI. Se descarga de la web de NDI; en Windows pedirá permiso para instalarlo."
           disabled={!!ndiBusy && ndiBusy.endsWith("…")}
           onClick={() => void installNdi()}
         >
@@ -1615,6 +1616,66 @@ function NameField({ name, onRename, onRemove }: { name: string; onRename: (n: s
   );
 }
 
+/** Nombre legible de una entrada guardada que ya no está. */
+function missingName(id: string): string {
+  return /^[0-9a-f]{32,}$/i.test(id) ? "Otra tarjeta" : id;
+}
+
+interface InputStatus {
+  card: string;
+  open: boolean;
+  error: string;
+  rate: number;
+  channels: number;
+  peaks: number[];
+}
+
+/** Si llega sonido a la tarjeta elegida y por qué canales (antes de la puerta, el fader y el MUTE). */
+function InputSignal({ id }: { id: string }) {
+  const [st, setSt] = useState<InputStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    setSt(null);
+    const tick = () =>
+      void invoke<InputStatus>("engine_input_status", { id })
+        .then((s) => live && setSt(s))
+        .catch(() => undefined);
+    tick();
+    const t = window.setInterval(tick, 250);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [id]);
+  if (!st) return null;
+  const card = id === "default" && st.card !== "default" ? `${st.card}: ` : "";
+  if (!st.open)
+    return (
+      <div className={`mx-insig ${st.error ? "bad" : ""}`} role="status">
+        {card}
+        {st.error ? `no se puede abrir, ${st.error}.` : "abriendo la tarjeta…"}
+      </div>
+    );
+  const db = st.peaks.map((p) => (p > 0.00001 ? 20 * Math.log10(p) : -100));
+  const best = db.length ? Math.max(...db) : -100;
+  return (
+    <div className="mx-insig" role="status">
+      <span>
+        {card}
+        {best > -60 ? `${card ? "llega" : "Llega"} señal (${Math.round(best)} dB)` : `${card ? "abierta" : "Abierta"}, pero no llega sonido`}
+      </span>
+      <div className="mx-insig-bars">
+        {db.map((v, k) => (
+          <span key={k} title={`Canal ${k + 1}: ${v > -100 ? `${Math.round(v)} dB` : "sin señal"}`}>
+            <i style={{ height: `${Math.max(0, Math.min(100, ((v + 60) / 60) * 100))}%` }} />
+            <b>{k + 1}</b>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ChannelStrip({
   ch,
   buses,
@@ -1645,6 +1706,15 @@ function ChannelStrip({
   const monoMode: MonoMode = ch.monoMode === "sum" || ch.monoMode === "left" || ch.monoMode === "right" ? ch.monoMode : "off";
   const monoOn = monoMode !== "off";
   const agcMode: MixerAgc = ch.agc === "slow" || ch.agc === "fast" ? ch.agc : "off";
+  // Tarjeta guardada que este equipo no tiene (p. ej. al traer la copia de otro PC).
+  const deviceMissing =
+    isNative &&
+    ch.input.kind === "device" &&
+    inputs.length > 0 &&
+    !!ch.input.deviceId &&
+    ch.input.deviceId !== "none" &&
+    ch.input.deviceId !== "default" &&
+    !inputs.some((d) => d.id === ch.input.deviceId);
   const inChannels = inputs.find((d) => d.id === ch.input.deviceId)?.channels ?? 2;
   const inputLabel =
     ch.input.kind === "app"
@@ -1655,7 +1725,7 @@ function ChannelStrip({
           : "Música"
       : ch.input.deviceId === "none"
         ? "Ninguna"
-        : (inputs.find((d) => d.id === ch.input.deviceId)?.label ?? "Entrada") +
+        : (inputs.find((d) => d.id === ch.input.deviceId)?.label ?? (deviceMissing ? "No conectada" : IS_LINUX ? "Automática" : "Predeterminada")) +
           (() => {
             const [kind, n] = inputSel(monoMode, ch.input.channel ?? 0).split(":");
             const k = Number(n);
@@ -1719,19 +1789,22 @@ function ChannelStrip({
                 });
               }}
             >
-              <optgroup label="Aplicación">
-                <option value="app:music">Reproducción de música</option>
-                <option value="app:preview">Cue</option>
-                <option value="app:call">Llamadas de oyentes</option>
-              </optgroup>
-              <optgroup label="Entradas">
+              {deviceMissing && (
+                <option value={`device:${ch.input.deviceId}`}>«{missingName(ch.input.deviceId)}» (no está en este equipo)</option>
+              )}
+              <optgroup label="Tarjetas de sonido y red">
                 <option value="device:none">Ninguna</option>
-                <option value="device:default">Entrada predeterminada</option>
+                <option value="device:default">{IS_LINUX ? "Automática (la tarjeta conectada)" : "Predeterminada del sistema"}</option>
                 {inputs.map((d) => (
                   <option key={d.id} value={`device:${d.id}`}>
                     {d.label}
                   </option>
                 ))}
+              </optgroup>
+              <optgroup label="Sonido de OmniCaster">
+                <option value="app:music">Reproducción de música</option>
+                <option value="app:preview">Cue</option>
+                <option value="app:call">Llamadas de oyentes</option>
               </optgroup>
             </select>
           </label>
@@ -1762,8 +1835,13 @@ function ChannelStrip({
                   <option value="m:0">1+2 mezclados en mono</option>
                 </optgroup>
               </select>
+              {isNative && !deviceMissing && !/^(net|ndi):/i.test(ch.input.deviceId) && pop === "in" && (
+                <InputSignal id={ch.input.deviceId || "default"} />
+              )}
               <small className="mx-hint">
-                {inputs.find((d) => d.id === ch.input.deviceId)?.channels !== undefined
+                {deviceMissing
+                  ? "Esta tarjeta no está en este equipo: elige otra arriba."
+                  : inputs.find((d) => d.id === ch.input.deviceId)?.channels !== undefined
                   ? `La tarjeta ofrece ${inChannels} canales.`
                   : "Pulsa «Detectar entradas» para ver cuántos canales tiene la tarjeta."}
               </small>

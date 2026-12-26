@@ -54,10 +54,13 @@ apt-get install -y --no-install-recommends \
   pipewire pipewire-alsa pipewire-pulse wireplumber alsa-utils \
   ffmpeg v4l-utils "$FUSE" curl jq ca-certificates pciutils \
   x11vnc wireguard-tools iproute2 samba python3 wpasupplicant iw cifs-utils \
-  plymouth plymouth-themes feh cdparanoia \
+  plymouth plymouth-themes feh cdparanoia avahi-daemon avahi-utils \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
   gstreamer1.0-plugins-ugly gstreamer1.0-libav \
   fonts-dejavu fonts-noto-color-emoji libwebkit2gtk-4.1-0 libgtk-3-0
+
+# NDI encuentra las fuentes de la red con Avahi (la librería se instala desde OmniCaster)
+systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
 
 say "Tarjeta gráfica: compresión de vídeo por hardware (como OBS)"
 # El driver que trae Ubuntu de serie no sabe usar el compresor de NVIDIA

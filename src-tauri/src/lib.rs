@@ -152,6 +152,7 @@ pub fn run() {
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
             let data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&data_dir)?;
+            ndi::set_data_dir(&data_dir);
             // Registro de errores internos y aviso si la vez anterior se cerró mal
             crashlog::init(data_dir.clone());
             perflog::start(data_dir.clone());
@@ -344,6 +345,7 @@ pub fn run() {
             engine::engine_cmd,
             engine::engine_devices,
             engine::engine_inputs,
+            engine::engine_input_status,
             engine::engine_asio_drivers,
             engine::netin::netin_status,
             engine::engine_probe,

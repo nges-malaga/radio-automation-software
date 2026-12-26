@@ -354,7 +354,9 @@ fn asio_master_name() -> Option<String> {
 fn pick_rate(dev: &cpal::Device, output: bool, asio: bool) -> u32 {
     let def = if output { dev.default_output_config() } else { dev.default_input_config() };
     let def = def.map(|c| c.sample_rate().0).unwrap_or(ENGINE_RATE);
-    if !asio {
+    // Linux no tiene una frecuencia «del sistema»: cpal decía 44,1 kHz y todo se
+    // remuestreaba. Se pide la del motor, igual que en las entradas.
+    if !asio && !cfg!(target_os = "linux") {
         return def;
     }
     let ok = |r: cpal::SampleRate| r.0 >= ENGINE_RATE;
@@ -385,7 +387,21 @@ fn asio_frames(range: &cpal::SupportedBufferSize, rate: u32) -> u32 {
 
 /// Nombres de las tarjetas de salida disponibles (con sus pares de canales).
 pub fn list_outputs() -> Vec<String> {
-    list_devices(true)
+    #[allow(unused_mut)]
+    let mut list = list_devices(true);
+    // cpal no ve las tarjetas que ya están sonando: se añaden.
+    #[cfg(target_os = "linux")]
+    {
+        for n in super::alsain::list_output_cards() {
+            if !list.contains(&n) {
+                list.push(n);
+            }
+        }
+        if crate::winstate::is_kiosk() {
+            list.retain(|n| !super::alsain::is_generic(parse_input(n).0));
+        }
+    }
+    list
 }
 
 /// Tarjeta de salida y si es ASIO. Con un driver ASIO elegido, la
@@ -409,7 +425,72 @@ fn find_output(id: &str) -> Option<(cpal::Device, bool)> {
 
 /// Nombres de las entradas disponibles (para el retorno de los inserts).
 pub fn list_inputs() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    return super::alsain::list_inputs();
+    #[cfg(not(target_os = "linux"))]
     list_devices(false)
+}
+
+/// Tarjeta a la que lleva una entrada (en el quiosco, «default» es una de verdad).
+fn input_card(id: &str) -> String {
+    let name = parse_input(id).0;
+    #[cfg(target_os = "linux")]
+    return super::alsain::canonical(name);
+    #[cfg(not(target_os = "linux"))]
+    name.to_string()
+}
+
+/// Lo que pasa en cada tarjeta de entrada: para saber si llega señal y por dónde.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputStatus {
+    /// Tarjeta real
+    pub card: String,
+    pub open: bool,
+    pub error: String,
+    pub rate: u32,
+    pub channels: usize,
+    /// Pico de cada canal desde la última consulta (0..1)
+    pub peaks: Vec<f32>,
+}
+
+static IN_STATUS: Mutex<Vec<InputStatus>> = Mutex::new(Vec::new());
+
+fn with_status(card: &str, f: impl FnOnce(&mut InputStatus)) {
+    let mut g = IN_STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = g.iter_mut().find(|s| s.card == card) {
+        f(s);
+    } else {
+        let mut s = InputStatus { card: card.to_string(), ..Default::default() };
+        f(&mut s);
+        g.push(s);
+    }
+}
+
+/// Estado de la tarjeta de una entrada; pone a cero sus picos.
+pub fn input_status(id: &str) -> InputStatus {
+    let card = input_card(id);
+    let mut out = InputStatus { card: card.clone(), ..Default::default() };
+    with_status(&card, |s| {
+        out = s.clone();
+        s.peaks.iter_mut().for_each(|p| *p = 0.0);
+    });
+    out
+}
+
+/// Apunta los picos de un bloque (en el hilo de audio: nunca espera).
+fn note_peaks(card: &str, frames: &[f32], channels: usize) {
+    let Ok(mut g) = IN_STATUS.try_lock() else { return };
+    let Some(s) = g.iter_mut().find(|s| s.card == card) else { return };
+    if s.peaks.len() != channels {
+        s.peaks.resize(channels, 0.0);
+        s.channels = channels;
+    }
+    for f in frames.chunks_exact(channels) {
+        for (p, v) in s.peaks.iter_mut().zip(f) {
+            *p = p.max(v.abs());
+        }
+    }
 }
 
 /// Id de entrada -> (tarjeta, primer canal, mono). `nombre!K` es el canal K
@@ -565,10 +646,12 @@ struct InputTap {
 /// reciben las mismas muestras en el mismo instante (mismo retardo).
 /// Los canales se pueden cambiar sin cerrar la conexión (`taps` compartido):
 /// con ASIO, reabrir una entrada con la salida en marcha tumba el driver.
-fn open_input_taps(device: &cpal::Device, asio: bool, taps: Arc<Mutex<Vec<InputTap>>>, failed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
+fn open_input_taps(card: &str, taps: Arc<Mutex<Vec<InputTap>>>, failed: Arc<AtomicBool>, open: Opener) -> Result<(Box<dyn std::any::Any>, u32), String> {
+    let name = card.to_string();
     let mut scratch: Vec<f32> = Vec::with_capacity(16384);
     // Un solo callback: extrae cada canal con la misma rutina que build_input.
     let push = move |frames: &[f32], channels: usize| {
+        note_peaks(&name, frames, channels);
         // Si el hilo de tarjetas está cambiando los canales, se pierde un bloque.
         let Ok(mut taps) = taps.try_lock() else { return };
         for t in taps.iter_mut() {
@@ -579,7 +662,27 @@ fn open_input_taps(device: &cpal::Device, asio: bool, taps: Arc<Mutex<Vec<InputT
             }
         }
     };
-    open_input_raw(device, asio, push, failed)
+    match open {
+        Opener::Cpal(device, asio) => open_input_raw(&device, asio, push, failed).map(|(s, r)| (Box::new(s) as Box<dyn std::any::Any>, r)),
+        #[cfg(target_os = "linux")]
+        Opener::Alsa(src) => super::alsain::open(&src, low_latency(), push, failed).map(|(s, r)| (Box::new(s) as Box<dyn std::any::Any>, r)),
+    }
+}
+
+/// Con qué se abre una entrada.
+enum Opener {
+    Cpal(cpal::Device, bool),
+    #[cfg(target_os = "linux")]
+    Alsa(super::alsain::Source),
+}
+
+fn opener(card: &str, id: &str) -> Option<Opener> {
+    #[cfg(target_os = "linux")]
+    if let Some(s) = super::alsain::find(card) {
+        return Some(Opener::Alsa(s));
+    }
+    let _ = card;
+    find_input(id).map(|(d, asio)| Opener::Cpal(d, asio))
 }
 
 /// Una tarjeta de entrada abierta.
@@ -980,7 +1083,7 @@ pub struct Io {
 }
 
 struct Opened {
-    _stream: cpal::Stream,
+    _stream: Box<dyn std::any::Any>,
     failed: Arc<AtomicBool>,
 }
 
@@ -1112,7 +1215,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                     let rate = pick_rate(&dev, true, asio);
                     match open_output(&dev, asio, master_fill(shared.clone(), rate), failed.clone()) {
                         Ok((stream, _, _)) => {
-                            master = Some(Opened { _stream: stream, failed });
+                            master = Some(Opened { _stream: Box::new(stream), failed });
                             master_warned = false;
                         }
                         Err(e) => {
@@ -1224,7 +1327,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                         }
                     }
                     drop(g);
-                    cards.insert(name.clone(), (Opened { _stream: stream, failed }, ids.clone()));
+                    cards.insert(name.clone(), (Opened { _stream: Box::new(stream), failed }, ids.clone()));
                     retry_at.remove(name);
                 }
                 Err(e) => {
@@ -1242,7 +1345,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
         let mut by_card: Vec<(String, Vec<String>)> = Vec::new();
         // Las entradas de red («net:…») no son tarjetas: las lleva netin.rs.
         for id in wanted_returns.iter().filter(|id| !is_net(id)) {
-            let card = parse_input(id).0.to_string();
+            let card = input_card(id);
             match by_card.iter_mut().find(|(c, _)| *c == card) {
                 Some((_, ids)) => {
                     if !ids.contains(id) {
@@ -1260,7 +1363,11 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
             if failed {
                 ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(3));
             }
-            !failed && by_card.iter().any(|(k, _)| k == card)
+            let keep = !failed && by_card.iter().any(|(k, _)| k == card);
+            if !keep {
+                with_status(card, |s| s.open = false);
+            }
+            keep
         });
         // Otros canales de una tarjeta ya abierta: se cambian sin reabrirla.
         for (card, want) in by_card.iter() {
@@ -1284,7 +1391,11 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
             if ret_secs.contains_key(card) || ret_retry.get(card).map(|t| Instant::now() < *t).unwrap_or(false) {
                 continue;
             }
-            let Some((dev, asio)) = find_input(&ids[0]) else {
+            let Some(op) = opener(card, &ids[0]) else {
+                with_status(card, |s| {
+                    s.open = false;
+                    s.error = "no está conectada a este equipo".into();
+                });
                 if !ret_retry.contains_key(card) {
                     report(format!("Entrada «{card}» no disponible"));
                 }
@@ -1292,13 +1403,22 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 continue;
             };
             // La frecuencia con la que se abrirá (puede ser 96/192 kHz).
-            let rate = pick_rate(&dev, false, asio);
+            let (rate, asio) = match &op {
+                Opener::Cpal(dev, asio) => (pick_rate(dev, false, *asio), *asio),
+                #[cfg(target_os = "linux")]
+                Opener::Alsa(_) => (ENGINE_RATE, false),
+            };
             let same_clock = asio && master.is_some() && asio_master_name().as_deref() == Some(card.as_str());
             let (taps, rets) = make_taps(ids, rate, same_clock);
             let taps = Arc::new(Mutex::new(taps));
             let failed = Arc::new(AtomicBool::new(false));
-            match open_input_taps(&dev, asio, taps.clone(), failed.clone()) {
+            match open_input_taps(card, taps.clone(), failed.clone(), op) {
                 Ok((stream, real)) => {
+                    with_status(card, |s| {
+                        s.open = true;
+                        s.error.clear();
+                        s.rate = real;
+                    });
                     // Si el driver no aceptó la frecuencia pedida, anillos nuevos a la suya.
                     let rets = if real != rate {
                         let (t, r) = make_taps(ids, real, same_clock);
@@ -1316,6 +1436,10 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                     ret_retry.remove(card);
                 }
                 Err(e) => {
+                    with_status(card, |s| {
+                        s.open = false;
+                        s.error = e.clone();
+                    });
                     report(format!("Entrada «{card}»: {e}"));
                     ret_retry.insert(card.clone(), Instant::now() + Duration::from_secs(5));
                 }
@@ -1336,7 +1460,7 @@ fn io_thread(shared: SharedRef, rx: Receiver<IoCmd>, errors: Arc<Mutex<Vec<Strin
                 retry_at.retain(|name, _| {
                     wanted.iter().chain(wanted_sends.iter()).any(|id| parse_input(id).0 == name.as_str())
                 });
-                ret_retry.retain(|card, _| wanted_returns.iter().any(|id| parse_input(id).0 == card.as_str()));
+                ret_retry.retain(|card, _| wanted_returns.iter().any(|id| input_card(id) == *card));
             }
             Ok(IoCmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => {
                 ndi.stop_all(&shared);

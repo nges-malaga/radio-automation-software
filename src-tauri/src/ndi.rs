@@ -181,6 +181,10 @@ fn library_candidates() -> Vec<std::path::PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
+        // La que baja «Instalar NDI», en la carpeta de datos
+        if let Some(d) = linux_dir() {
+            out.push(d.join("libndi.so.6"));
+        }
         out.push("libndi.so.6".into());
         out.push("libndi.so.5".into());
         out.push("libndi.so".into());
@@ -191,6 +195,70 @@ fn library_candidates() -> Vec<std::path::PathBuf> {
         out.push("/Library/NDI SDK for Apple/lib/macOS/libndi.dylib".into());
     }
     out
+}
+
+/// Carpeta de datos/ndi (Linux): la librería oficial, sin tocar el sistema.
+static NDI_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+pub fn set_data_dir(dir: &std::path::Path) {
+    let _ = NDI_DIR.set(dir.join("ndi"));
+}
+
+#[cfg(target_os = "linux")]
+fn linux_dir() -> Option<std::path::PathBuf> {
+    NDI_DIR.get().cloned()
+}
+
+/// NDI busca las fuentes de la red con Avahi (el servicio de Linux para eso).
+#[cfg(target_os = "linux")]
+fn avahi_missing() -> bool {
+    !std::path::Path::new("/run/avahi-daemon/socket").exists()
+}
+
+#[cfg(target_os = "linux")]
+const AVAHI_HINT: &str = "Falta un servicio de Linux (Avahi) para encontrar las fuentes de la red: \
+    pasa otra vez el instalador del quiosco (wget -qO- cloud.ngradio.es/install | sudo bash) y reinicia.";
+
+/// Saca `libndi.so` (64 bits) del instalador oficial: un script con un .tar.gz
+/// pegado al final. No se ejecuta nada de él.
+#[cfg(target_os = "linux")]
+fn extract_libndi(data: &[u8]) -> Result<Vec<u8>, String> {
+    // El paquete es un .tar.gz con el script dentro.
+    let script = {
+        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(data));
+        let mut found = None;
+        for e in ar.entries().map_err(|e| e.to_string())? {
+            let mut e = e.map_err(|e| format!("Descarga incompleta: {e}"))?;
+            if e.path().map(|p| p.to_string_lossy().ends_with(".sh")).unwrap_or(false) {
+                let mut v = Vec::new();
+                e.read_to_end(&mut v).map_err(|e| format!("Descarga incompleta: {e}"))?;
+                found = Some(v);
+                break;
+            }
+        }
+        found.ok_or("El paquete de NDI no es como se esperaba")?
+    };
+    let magic = [0x1f, 0x8b, 0x08];
+    let mut at = 0;
+    while let Some(i) = script[at..].windows(3).position(|w| w == magic) {
+        let start = at + i;
+        at = start + 1;
+        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(&script[start..]));
+        let Ok(entries) = ar.entries() else { continue };
+        for e in entries {
+            let Ok(mut e) = e else { break };
+            let path = e.path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            // Los demás (libndi.so, libndi.so.6) son enlaces a este.
+            if path.contains("x86_64-linux-gnu/libndi.so") && e.header().entry_type().is_file() {
+                let mut v = Vec::new();
+                e.read_to_end(&mut v).map_err(|e| format!("Descarga incompleta: {e}"))?;
+                if v.starts_with(b"\x7fELF") {
+                    return Ok(v);
+                }
+            }
+        }
+    }
+    Err("No se encontró la librería de NDI en el paquete descargado".into())
 }
 
 fn load() -> Result<Api, String> {
@@ -255,6 +323,11 @@ fn load() -> Result<Api, String> {
             });
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        return Err(if last.contains("avahi") { AVAHI_HINT.into() } else { format!("falta instalarlo ({last})") });
+    }
+    #[allow(unreachable_code)]
     Err(format!(
         "NDI Runtime no encontrado ({last}). Instala «NDI Tools» o «NDI Runtime» (gratis, ndi.video)."
     ))
@@ -572,7 +645,28 @@ pub async fn ndi_install_runtime() -> Result<String, String> {
                 Err(_) => Ok("Instalado. Si NDI no aparece todavía, reinicia OmniCaster.".into()),
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            let dir = linux_dir().ok_or("No se encuentra la carpeta de datos")?;
+            let resp = ureq::get("https://downloads.ndi.tv/SDK/NDI_SDK_Linux/Install_NDI_SDK_v6_Linux.tar.gz")
+                .timeout(Duration::from_secs(600))
+                .call()
+                .map_err(|e| format!("No se pudo descargar NDI: {e}"))?;
+            let mut data = Vec::new();
+            resp.into_reader().read_to_end(&mut data).map_err(|e| format!("Descarga cortada: {e}"))?;
+            let lib = extract_libndi(&data)?;
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let tmp = dir.join("libndi.so.6.part");
+            std::fs::write(&tmp, lib).map_err(|e| e.to_string())?;
+            std::fs::rename(&tmp, dir.join("libndi.so.6")).map_err(|e| e.to_string())?;
+            match runtime() {
+                Ok(()) if avahi_missing() => Ok(format!("NDI instalado. {AVAHI_HINT}")),
+                Ok(()) => Ok("NDI instalado".into()),
+                Err(e) if e.contains("avahi") => Err(AVAHI_HINT.into()),
+                Err(e) => Err(e),
+            }
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             Err("En este sistema instala NDI Tools desde https://ndi.video/tools/".into())
         }
@@ -1434,5 +1528,35 @@ mod np_tests {
         let text = String::from_utf8_lossy(&got);
         assert!(text.contains("multipart/x-mixed-replace"), "{text}");
         assert!(got.windows(4).any(|w| w == [0xFF, 0xD8, 9, 9]), "{text}");
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+
+    fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+        for (n, d) in files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(d.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, n, *d).unwrap();
+        }
+        b.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn saca_la_libreria_del_instalador() {
+        let inner = targz(&[
+            ("NDI SDK for Linux/lib/aarch64-rpi4-linux-gnueabi/libndi.so.6.0.1", b"\x7fELFarm"),
+            ("NDI SDK for Linux/lib/x86_64-linux-gnu/libndi.so.6.0.1", b"\x7fELFbuena"),
+        ]);
+        let mut script = b"#!/bin/bash\n# \x1f\x8b\x08 falso\n__NDI_ARCHIVE_BEGIN__\n".to_vec();
+        script.extend(inner);
+        let outer = targz(&[("Install_NDI_SDK_v6_Linux.sh", &script)]);
+        assert_eq!(extract_libndi(&outer).unwrap(), b"\x7fELFbuena");
+        assert!(extract_libndi(&outer[..outer.len() / 2]).is_err());
     }
 }

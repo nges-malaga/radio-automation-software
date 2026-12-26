@@ -52,6 +52,7 @@ fn skipped(rel: &str) -> bool {
             | "whisper"
             | "whisper-bin.zip"
             | "vst-preinstall"
+            | "ndi"
             | "vstpkg-tmp"
             // Música bajada de la nube: solo con «incluir la música».
             | crate::cloudsync::MEDIA_DIR

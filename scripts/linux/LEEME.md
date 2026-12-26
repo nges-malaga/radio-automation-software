@@ -80,7 +80,7 @@ Registro de OmniCaster: `~radio/miradio.log`. Quitar el arranque automático:
   compositor (picom) que instala el script permite capturarlas aunque estén
   tapadas u ocultas.
 - FFmpeg viene del sistema (se actualiza con `apt`).
-- NDI: instala el NDI Runtime para Linux si lo usas.
+- NDI: Ajustes › Vídeo › NDI › «Instalar NDI» (baja la librería oficial). El instalador ya deja Avahi, que hace falta para encontrar las fuentes de la red.
 
 ## Acceso remoto
 

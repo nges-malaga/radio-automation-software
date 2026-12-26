@@ -642,6 +642,10 @@ export async function onWindowFileDrop(
 /** Órdenes que ya se confirmaron en otro sitio (el mando del iPad pregunta allí). */
 export const confirmBypass = { on: false };
 
+/** NDI es de un tercero: en Linux se baja sin su instalador, así que la licencia se acepta aquí. */
+export const NDI_LICENSE =
+  "Se descargará la librería oficial de NDI de downloads.ndi.tv. Es gratuita, de Vizrt NDI AB. Al instalarla aceptas su licencia de uso (ndi.video). ¿Continuar?";
+
 export async function confirmAsk(message: string, okLabel = "Aceptar", title = "OmniCaster"): Promise<boolean> {
   if (confirmBypass.on) return true;
   try {

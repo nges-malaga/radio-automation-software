@@ -7,6 +7,8 @@ pub mod core;
 pub mod dsp;
 pub mod vst;
 pub mod graph;
+#[cfg(target_os = "linux")]
+mod alsain;
 pub mod io;
 pub mod live;
 pub mod loader;
@@ -846,6 +848,12 @@ pub fn engine_inputs() -> Vec<String> {
         *g = Some(list.clone());
     }
     list
+}
+
+/// Si llega señal a la tarjeta de una entrada, y por qué canales.
+#[tauri::command]
+pub fn engine_input_status(id: String) -> io::InputStatus {
+    io::input_status(&id)
 }
 
 /// Drivers ASIO instalados (Ajustes › Sonido).
