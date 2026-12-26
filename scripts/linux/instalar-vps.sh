@@ -230,6 +230,25 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: a
 fi
 
 IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+# Unir el equipo a la nube con un código (si el instalador se bajó de una nube, o con NUBE=...; NUBE=no para saltarlo)
+NUBE="${NUBE:-${OC_NUBE_DEFECTO:-}}"
+if [ -n "$NUBE" ] && [ "$NUBE" != "no" ]; then
+  r=""
+  if [ -r /dev/tty ] && { true </dev/tty; } 2>/dev/null; then
+    printf '\n¿Unir este equipo a %s con un código ahora? [S/n] ' "$NUBE" >/dev/tty
+    IFS= read -r r </dev/tty || true
+  else
+    r="n"
+  fi
+  case "$r" in n|N|no|No|NO)
+    echo "Para unirlo más tarde: wget -qO- ${NUBE#https://}/join | sudo bash" ;;
+  *)
+    if curl -fsSL "${NUBE%/}/join" -o /tmp/unir-nube.sh 2>/dev/null || curl -fsSL "https://raw.githubusercontent.com/$REPO/main/scripts/linux/unir-nube.sh" -o /tmp/unir-nube.sh; then
+      NUBE="$NUBE" OC_USER="$VPS_USER" TIPO="vps" bash /tmp/unir-nube.sh || echo "No se ha unido. Para probar de nuevo: wget -qO- ${NUBE#https://}/join | sudo bash"
+    fi ;;
+  esac
+fi
+
 say "Listo"
 cat <<EOF
 OmniCaster ya está en marcha en el VPS y arrancará solo al encenderlo.
@@ -240,7 +259,8 @@ OmniCaster ya está en marcha en el VPS y arrancará solo al encenderlo.
 
 Dentro de OmniCaster:
   1. Ajustes › Sonido › Motor: «Nativo».
-  2. Ajustes › Nube: une este equipo al maestro como «Relevo».
+  2. Ajustes › Nube: si no lo has unido con el código, únelo al maestro como «Relevo»
+     (o luego: wget -qO- cloud.ngradio.es/join | sudo bash).
   3. Ajustes › Emisión › «Relevo: señal del estudio»: actívalo (puerto $SRT_PORT).
      En el proveedor del VPS, abre el puerto $SRT_PORT en UDP si tiene cortafuegos.
   4. Ajustes › Emisión: la salida Icecast (FLAC) hacia tu servidor HLS.

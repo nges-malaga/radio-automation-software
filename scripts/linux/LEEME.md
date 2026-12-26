@@ -22,7 +22,11 @@ tareas y sin nada más. Si OmniCaster se cierra o se cuelga, se vuelve a abrir.
    (Instrucciones en https://cloud.ngradio.es/install. Lo mismo a mano:
    `curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-quiosco.sh -o instalar-quiosco.sh && sudo bash instalar-quiosco.sh`)
 
-3. Reinicia (`sudo reboot`). Arranca solo en OmniCaster con el usuario `radio`.
+3. Al terminar ofrece **unir el equipo a la nube con un código**: sale un código
+   de 6 letras; en el panel de la nube › Nodos › «Conectar con código», escríbelo
+   y acéptalo. (Más tarde, o en un equipo ya instalado:
+   `wget -qO- cloud.ngradio.es/join | sudo bash`.)
+4. Reinicia (`sudo reboot`). Arranca solo en OmniCaster con el usuario `radio`.
 
 En el primer arranque OmniCaster instala de serie LSP Plugins, Airwindows y
 Dragonfly Reverb (y los mantiene al día; más en Ajustes › Plugins VST).

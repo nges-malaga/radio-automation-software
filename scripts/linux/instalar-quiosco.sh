@@ -13,6 +13,7 @@
 #   KIOSK_USER=radio            usuario que arranca solo (se crea si no existe)
 #   MIRADIO_APPIMAGE=/ruta.AppImage   usar este AppImage en vez de descargarlo
 #   CABLES=4                    cables de audio virtuales (8 canales cada uno)
+#   NUBE=cloud.ngradio.es        al terminar, unir el equipo a esa nube con un código (NUBE=no: no unir)
 #   PLUGINS="lsp airwindows dragonfly"   plugins VST3 que OmniCaster instala al
 #                               primer arranque ("" = ninguno; ver Ajustes › Plugins VST)
 #
@@ -376,6 +377,25 @@ sed -i 's|<keyboard>|<keyboard>\
   "$HOME_DIR/.config/openbox/rc.xml"
 
 chown -R "$KIOSK_USER:$KIOSK_USER" "$HOME_DIR/.config" "$HOME_DIR/.local" "$HOME_DIR/.bash_profile" "$HOME_DIR/.xinitrc"
+
+# Unir el equipo a la nube con un código (si el instalador se bajó de una nube, o con NUBE=...; NUBE=no para saltarlo)
+NUBE="${NUBE:-${OC_NUBE_DEFECTO:-}}"
+if [ -n "$NUBE" ] && [ "$NUBE" != "no" ]; then
+  r=""
+  if [ -r /dev/tty ] && { true </dev/tty; } 2>/dev/null; then
+    printf '\n¿Unir este equipo a %s con un código ahora? [S/n] ' "$NUBE" >/dev/tty
+    IFS= read -r r </dev/tty || true
+  else
+    r="n"
+  fi
+  case "$r" in n|N|no|No|NO)
+    echo "Para unirlo más tarde: wget -qO- ${NUBE#https://}/join | sudo bash" ;;
+  *)
+    if curl -fsSL "${NUBE%/}/join" -o /tmp/unir-nube.sh 2>/dev/null || curl -fsSL "https://raw.githubusercontent.com/$REPO/main/scripts/linux/unir-nube.sh" -o /tmp/unir-nube.sh; then
+      NUBE="$NUBE" OC_USER="$KIOSK_USER" TIPO="quiosco" bash /tmp/unir-nube.sh || echo "No se ha unido. Para probar de nuevo: wget -qO- ${NUBE#https://}/join | sudo bash"
+    fi ;;
+  esac
+fi
 
 say "Listo"
 cat <<EOF
