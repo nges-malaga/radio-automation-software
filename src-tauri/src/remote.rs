@@ -37,6 +37,8 @@ pub struct RemoteStatus {
     pub smb_downloads: String,
     /// Nombre del recurso: \\IP\Musica
     pub smb_share: String,
+    /// Usuario con el que se entra en las carpetas compartidas
+    pub smb_user: String,
     pub error: String,
 }
 
@@ -125,6 +127,11 @@ mod imp {
         s.addresses = addresses();
         s.wg_helper = std::path::Path::new(HELPER).is_file();
         s.smb_share = "Musica".into();
+        s.smb_user = Command::new("id")
+            .arg("-un")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
         if s.wg_helper {
             match helper(&["wg-status"]) {
                 Ok(text) => {

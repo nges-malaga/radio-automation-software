@@ -10,7 +10,7 @@ fn helper(args: &[&str], input: Option<&str>) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     if !std::path::Path::new(HELPER).exists() {
-        return Err("Falta el ayudante de red. Vuelve a ejecutar el instalador del quiosco (wget -O q matiormx.github.io/q && sudo bash q).".into());
+        return Err("Falta el ayudante de red. Vuelve a ejecutar el instalador del quiosco (wget -qO- cloud.ngradio.es/install | sudo bash).".into());
     }
     let mut child = Command::new("sudo")
         .arg("-n")

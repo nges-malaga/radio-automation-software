@@ -34,6 +34,14 @@ Dragonfly Reverb (y los mantiene al día; más en Ajustes › Plugins VST).
 Opciones: `wget -qO- cloud.ngradio.es/install | sudo KIOSK_USER=estudio CABLES=6 PLUGINS="lsp dragonfly" bash`, o
 `MIRADIO_APPIMAGE=/ruta/OmniCaster.AppImage` para instalar un AppImage concreto.
 
+## Carpetas en la red
+
+En OmniCaster › Ajustes › Acceso remoto › «Carpetas en la red»: pon una
+contraseña (no es la de Linux del instalador) y pulsa «Compartir carpetas». Se
+entra con el usuario `radio`: en Windows, `\\IP` en el Explorador; en un Mac,
+Finder › Ir › Conectarse al servidor › `smb://IP`. Carpetas: Musica, Plugins y
+Descargas.
+
 ## CD de música
 
 Al meter un CD, OmniCaster busca sus datos y ofrece grabarlo en FLAC en la

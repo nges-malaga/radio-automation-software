@@ -22,6 +22,7 @@ interface RemoteStatus {
   smbPath: string;
   smbDownloads: string;
   smbShare: string;
+  smbUser: string;
   error: string;
 }
 
@@ -31,7 +32,7 @@ interface Props {
   showToast: (msg: string) => void;
 }
 
-const INSTALL_HINT = "Vuelve a ejecutar el instalador del quiosco (wget matiormx.github.io/q && sudo bash q) para instalarlo.";
+const INSTALL_HINT = "Vuelve a ejecutar el instalador del quiosco (wget -qO- cloud.ngradio.es/install | sudo bash) para instalarlo.";
 
 function ago(secs: number): string {
   if (secs < 0) return "nunca";
@@ -85,6 +86,7 @@ export function RemoteTab({ settings, onChange, showToast }: Props) {
     return <p className="hint">El acceso remoto se configura aquí solo en Linux (equipo de quiosco).</p>;
   }
   const lan = st.addresses.filter((a) => a !== st.wgAddress);
+  const shares = [...lan, st.wgAddress].filter(Boolean);
 
   return (
     <>
@@ -131,7 +133,7 @@ export function RemoteTab({ settings, onChange, showToast }: Props) {
               ) : (
                 <button
                   type="button"
-                  className="btn btn-sm btn-primary"
+                  className="btn btn-sm btn-accent"
                   disabled={busy || (!st.vncPasswordSet && vncPass.length < 6)}
                   onClick={() => void setVnc(true, remote.vncOnlyWg, vncPass)}
                 >
@@ -183,7 +185,7 @@ export function RemoteTab({ settings, onChange, showToast }: Props) {
                 Importar .conf…
               </button>
               {st.wgConfigured && !st.wgUp && (
-                <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void run(() => invoke("remote_wg", { action: "up" }), "WireGuard conectado")}>
+                <button type="button" className="btn btn-sm btn-accent" disabled={busy} onClick={() => void run(() => invoke("remote_wg", { action: "up" }), "WireGuard conectado")}>
                   Conectar
                 </button>
               )}
@@ -210,7 +212,7 @@ export function RemoteTab({ settings, onChange, showToast }: Props) {
           <strong>Musica</strong> (la de OmniCaster, para copiar canciones), <strong>Plugins</strong> (los plugins
           .vst3 para Linux que pongas ahí aparecen en la consola al pulsar «Volver a buscar» en Plugins VST) y{" "}
           <strong>Descargas</strong> (otros archivos). La carpeta <strong>Personal</strong> no se comparte. El usuario
-          es <strong>radio</strong> (o el del quiosco) con la contraseña que pongas aquí.
+          es <strong>{st.smbUser || "radio"}</strong> y la contraseña, la que pongas aquí (no es la de Linux que pide el instalador).
         </Help>
         {!st.smbInstalled ? (
           <p className="hint update-error">Falta Samba. {INSTALL_HINT}</p>
@@ -240,7 +242,7 @@ export function RemoteTab({ settings, onChange, showToast }: Props) {
               ) : (
                 <button
                   type="button"
-                  className="btn btn-sm btn-primary"
+                  className="btn btn-sm btn-accent"
                   disabled={busy}
                   onClick={() => void run(() => invoke("remote_smb", { enabled: true, password: smbPass || null }).then(() => setSmbPass("")), "Carpetas compartidas")}
                 >
@@ -248,14 +250,29 @@ export function RemoteTab({ settings, onChange, showToast }: Props) {
                 </button>
               )}
             </div>
-            <p className="hint">
-              {st.smbEnabled
-                ? `Compartidas: ${[...lan, st.wgAddress]
-                    .filter(Boolean)
-                    .map((a) => `\\\\${a}\\${st.smbShare}, Plugins y Descargas`)
-                    .join(" · ")}`
-                : "No compartidas."}
-            </p>
+            {st.smbEnabled ? (
+              <dl className="smb-how">
+                <dt>Desde Windows</dt>
+                <dd>
+                  En la barra de direcciones del Explorador: {shares.map((a) => <code key={a}>{`\\\\${a}`}</code>)}
+                </dd>
+                <dt>Desde un Mac</dt>
+                <dd>
+                  Finder › Ir › Conectarse al servidor: {shares.map((a) => <code key={a}>{`smb://${a}`}</code>)}
+                </dd>
+                <dt>Usuario</dt>
+                <dd><code>{st.smbUser || "radio"}</code></dd>
+                <dt>Contraseña</dt>
+                <dd>La que pusiste aquí, no la del instalador. Si no la recuerdas, escribe otra arriba y guárdala.</dd>
+                <dt>Carpetas</dt>
+                <dd>{st.smbShare}, Plugins y Descargas</dd>
+              </dl>
+            ) : (
+              <p className="hint">
+                Apagadas. Escribe una contraseña nueva para estas carpetas (no es la del instalador) y pulsa «Compartir
+                carpetas». Después verás aquí cómo entrar.
+              </p>
+            )}
           </>
         )}
       </fieldset>
