@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { VUStereoLevel } from "../types";
+import { onMeterTick, setStyle, setText } from "../meterClock";
+
+const fmtDb = (db: number) => (db <= -59.5 ? "-∞" : db.toFixed(0));
 
 interface VuMeterProps {
   mixer: {
@@ -30,57 +33,34 @@ export function VuMeter({ mixer, source = "master", buses = [], monitorBusId = "
       window.removeEventListener("keydown", key);
     };
   }, [menu]);
-  const [left, setLeft] = useState(0);
-  const [right, setRight] = useState(0);
-  const [leftPeak, setLeftPeak] = useState(0);
-  const [rightPeak, setRightPeak] = useState(0);
-  const [dbL, setDbL] = useState(-60);
-  const [dbR, setDbR] = useState(-60);
-  const smooth = useRef({ l: 0, r: 0, hl: 0, hr: 0 });
+  // Se pinta directamente, sin pasar por React: 25 veces por segundo.
+  const fillRef = useRef<(HTMLDivElement | null)[]>([]);
+  const peakRef = useRef<(HTMLDivElement | null)[]>([]);
+  const dbRef = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
-    smooth.current = { l: 0, r: 0, hl: 0, hr: 0 };
-    const reset = () => {
-      setLeft(0);
-      setRight(0);
-      setLeftPeak(0);
-      setRightPeak(0);
-      setDbL(-60);
-      setDbR(-60);
+    const paint = (k: number, level: number, peak: number, db: number) => {
+      setStyle(fillRef.current[k], "transform", `scaleY(${level.toFixed(3)})`);
+      setStyle(peakRef.current[k], "transform", `translateY(${((1 - peak) * 100).toFixed(1)}%)`);
+      setText(dbRef.current[k], fmtDb(db));
     };
-    if (!mixer) {
-      reset();
-      return;
-    }
-
-    let raf = 0;
-    let last = 0;
-    const smoothStep = (current: number, raw: number) =>
-      raw > current ? current + (raw - current) * 0.55 : Math.max(raw, current * 0.86);
-    const tick = (time: number) => {
-      raf = requestAnimationFrame(tick);
-      if (time - last < 33) return;
-      last = time;
-
+    paint(0, 0, 0, -60);
+    paint(1, 0, 0, -60);
+    if (!mixer) return;
+    const s = { l: 0, r: 0, hl: 0, hr: 0 };
+    return onMeterTick((_, dt) => {
+      const f = dt / 33;
+      const step = (cur: number, raw: number) =>
+        raw > cur ? cur + (raw - cur) * (1 - Math.pow(0.45, f)) : Math.max(raw, cur * Math.pow(0.86, f));
       const next: VUStereoLevel =
-        source === "streaming" && mixer.getStreamLevel
-          ? mixer.getStreamLevel()
-          : mixer.getMonitorLevel();
-      const s = smooth.current;
-      s.l = smoothStep(s.l, next.left?.level ?? next.level);
-      s.r = smoothStep(s.r, next.right?.level ?? next.level);
-      s.hl = Math.max(s.l, s.hl - 0.006);
-      s.hr = Math.max(s.r, s.hr - 0.006);
-
-      setLeft(s.l);
-      setRight(s.r);
-      setLeftPeak(s.hl);
-      setRightPeak(s.hr);
-      setDbL(next.left?.db ?? next.db);
-      setDbR(next.right?.db ?? next.db);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+        source === "streaming" && mixer.getStreamLevel ? mixer.getStreamLevel() : mixer.getMonitorLevel();
+      s.l = step(s.l, next.left?.level ?? next.level);
+      s.r = step(s.r, next.right?.level ?? next.level);
+      s.hl = Math.max(s.l, s.hl - 0.006 * f);
+      s.hr = Math.max(s.r, s.hr - 0.006 * f);
+      paint(0, s.l, s.hl, next.left?.db ?? next.db);
+      paint(1, s.r, s.hr, next.right?.db ?? next.db);
+    });
   }, [mixer, source]);
 
   const options: { key: string; text: string; source: "master" | "streaming"; busId: string }[] = [
@@ -90,10 +70,9 @@ export function VuMeter({ mixer, source = "master", buses = [], monitorBusId = "
   ];
   const current = source === "streaming" ? "streaming" : monitorBusId && busName ? `bus:${monitorBusId}` : "master";
   const sides = [
-    { key: "l", name: "L", level: left, peak: leftPeak, db: dbL },
-    { key: "r", name: "R", level: right, peak: rightPeak, db: dbR },
+    { key: "l", name: "L" },
+    { key: "r", name: "R" },
   ];
-  const fmtDb = (db: number) => (db <= -59.5 ? "-∞" : db.toFixed(0));
 
   return (
     <aside
@@ -113,11 +92,11 @@ export function VuMeter({ mixer, source = "master", buses = [], monitorBusId = "
         {source === "streaming" ? "STR" : busName ? "BUS" : "VU"}
       </button>
       <div className="vu-tracks">
-        {sides.map((s) => (
+        {sides.map((s, k) => (
           <div className="vu-channel" key={s.key}>
             <div className="vu-track" title={`Canal ${s.name}`}>
-              <div className="vu-fill" style={{ height: `${Math.round(s.level * 100)}%` }} />
-              <div className="vu-peak" style={{ bottom: `${Math.round(s.peak * 100)}%` }} />
+              <div className="vu-fill" ref={(el) => void (fillRef.current[k] = el)} />
+              <div className="vu-peak" ref={(el) => void (peakRef.current[k] = el)} />
               <span className="vu-tick vu-tick-75" />
               <span className="vu-tick vu-tick-50" />
               <span className="vu-tick vu-tick-25" />
@@ -127,8 +106,8 @@ export function VuMeter({ mixer, source = "master", buses = [], monitorBusId = "
         ))}
       </div>
       <div className="vu-db" title="Nivel de cada canal en dBFS">
-        {sides.map((s) => (
-          <span key={s.key}>{fmtDb(s.db)}</span>
+        {sides.map((s, k) => (
+          <span key={s.key} ref={(el) => void (dbRef.current[k] = el)} />
         ))}
       </div>
       <span className="vu-src" title={`Midiendo: ${label}`}>

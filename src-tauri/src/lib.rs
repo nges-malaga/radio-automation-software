@@ -120,7 +120,10 @@ fn system_power(action: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
-    kiosk::wait_turn();
+    {
+        kiosk::wait_turn();
+        kiosk::choose_drawing();
+    }
     let builder = tauri::Builder::default();
     // Primero de todo: si ya hay un OmniCaster abierto, se trae al frente y
     // este segundo arranque termina sin abrir nada.
@@ -156,6 +159,8 @@ pub fn run() {
             // Registro de errores internos y aviso si la vez anterior se cerró mal
             crashlog::init(data_dir.clone());
             perflog::start(data_dir.clone());
+            #[cfg(target_os = "linux")]
+            perflog::note(if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some() { "Interfaz: dibujo ligero (solo lo que cambia)" } else { "Interfaz: dibujo completo (hay vídeo en uso)" });
             // El sonido por delante de todo lo demás del equipo
             rt::boost_process();
             // Importacion preparada desde Ajustes: se aplica antes de leer nada.
@@ -345,6 +350,7 @@ pub fn run() {
             engine::engine_cmd,
             engine::engine_devices,
             engine::engine_inputs,
+            media::media_base,
             engine::engine_input_status,
             engine::engine_asio_drivers,
             engine::netin::netin_status,

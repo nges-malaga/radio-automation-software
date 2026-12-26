@@ -580,6 +580,16 @@ export function trackUrl(track: { file: string }): string {
   return convertFileSrc(track.file);
 }
 
+let mediaBase = "";
+
+/**
+ * Para reproductores (<audio>, <video>). En Linux no saben abrir los
+ * protocolos de la app y no sonaba nada: van por el servidor local.
+ */
+export function playUrl(file: string): string {
+  return mediaBase ? mediaBase + encodeURIComponent(file) : trackUrl({ file });
+}
+
 export async function pickAudioFiles(): Promise<string[] | null> {
   return openDialog({
     multiple: true,
@@ -948,3 +958,6 @@ export function artistImage(name: string): Promise<string | null> {
 export function pisadorGenerar(req: Record<string, unknown>): Promise<{ file: string; durationSecs: number; texto: string }> {
   return invoke("pisador_generar", { req });
 }
+
+// (al final: IS_LINUX se define más arriba y tiene que existir ya)
+if (IS_LINUX) void invoke<string>("media_base").then((b) => (mediaBase = b)).catch(() => undefined);

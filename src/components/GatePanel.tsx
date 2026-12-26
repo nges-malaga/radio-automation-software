@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { GateSettings } from "../types";
 import { Help } from "./Help";
 import { GATE_DEFAULT } from "./MixerControls";
+import { onMeterTick } from "../meterClock";
 
 /** Lecturas en vivo de un canal (las del motor: picos y, con puerta, su estado). */
 export type LiveMeter = {
@@ -86,14 +87,12 @@ export function GatePanel({
   const gRef = useRef(g);
   gRef.current = g;
   useEffect(() => {
-    let raf = 0;
     const shown = { v: MIN_DB, hold: MIN_DB, holdAt: 0 };
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
+    return onMeterTick((_, dt) => {
       const m = store.current.get(meterKey);
       const fresh = m && performance.now() - m.at < 400 && m.gi !== undefined;
       const db = fresh ? toDb(m!.gi!) : -120;
-      shown.v = db > shown.v ? db : Math.max(db, shown.v - 0.9);
+      shown.v = db > shown.v ? db : Math.max(db, shown.v - 0.9 * (dt / 16.7));
       const now = performance.now();
       if (shown.v >= shown.hold || now - shown.holdAt > 1500) {
         shown.hold = shown.v;
@@ -125,9 +124,7 @@ export function GatePanel({
           onChangeRef.current({ ...gRef.current, enabled: true, thresholdDb: thr });
         }
       }
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    });
   }, [store, meterKey]);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;

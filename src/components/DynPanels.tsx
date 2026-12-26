@@ -2,6 +2,7 @@ import { useRelDrag } from "../relDrag";
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { MAXIMIZER_DEFAULT, VOICE_DEFAULT, type VoiceSettings, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
 import { Help } from "./Help";
+import { onMeterTick } from "../meterClock";
 import { levelerOf } from "../leveler";
 import type { LiveMeter } from "./GatePanel";
 
@@ -17,14 +18,10 @@ function useMeterLoop(store: Store, key: string, paint: (m: LiveMeter | undefine
   const ref = useRef(paint);
   ref.current = paint;
   useEffect(() => {
-    let raf = 0;
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
+    return onMeterTick(() => {
       const m = store.current.get(key);
       ref.current(fresh(m) ? m : undefined);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    });
   }, [store, key]);
 }
 

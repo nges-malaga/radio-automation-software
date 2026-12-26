@@ -841,8 +841,41 @@ export class SoundMixer {
     }
   }
 
+  /**
+   * Con el motor nativo, el sonido del WebView solo hace falta mientras suena
+   * el cue o hay una llamada. Encendido sin uso gasta procesador todo el día
+   * (WebKitGTK mezcla silencio sin parar), así que se duerme a los pocos
+   * segundos y despierta con `resume()`.
+   */
+  enableAutoSleep(cue: () => boolean) {
+    this.cueBusy = cue;
+    window.clearInterval(this.sleepTimer);
+    this.lastUse = Date.now();
+    this.sleepTimer = window.setInterval(() => {
+      if (this.disposed) return;
+      if (this.inUse()) {
+        this.lastUse = Date.now();
+        return;
+      }
+      if (this.ctx.state === "running" && Date.now() - this.lastUse > 8000) void this.ctx.suspend().catch(() => undefined);
+    }, 2000);
+  }
+  private sleepTimer = 0;
+  private lastUse = 0;
+  private cueBusy: (() => boolean) | null = null;
+
+  /** ¿Hay alguien al otro lado de una llamada? */
+  get hasCalls(): boolean {
+    return this.callSources.size > 0;
+  }
+
+  private inUse(): boolean {
+    return this.callSources.size > 0 || this.previewSource !== null || !!this.cueBusy?.();
+  }
+
   async resume(): Promise<void> {
     if (this.disposed) return;
+    this.lastUse = Date.now();
     if (this.ctx.state === "suspended") {
       // Si el navegador bloquea el arranque automatico, la promesa se queda
       // colgada: no esperamos mas de un momento y seguimos.
@@ -943,6 +976,7 @@ export class SoundMixer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    window.clearInterval(this.sleepTimer);
     this.stopPreview();
     if (this.monitorTap) {
       try {

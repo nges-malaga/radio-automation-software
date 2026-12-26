@@ -13,6 +13,7 @@ import {
   PluginPicker,
   setVstHidden,
 } from "./components/MixerControls";
+import { onMeterTick, setStyle } from "./meterClock";
 import { IS_LINUX, NDI_LICENSE, confirmAsk, vstCopyState, vstEditor, vstLatencies } from "./api";
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState, toolKind } from "./bridge";
@@ -274,31 +275,30 @@ function StereoMeter({ store, id, muted = false }: { store: React.MutableRefObje
   const hlRef = useRef<HTMLDivElement | null>(null);
   const hrRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    let raf = 0;
     const shown = { l: 0, r: 0, hl: 0, hr: 0 };
     // Misma escala que el fader: las marcas de al lado valen para los dos.
     const frac = (v: number) => {
       if (v <= 0.000001) return 0;
       return dbToPos(20 * Math.log10(v));
     };
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
+    return onMeterTick((_, dt) => {
+      const f = dt / 16.7;
+      const keep = Math.pow(0.92, f);
       const m = store.current.get(id);
       const stale = !m || performance.now() - m.at > 400;
       const tl = stale ? 0 : frac(m.l);
       const tr = stale ? 0 : frac(m.r);
       // Subida inmediata, caida suave; pico retenido que cae despacio.
-      shown.l = tl > shown.l ? tl : shown.l * 0.92 + tl * 0.08;
-      shown.r = tr > shown.r ? tr : shown.r * 0.92 + tr * 0.08;
-      shown.hl = Math.max(shown.l, shown.hl - 0.004);
-      shown.hr = Math.max(shown.r, shown.hr - 0.004);
-      if (lRef.current) lRef.current.style.transform = `scaleY(${shown.l})`;
-      if (rRef.current) rRef.current.style.transform = `scaleY(${shown.r})`;
-      if (hlRef.current) hlRef.current.style.bottom = `${shown.hl * 100}%`;
-      if (hrRef.current) hrRef.current.style.bottom = `${shown.hr * 100}%`;
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+      shown.l = tl > shown.l ? tl : shown.l * keep + tl * (1 - keep);
+      shown.r = tr > shown.r ? tr : shown.r * keep + tr * (1 - keep);
+      shown.hl = Math.max(shown.l, shown.hl - 0.004 * f);
+      shown.hr = Math.max(shown.r, shown.hr - 0.004 * f);
+      const hold = (v: number) => (v < 0.005 ? "translateY(calc(100% - 2px))" : `translateY(${((1 - v) * 100).toFixed(1)}%)`);
+      setStyle(lRef.current, "transform", `scaleY(${shown.l < 0.002 ? 0 : shown.l.toFixed(3)})`);
+      setStyle(rRef.current, "transform", `scaleY(${shown.r < 0.002 ? 0 : shown.r.toFixed(3)})`);
+      setStyle(hlRef.current, "transform", hold(shown.hl));
+      setStyle(hrRef.current, "transform", hold(shown.hr));
+    });
   }, [store, id]);
   return (
     <div className={`mx-meter ${muted ? "mx-meter-muted" : ""}`} aria-hidden="true">
@@ -927,7 +927,11 @@ export function MixerWindow() {
     offs.push(listen<M>("engine://meters", (e) => take(e.payload)));
     offs.push(listen<M>("mixer://meters", (e) => take(e.payload)));
     void callMain<SharedState>("getState").then(setShared).catch(() => undefined);
-    void callMain("meters", true, METER_WHO).catch(() => undefined);
+    const ask = (on: boolean) => void callMain("meters", on, METER_WHO).catch(() => undefined);
+    ask(!document.hidden || IS_MANDO);
+    // Consola escondida («Volver al panel»): el motor deja de mandar medidores.
+    const seen = () => ask(!document.hidden || IS_MANDO);
+    document.addEventListener("visibilitychange", seen);
     // El mando repite la petición: si se cierra sin avisar, Studio deja de
     // mandar medidores al poco.
     const beat = IS_MANDO ? window.setInterval(() => void callMain("meters", true, METER_WHO).catch(() => undefined), 8000) : 0;
@@ -937,6 +941,7 @@ export function MixerWindow() {
       window.clearInterval(beat);
       off();
       window.removeEventListener("beforeunload", off);
+      document.removeEventListener("visibilitychange", seen);
       for (const o of offs) void o.then((fn) => fn());
     };
   }, []);

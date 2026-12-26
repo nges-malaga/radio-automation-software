@@ -30,6 +30,7 @@ import {
   needsVideoConversion,
   pickImageFile,
   setBrandingLogo,
+  playUrl,
   trackUrl,
   backfillCovers,
   backfillQuality,
@@ -862,7 +863,7 @@ export default function App() {
       setPreview({ track, playing: true, pos: from, from, to });
       void audio.play().catch((error) => showToast(`No se pudo escuchar en cue: ${String(error)}`));
     };
-    audio.src = trackUrl({ file: track.file });
+    audio.src = playUrl(track.file);
     if (audio.readyState >= 1) play();
     else audio.addEventListener("loadedmetadata", play, { once: true });
   }, [showToast]);
@@ -872,6 +873,7 @@ export default function App() {
     const current = previewRef.current;
     if (!audio || !current) return;
     if (audio.paused) {
+      void mixerRef.current?.resume();
       if (audio.currentTime >= current.to - 0.05) audio.currentTime = current.from;
       void audio.play().catch((error) => showToast(`No se pudo escuchar en cue: ${String(error)}`));
     } else {
@@ -974,6 +976,7 @@ export default function App() {
       appFeed = new NativeAppFeed(mixer);
       void mixer.resume();
       void appFeed.start();
+      mixer.enableAutoSleep(() => streamEncoderRef.current !== null || (!!previewAudioRef.current && !previewAudioRef.current.paused));
       const s = settingsRef.current;
       nat.fadeSeconds = s.fadeSeconds;
       nat.fadeInNext = s.fadeInNext === true;

@@ -80,7 +80,8 @@ export class NativeAppFeed {
     const ratio = 48000 / rate;
     let busy = false;
     this.retTimer = window.setInterval(() => {
-      if (busy || this.stopped) return;
+      // Sin llamadas nadie lo escucha: no se pide (eran 50 peticiones por segundo).
+      if (busy || this.stopped || !this.mixer.hasCalls) return;
       busy = true;
       void invoke<ArrayBuffer>("engine_return_pcm")
         .then((buf) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { ndiServer, trackUrl } from "./api";
+import { IS_LINUX, ndiServer, playUrl, trackUrl } from "./api";
 
 /** Lo que suena, para pintar su video (o su portada) sincronizado con el audio. */
 export interface VideoState {
@@ -320,7 +320,7 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
           key={shown.file}
           ref={videoRef}
           className="vs-video"
-          src={canvasSafe ? canvasUrl(shown.file) : trackUrl({ file: shown.file })}
+          src={canvasSafe && !IS_LINUX ? canvasUrl(shown.file) : playUrl(shown.file)}
           crossOrigin={canvasSafe ? "anonymous" : undefined}
           muted
           playsInline

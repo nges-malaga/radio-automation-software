@@ -29,7 +29,7 @@
 :root[data-theme="light"] .vu-menu-item:hover { background: #00000012; }
 :root[data-theme="light"] .vu-menu-on { color: var(--text, #000000); }
 :root[data-theme="light"] .vu-track { background: #fbfbfc; }
-:root[data-theme="light"] .vu-peak { background: #000000; }
+:root[data-theme="light"] .vu-peak { border-top-color: #000000; }
 :root[data-theme="light"] .vu-tick { background: #00000024; }
 :root[data-theme="light"] .big-play { color: #000000; }
 :root[data-theme="light"] .big-play.state-play { box-shadow: 0 0 0 1px var(--live), 0 4px 12px #0000002a; }

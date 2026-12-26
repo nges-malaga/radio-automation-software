@@ -61,10 +61,60 @@ pub fn wait_turn() {
     let _ = LOCK.set(f);
 }
 
+/// Cómo dibuja la interfaz. Por defecto WebKitGTK recompone la ventana entera
+/// con cada cambio, y los medidores cambian 25 veces por segundo: sin una
+/// gráfica que lo acelere, eso era casi todo el procesador que gastaba la
+/// interfaz. Sin composición repinta solo el trozo que cambia.
+///
+/// Se decide al arrancar y para todas las ventanas: cambiarlo en una ya creada
+/// deja la rueda del ratón sin mover las listas. Con vídeo en uso se queda el
+/// modo de siempre (en el vídeo sí cambia la ventana entera en cada imagen).
+/// `OMNICASTER_DIBUJO=completo` o `ligero` lo fuerza.
+pub fn choose_drawing() {
+    const VAR: &str = "WEBKIT_DISABLE_COMPOSITING_MODE";
+    if std::env::var_os(VAR).is_some() {
+        return;
+    }
+    let light = match std::env::var("OMNICASTER_DIBUJO").as_deref() {
+        Ok("completo") => false,
+        Ok("ligero") => true,
+        _ => {
+            let base = std::env::var_os("XDG_DATA_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
+            let settings = base
+                .and_then(|b| std::fs::read(b.join("com.miradio.app/settings.json")).ok())
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .unwrap_or_default();
+            !uses_video(&settings)
+        }
+    };
+    if light {
+        std::env::set_var(VAR, "1");
+    }
+}
+
+/// ¿Hay alguna ventana de vídeo que se vaya a abrir?
+fn uses_video(s: &serde_json::Value) -> bool {
+    let on = |v: &serde_json::Value| v.as_bool().unwrap_or(false);
+    on(&s["videoScreen"]["enabled"])
+        || (on(&s["video"]["enabled"]) && s["video"]["outputs"].as_array().is_some_and(|o| o.iter().any(|x| on(&x["enabled"]))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn dibujo_segun_el_video() {
+        use serde_json::json;
+        assert!(!uses_video(&serde_json::Value::Null));
+        assert!(!uses_video(&json!({"videoScreen": {"enabled": false}, "video": {"enabled": true, "outputs": []}})));
+        assert!(!uses_video(&json!({"video": {"enabled": false, "outputs": [{"enabled": true}]}})));
+        assert!(uses_video(&json!({"video": {"enabled": true, "outputs": [{"enabled": true}]}})));
+        assert!(uses_video(&json!({"videoScreen": {"enabled": true}})));
+    }
 
     #[test]
     fn el_segundo_espera_al_primero() {
