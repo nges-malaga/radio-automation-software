@@ -5815,3 +5815,42 @@ body.lcheck-win .lcheck { width: 100%; height: 100vh; border-radius: 0; display:
 .prog-unsaved { font-size: 11px; font-weight: 700; color: #f5b74e; letter-spacing: 0.04em; }
 .prog-fields .prog-schedule { flex-direction: column; align-items: stretch; }
 .prog-fields .prog-schedule .field-label { display: inline-flex; align-items: center; gap: 6px; }
+
+/* CD de música (quiosco) */
+.cd-dim { color: var(--text-faint); font-size: 12px; font-weight: 400; }
+.cd-disc { width: 56px; height: 56px; border-radius: 50%; flex: none; background: radial-gradient(circle, var(--bg) 0 12%, #9aa6b8 13% 18%, #d5dbe5 19% 30%, #aeb8c8 45%, #dfe4ec 60%, #a3aec0 80%, #cfd6e1); }
+.cd-disc-lg { width: 132px; height: 132px; margin: 4px; }
+.cd-card { position: fixed; right: 16px; bottom: 90px; z-index: 90; width: 330px; display: flex; gap: 12px; align-items: center; padding: 12px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px #00000066; }
+.cd-card img { width: 64px; height: 64px; border-radius: 6px; object-fit: cover; flex: none; }
+.cd-card-txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.cd-card-txt > strong, .cd-card-txt > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-card-txt > span { color: var(--text-dim); font-size: 12px; }
+.cd-card-btns { display: flex; gap: 8px; margin-top: 5px; }
+.modal.cd-modal { width: min(880px, 94vw); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; }
+.cd-modal .modal-head { gap: 10px; }
+.cd-modal .modal-head h3 { margin-right: auto; }
+.cd-modal .modal-body { overflow-y: auto; min-height: 0; }
+.cd-modal .modal-body > * { flex: none; }
+.cd-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; gap: 16px; align-items: flex-start; }
+.cd-cover { width: 140px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.cd-cover img { width: 140px; height: 140px; border-radius: 8px; object-fit: cover; }
+.cd-form { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 12px; align-items: end; }
+.cd-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); min-width: 0; }
+.cd-form .cd-w, .cd-form .cd-list { grid-column: span 2; }
+.cd-form input, .cd-form select, .cd-row input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; height: 32px; padding: 0 9px; font: inherit; font-size: 13px; color: var(--text); background-color: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; }
+.cd-find { height: 32px; }
+.cd-note { margin: 0; }
+.cd-found { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.cd-opt { text-align: left; font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; min-width: 0; }
+.cd-opt b, .cd-opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-opt span { color: var(--text-dim); }
+.cd-opt-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cd-tracks { display: flex; flex-direction: column; gap: 5px; }
+.cd-row { display: grid; grid-template-columns: 20px 26px 1.3fr 1fr 42px 76px; gap: 8px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cd-row-head { font-size: 11px; color: var(--text-faint); }
+.cd-off > :not(input[type="checkbox"]) { opacity: 0.5; }
+.cd-st em { font-style: normal; font-size: 12px; font-weight: 600; }
+.cd-ok { color: var(--ok, #4ade80); } .cd-warn { color: #fbbf24; } .cd-bad { color: var(--danger); }
+.cd-foot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.cd-foot progress { flex: 1; height: 8px; accent-color: var(--accent); }
+.cd-grow { flex: 1; }

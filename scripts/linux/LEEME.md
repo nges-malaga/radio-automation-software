@@ -34,6 +34,17 @@ Dragonfly Reverb (y los mantiene al día; más en Ajustes › Plugins VST).
 Opciones: `wget -qO- cloud.ngradio.es/install | sudo KIOSK_USER=estudio CABLES=6 PLUGINS="lsp dragonfly" bash`, o
 `MIRADIO_APPIMAGE=/ruta/OmniCaster.AppImage` para instalar un AppImage concreto.
 
+## CD de música
+
+Al meter un CD, OmniCaster busca sus datos y ofrece grabarlo en FLAC en la
+biblioteca (también con el botón «Grabar CD» de arriba). Necesita `cdparanoia`
+y que el usuario esté en el grupo `cdrom`; el instalador pone las dos cosas. En
+un quiosco instalado antes:
+
+```bash
+sudo apt install cdparanoia && sudo usermod -aG cdrom radio && sudo reboot
+```
+
 ## Para el técnico
 
 | Atajo | Qué hace |

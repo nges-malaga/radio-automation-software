@@ -125,7 +125,7 @@ import {
 } from "./bridge";
 import type { VideoState } from "./videoSurface";
 import { checkForUpdate, installUpdate } from "./update";
-import { appVersion } from "./api";
+import { IS_LINUX, appVersion } from "./api";
 import { isDragging } from "./dnd";
 import { apiApply, apiPublish, backupLastImportLog, confirmAsk, confirmBypass, cursorWall, notifyFire, showLastCrash } from "./api";
 import { availableMonitors, currentMonitor } from "@tauri-apps/api/window";
@@ -595,6 +595,7 @@ function talkRestored(s: Settings): Settings {
 
 // Ajustes y Librería se cargan al abrirlos por primera vez (arranque más ligero).
 const SettingsPanel = lazy(() => import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+const CdRipper = lazy(() => import("./components/CdRipper").then((m) => ({ default: m.CdRipper })));
 const Normalizer = lazy(() => import("./components/Normalizer").then((m) => ({ default: m.Normalizer })));
 
 export default function App() {
@@ -5867,6 +5868,11 @@ export default function App() {
         <div className="top-drag" data-tauri-drag-region />
         <div className="top-right">
           {importing && <span className="pill pill-warn">Importando…</span>}
+          {IS_LINUX && (
+            <Suspense fallback={null}>
+              <CdRipper tracks={tracks} blocks={blocks} onAdded={() => void refreshTracksAndBlocks()} showToast={showToast} />
+            </Suspense>
+          )}
           {workstation && (
             <span className="pill pill-auto" title="Este equipo organiza y no emite: sin AutoDJ, eventos ni emisión automática (Ajustes › Maestro)">
               Estación de trabajo

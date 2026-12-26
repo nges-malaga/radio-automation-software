@@ -1455,6 +1455,33 @@ fn catalog_in_place(data_dir: &Path, tracks: &mut Vec<Track>, entries: Vec<PathB
     added
 }
 
+/// Mete en la biblioteca una pista grabada de un CD: mueve el FLAC (ya
+/// etiquetado) a la carpeta de música y lo cataloga, en una lista si se pide.
+pub fn add_ripped(data_dir: &PathBuf, flac: &Path, artist: &str, title: &str, block_id: &str) -> Result<String, String> {
+    let dir = music_dir_of(data_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("No se pudo abrir la carpeta de música: {e}"))?;
+    let _guard = lock_library();
+    let dest = unique_dest(&dir, &sanitize_name(&format!("{artist} - {title}")), "flac");
+    // Primero con otro nombre: si la carpeta es de red y se corta, no queda una canción a medias.
+    let part = dest.with_extension("flac.part");
+    if let Err(e) = fs::copy(flac, &part).and_then(|_| fs::rename(&part, &dest)) {
+        let _ = fs::remove_file(&part);
+        return Err(format!("No se pudo guardar en la carpeta de música: {e}"));
+    }
+    let _ = fs::remove_file(flac);
+    let mut tracks = read_library_internal(data_dir);
+    let before = tracks.len();
+    catalog_in_place(data_dir, &mut tracks, vec![dest], |_, _| {});
+    let t = tracks.get_mut(before).ok_or("No se pudo catalogar la pista")?;
+    t.added_at = now_secs();
+    if !block_id.trim().is_empty() {
+        t.blocks.push(block_id.trim().to_string());
+    }
+    let id = t.id.clone();
+    write_library(data_dir, &tracks)?;
+    Ok(id)
+}
+
 /// Archivos de audio de una carpeta y sus subcarpetas (sin seguir enlaces
 /// ni entrar en carpetas del sistema).
 fn walk_audio(root: &Path) -> Vec<PathBuf> {

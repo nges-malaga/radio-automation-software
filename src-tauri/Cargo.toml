@@ -1,6 +1,6 @@
 [package]
 name = "miradio"
-version = "1.5.12"
+version = "1.5.13"
 description = "Estudio de automatizacion de radio: biblioteca por bloques, piloto automatico y crossfade"
 authors = ["MiRadio"]
 edition = "2021"
@@ -33,6 +33,8 @@ cpal = "0.16"
 rtrb = "0.3"
 tiny_http = "0.12"
 sha2 = "0.10"
+# Identificador del CD en MusicBrainz (SHA-1 de la tabla de pistas)
+sha1 = "0.10"
 unicode-normalization = "0.1"
 base64 = "0.22"
 form_urlencoded = "1"

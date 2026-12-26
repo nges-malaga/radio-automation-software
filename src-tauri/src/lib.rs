@@ -50,6 +50,7 @@ mod cloud;
 mod cloudmedia;
 mod cloudsync;
 mod voz;
+mod cdrip;
 pub mod ntpclock;
 
 pub struct AppState {
@@ -236,6 +237,14 @@ pub fn run() {
             ai::ai_window_payload,
             ai::ai_window_close,
             library::import_files,
+            cdrip::cd_status,
+            cdrip::cd_lookup,
+            cdrip::cd_search,
+            cdrip::cd_cover,
+            cdrip::cd_rip,
+            cdrip::cd_rip_state,
+            cdrip::cd_cancel,
+            cdrip::cd_eject,
             deezer::deezer_search,
             deezer::deezer_track,
             deezer::artist_image,

@@ -53,7 +53,7 @@ apt-get install -y --no-install-recommends \
   pipewire pipewire-alsa pipewire-pulse wireplumber alsa-utils \
   ffmpeg v4l-utils "$FUSE" curl jq ca-certificates pciutils \
   x11vnc wireguard-tools iproute2 samba python3 wpasupplicant iw cifs-utils \
-  plymouth plymouth-themes feh \
+  plymouth plymouth-themes feh cdparanoia \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
   gstreamer1.0-plugins-ugly gstreamer1.0-libav \
   fonts-dejavu fonts-noto-color-emoji libwebkit2gtk-4.1-0 libgtk-3-0
@@ -87,7 +87,7 @@ if ! id "$KIOSK_USER" >/dev/null 2>&1; then
   echo "Pon una contraseña al usuario $KIOSK_USER (para entrar por consola):"
   passwd "$KIOSK_USER" || true
 fi
-for g in audio video input render plugdev; do
+for g in audio video input render plugdev cdrom; do
   getent group "$g" >/dev/null && usermod -aG "$g" "$KIOSK_USER"
 done
 HOME_DIR=$(getent passwd "$KIOSK_USER" | cut -d: -f6)
@@ -97,9 +97,10 @@ mkdir -p "$APP_DIR"
 if [ -n "${MIRADIO_APPIMAGE:-}" ]; then
   cp "$MIRADIO_APPIMAGE" "$APP"
 else
-  url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-    | jq -r '.assets[] | select(.name | endswith(".AppImage")) | .browser_download_url' | head -n1)
-  [ -n "$url" ] && [ "$url" != "null" ] || die "No encontré el AppImage en la última versión publicada. Descárgalo a mano y usa MIRADIO_APPIMAGE=/ruta"
+  # La versión más nueva que tenga AppImage (hay versiones publicadas solo para Windows)
+  url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" \
+    | jq -r '[.[] | select((.draft or .prerelease) | not) | .assets[] | select(.name | endswith(".AppImage")) | .browser_download_url][0] // empty')
+  [ -n "$url" ] && [ "$url" != "null" ] || die "No encontré ningún AppImage entre las versiones publicadas. Descárgalo a mano y usa MIRADIO_APPIMAGE=/ruta"
   curl -fL "$url" -o "$APP.part"
   mv "$APP.part" "$APP"
 fi
