@@ -16,16 +16,18 @@ tareas y sin nada más. Si OmniCaster se cierra o se cuelga, se vuelve a abrir.
 2. Entra como administrador y ejecuta:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-quiosco.sh -o instalar-quiosco.sh
-   sudo bash instalar-quiosco.sh
+   sudo bash -c "$(curl -fsSL cloud.ngradio.es/install)"
    ```
+
+   (Instrucciones en https://cloud.ngradio.es/install. Lo mismo a mano:
+   `curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-quiosco.sh -o instalar-quiosco.sh && sudo bash instalar-quiosco.sh`)
 
 3. Reinicia (`sudo reboot`). Arranca solo en OmniCaster con el usuario `radio`.
 
 En el primer arranque OmniCaster instala de serie LSP Plugins, Airwindows y
 Dragonfly Reverb (y los mantiene al día; más en Ajustes › Plugins VST).
 
-Opciones: `sudo KIOSK_USER=estudio CABLES=6 PLUGINS="lsp dragonfly" bash instalar-quiosco.sh`, o
+Opciones: `sudo KIOSK_USER=estudio CABLES=6 PLUGINS="lsp dragonfly" bash -c "$(curl -fsSL cloud.ngradio.es/install)"`, o
 `MIRADIO_APPIMAGE=/ruta/OmniCaster.AppImage` para instalar un AppImage concreto.
 
 ## Para el técnico
@@ -90,9 +92,10 @@ El disco lo ocupa la música que se baje del maestro: en Ajustes › Nube elige
 «Bajar solo la de las listas y los eventos».
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-vps.sh -o instalar-vps.sh
-sudo bash instalar-vps.sh
+sudo bash -c "$(curl -fsSL cloud.ngradio.es/install/vps)"
 ```
+
+(Instrucciones en https://cloud.ngradio.es/install/vps.)
 
 Al terminar muestra la dirección (`http://IP:6080/vnc.html`) y la contraseña
 para manejar OmniCaster desde el navegador. Opciones: `VNC_PASSWORD=...`,

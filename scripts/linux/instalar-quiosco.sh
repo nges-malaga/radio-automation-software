@@ -4,6 +4,8 @@
 # OmniCaster y no abre nada más.
 #
 # Uso (como root):
+#   sudo bash -c "$(curl -fsSL cloud.ngradio.es/install)"     (instrucciones en https://cloud.ngradio.es/install)
+# o bien:
 #   curl -fsSL https://raw.githubusercontent.com/nges-malaga/radio-automation-software/main/scripts/linux/instalar-quiosco.sh -o instalar-quiosco.sh
 #   sudo bash instalar-quiosco.sh
 #
