@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { installMenuFit } from "./fitMenus";
+import { installLinuxSelect } from "./linuxSelect";
 import { fitToScreen, toolKind } from "./bridge";
 import "./styles.css";
 import "./theme-light.css";
@@ -14,6 +15,7 @@ import { applyAppearance } from "./appearance";
 if (IS_LINUX) {
   document.documentElement.classList.add("linux");
   void import("@fontsource-variable/inter/wght.css");
+  if (!IS_WEB) installLinuxSelect();
 }
 
 // Ventanas secundarias (biblioteca…): los tipos de medio de los ajustes.

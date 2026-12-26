@@ -5874,3 +5874,11 @@ body.lcheck-win .lcheck { width: 100%; height: 100vh; border-radius: 0; display:
 .smb-how dt { color: var(--text-dim); }
 .smb-how dd { margin: 0; user-select: text; }
 .smb-how code { font-family: var(--mono); background: var(--bg); padding: 2px 7px; border-radius: 5px; margin-right: 6px; user-select: all; }
+
+/* Desplegables propios en Linux (linuxSelect.ts) */
+.lx-select { position: fixed; inset: auto; z-index: 99999; margin: 0; padding: 4px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.35; letter-spacing: normal; text-transform: none; text-align: left; white-space: nowrap; box-shadow: 0 10px 30px #0008; user-select: none; -webkit-user-select: none; }
+.lx-select-item { padding: 7px 12px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.lx-select-item.sel { font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.lx-select-item.on { background: var(--accent-dim); }
+.lx-select-item.off { opacity: 0.45; }
+.lx-select-group { padding: 8px 12px 4px; font-size: 11.5px; font-weight: 600; color: var(--text-dim); }

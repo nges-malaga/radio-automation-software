@@ -9,6 +9,8 @@ pub mod aienrich;
 pub mod perflog;
 pub mod syncmarks;
 pub mod hls;
+#[cfg(target_os = "linux")]
+mod kiosk;
 mod winstate;
 pub mod analysis;
 pub mod backup;
@@ -117,11 +119,17 @@ fn system_power(action: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    kiosk::wait_turn();
     let builder = tauri::Builder::default();
     // Primero de todo: si ya hay un OmniCaster abierto, se trae al frente y
     // este segundo arranque termina sin abrir nada.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // En el quiosco el panel ya está a la vista: no se le quita el foco a nadie.
+        if winstate::is_kiosk() {
+            return;
+        }
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.unminimize();
             let _ = w.show();
