@@ -40,8 +40,32 @@ fn saved_maximized(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// ¿Es el quiosco? (el instalador deja allí su ayudante)
+pub fn is_kiosk() -> bool {
+    cfg!(target_os = "linux") && Path::new("/usr/local/bin/omnicaster-remote").exists()
+}
+
 /// Al arrancar: maximizar si toca.
 pub fn on_startup<R: Runtime>(w: &WebviewWindow<R>, dir: &Path) {
+    if is_kiosk() {
+        // Panel principal: a toda la pantalla y siempre debajo de las demás ventanas,
+        // también al pulsar en él, para que ninguna se quede escondida detrás.
+        // (Maximizado, no «pantalla completa»: esa se pone por encima de todo.)
+        let _ = w.set_always_on_bottom(true);
+        let _ = w.maximize();
+        let w = w.clone();
+        std::thread::spawn(move || {
+            // Por si el gestor de ventanas aún no estaba listo
+            for wait in [1500, 4000] {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                let _ = w.set_always_on_bottom(true);
+                if !w.is_maximized().unwrap_or(true) {
+                    let _ = w.maximize();
+                }
+            }
+        });
+        return;
+    }
     let saved = saved_maximized(dir);
     LAST.store(if saved { 2 } else { 1 }, Ordering::Relaxed);
     if launched_maximized() || saved {

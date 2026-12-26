@@ -5246,6 +5246,8 @@ export default function App() {
   useEffect(() => {
     cloudNode.getStatus = () => cloudStatusRef.current();
     cloudNode.onCommand = (cmd) => mobileActions.current(cmd);
+    cloudNode.onFile = (name, error) =>
+      showToast(error ? `No se pudo guardar «${name}»: ${error}` : `Ha llegado «${name}» a Descargas`);
     void cloudGet()
       .then((j) => j && cloudNode.start(j))
       .catch(() => undefined);

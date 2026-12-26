@@ -51,6 +51,7 @@ mod cloudmedia;
 mod cloudsync;
 mod voz;
 mod cdrip;
+mod filedrop;
 pub mod ntpclock;
 
 pub struct AppState {
@@ -393,6 +394,7 @@ pub fn run() {
             cloud::cloud_join,
             cloud::cloud_pair_start,
             cloud::cloud_pair_poll,
+            filedrop::file_download,
             cloud::cloud_leave,
             cloudmedia::cloud_media_status,
             cloudmedia::cloud_media_set,

@@ -362,8 +362,6 @@ echo 'exec openbox-session' > "$HOME_DIR/.xinitrc"
 # OmniCaster se vuelve a abrir si se cierra o se cuelga
 cat > "$HOME_DIR/.local/bin/miradio-quiosco" <<EOF
 #!/usr/bin/env bash
-# Sin esto, con algunas tarjetas gráficas quedan restos de texto en la pantalla
-export WEBKIT_DISABLE_DMABUF_RENDERER=\${WEBKIT_DISABLE_DMABUF_RENDERER-1}
 while true; do
   "$APP" >>"\$HOME/miradio.log" 2>&1
   sleep 2
@@ -389,9 +387,9 @@ sed -i 's|<keyboard>|<keyboard>\
     <keybind key="C-A-t"><action name="Execute"><command>xterm</command></action></keybind>\
     <keybind key="C-A-r"><action name="Execute"><command>pkill -f OmniCaster.AppImage</command></action></keybind>|' \
   "$HOME_DIR/.config/openbox/rc.xml"
-# La ventana principal, siempre a toda la pantalla
+# La ventana principal, siempre a toda la pantalla y detrás de las demás
 sed -i '0,/<applications>/s|<applications>|<applications>\
-  <application title="OmniCaster — Estudio*"><maximized>yes</maximized></application>|' "$HOME_DIR/.config/openbox/rc.xml"
+  <application title="OmniCaster — Estudio*"><layer>below</layer><maximized>yes</maximized></application>|' "$HOME_DIR/.config/openbox/rc.xml"
 
 chown -R "$KIOSK_USER:$KIOSK_USER" "$HOME_DIR/.config" "$HOME_DIR/.local" "$HOME_DIR/.bash_profile" "$HOME_DIR/.xinitrc"
 

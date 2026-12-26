@@ -6,9 +6,15 @@ import "./styles.css";
 import "./theme-light.css";
 import { uiStateRestore, uiStateSave } from "./api";
 import { IS_WEB } from "./platform";
-import { getSettings } from "./api";
+import { IS_LINUX, getSettings } from "./api";
 import { setMediaTypes } from "./mediaTypes";
 import { applyAppearance } from "./appearance";
+
+// Linux (quiosco, VPS): la letra va en la app; la del sistema puede no tener negrita y sale borrosa.
+if (IS_LINUX) {
+  document.documentElement.classList.add("linux");
+  void import("@fontsource-variable/inter/wght.css");
+}
 
 // Ventanas secundarias (biblioteca…): los tipos de medio de los ajustes.
 if (!IS_WEB)

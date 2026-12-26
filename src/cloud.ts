@@ -128,6 +128,12 @@ class CloudNode {
   status: CloudStatus = { state: "off", join: null, error: "", version: 0, since: 0 };
   getStatus: () => Record<string, unknown> = () => ({});
   onCommand: (cmd: Record<string, unknown>) => unknown = () => undefined;
+  /** Ha llegado un archivo de la nube a «Descargas» (o no se pudo guardar) */
+  onFile: (name: string, error: string) => void = () => undefined;
+  /** Descargas en marcha: la misma orden repetida espera a la primera */
+  private files = new Map<string, Promise<string>>();
+  /** Respuestas a archivos que se acabaron de guardar sin conexión */
+  private unsent: unknown[] = [];
   /** El directo del equipo que emite (si este equipo no es el que emite) */
   live: LiveState | null = null;
   private liveListeners = new Set<(l: LiveState | null) => void>();
@@ -213,6 +219,7 @@ class CloudNode {
     ws.onopen = () => {
       this.wait = 2000;
       this.set({ state: "online", error: "", since: Date.now() });
+      for (const m of this.unsent.splice(0)) this.send(m);
       this.beat();
       this.timer = window.setInterval(() => this.beat(), 30_000);
     };
@@ -234,6 +241,8 @@ class CloudNode {
       } else if (msg.type === "event" && msg.kind === "live" && msg.live && typeof msg.live === "object") {
         this.live = { ...(msg.live as Omit<LiveState, "node">), node: String(msg.node ?? "") };
         for (const l of this.liveListeners) l(this.live);
+      } else if (msg.type === "cmd" && (msg.cmd as { cmd?: unknown } | null)?.cmd === "fileDownload") {
+        void this.saveFile(msg);
       } else if (msg.type === "cmd" && msg.cmd && typeof msg.cmd === "object") {
         let ok = true;
         let error = "";
@@ -259,6 +268,34 @@ class CloudNode {
       }
       this.later(ev.code === 1006 ? "Sin conexión con el maestro" : `Conexión cerrada (${ev.code})`);
     };
+  }
+
+  /** Archivo para «Descargas»: se contesta cuando ya está guardado, con su ruta. */
+  private async saveFile(msg: { [k: string]: unknown }) {
+    const c = msg.cmd as Record<string, unknown>;
+    const name = String(c.name ?? "archivo");
+    const sha256 = String(c.sha256 ?? "");
+    const size = Math.max(0, Math.round(Number(c.size) || 0));
+    const reply: Record<string, unknown> = { type: "reply", id: msg.id, from: msg.from };
+    const first = !this.files.has(sha256);
+    try {
+      let job = this.files.get(sha256);
+      if (!job) {
+        job = invoke<string>("file_download", { url: String(c.url ?? ""), name, size, sha256 });
+        this.files.set(sha256, job);
+      }
+      const path = await job;
+      Object.assign(reply, { ok: true, path });
+      if (first) this.onFile(path.split(/[\\/]/).pop() || name, "");
+    } catch (e) {
+      Object.assign(reply, { ok: false, error: String(e) });
+      if (first) this.onFile(name, String(e));
+    } finally {
+      if (first) this.files.delete(sha256);
+    }
+    // Si la conexión se cortó mientras bajaba, se contesta al volver.
+    if (this.ws?.readyState === WebSocket.OPEN) this.send(reply);
+    else this.unsent.push(reply);
   }
 
   private later(error: string) {
