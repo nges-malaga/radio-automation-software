@@ -181,7 +181,7 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
  * Recibe de la ventana principal lo que suena y su posicion.
  */
 export function VideoOutWindow({ programOnly = false, monitor = false }: { programOnly?: boolean; monitor?: boolean }) {
-  // Cámara fija en el monitor (ventana aparte): esta queda solo para emitir,
+  // Monitor apagado o con la cámara fija: esta ventana queda solo para emitir,
   // sin apuntador, sin marco ON AIR y sin espejo.
   const [clean, setClean] = useState(false);
   const cleanRef = useRef(false);
@@ -207,7 +207,7 @@ export function VideoOutWindow({ programOnly = false, monitor = false }: { progr
     const offMon =
       programOnly || monitor
         ? null
-        : listen("video://monitor", () => {
+        : listen("video://clean", () => {
             setClean(true);
             window.clearTimeout(timer);
             timer = window.setTimeout(() => setClean(false), 2500);

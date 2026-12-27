@@ -244,7 +244,7 @@ const NAV_GROUPS: { title: string; items: { id: SettingsTab; label: string; sub:
     items: [
       { id: "sound", label: "Consola", sub: "Canales, buses y salidas" },
       { id: "plugins", label: "Plugins VST", sub: "Carpetas y plugins visibles" },
-      { id: "video", label: "Vídeo", sub: "Entradas, salidas y mezcla" },
+      { id: "video", label: "Vídeo", sub: "Emisión, monitor y cámaras" },
     ],
   },
   {

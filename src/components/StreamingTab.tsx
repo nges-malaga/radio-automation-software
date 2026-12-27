@@ -225,9 +225,6 @@ function videoOutputConfigError(settings: Settings, output: VideoOutput): string
   if (!settings.video.enabled) return "Activa el motor de vídeo en Ajustes > Vídeo.";
   const usesProgram =
     !output.videoInputId || output.videoInputId === "program" || output.videoInputId === "nowplaying";
-  if (usesProgram && output.videoInputId !== "nowplaying" && !settings.videoScreen?.enabled) {
-    return "Activa la ventana de vídeo en Ajustes > Vídeo para emitir el programa.";
-  }
   if (!usesProgram) {
     const input = settings.video.inputs.find((item) => item.id === output.videoInputId);
     if (!input || !input.enabled || !input.source.trim()) {
@@ -1244,8 +1241,9 @@ export function VideoOutputsEditor({
   };
   return (
       <fieldset className="fieldset">
-        <legend>{title}</legend>
-        <p className="hint">{hint}</p>
+        <legend>
+          {title} <Help>{hint}</Help>
+        </legend>
         {mine.length === 0 && <p className="hint">Todavía no hay ninguna. Pulsa «Añadir salida».</p>}
         <div className="stream-list">
           {mine.map((output) => {

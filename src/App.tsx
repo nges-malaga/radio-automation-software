@@ -4775,7 +4775,7 @@ export default function App() {
           trackId: standby ? base.trackId : `capture:${input.id}`,
           programTrackId: program?.trackId ?? "",
           mirror: vs.mirror ?? false,
-          captureFallback: vs.captureFallback === "none" ? "none" : "program",
+          captureFallback: "program",
           capture:
             input.kind === "ndi"
               ? { source: input.source, ndi: input.source, crop: input.crop, standby }
@@ -4866,23 +4866,31 @@ export default function App() {
       window.clearInterval(t);
     };
   }, [videoScreen.enabled, videoScreen.monitor, ownMonitor, monitorSource, showToast]);
+  // La imagen que se emite no depende del monitor: apagado, o con la cámara
+  // fija, la ventana de emisión sigue, oculta.
+  const programUsed =
+    (settings.video?.enabled ?? false) &&
+    settings.video.outputs.some((o) => o.enabled && (!o.videoInputId || o.videoInputId === "program" || o.fallbackVideoInputId === "program"));
+  const screenOn = videoScreen.enabled || programUsed;
+  const parkedOut = ownMonitor || !videoScreen.enabled;
   useEffect(() => {
-    if (!videoScreen.enabled) {
+    if (!screenOn) {
       void closeVideoOut();
       return;
     }
     let gone = false;
-    void openVideoOut(videoScreen.monitor, ownMonitor).then((ok) => {
+    void openVideoOut(videoScreen.monitor, parkedOut).then((ok) => {
       if (gone) return;
       if (ok === "hidden" && directVideo && !localCam) {
         // Nadie la ve y nadie la captura: sobra.
         void closeVideoOut();
         return;
       }
-      if (ok === "hidden" && !ownMonitor) showToast("La pantalla de emisión está en el monitor de OmniCaster: queda oculta (se emite igual). Elige otro monitor para verla.");
+      if (ok === "hidden" && !parkedOut) showToast("La pantalla de emisión está en el monitor de OmniCaster: queda oculta (se emite igual). Elige otro monitor para verla.");
       else if (!ok) showToast("No se pudo abrir la ventana de vídeo");
     });
     const t = window.setInterval(() => {
+      if (parkedOut) void emitEvent("video://clean", null);
       const st = videoSource();
       if (st) void emitEvent("video://state", st);
     }, 200);
@@ -4890,7 +4898,7 @@ export default function App() {
       gone = true;
       window.clearInterval(t);
     };
-  }, [videoScreen.enabled, videoScreen.monitor, videoSource, showToast, directVideo, localCam, ownMonitor]);
+  }, [screenOn, parkedOut, videoScreen.monitor, videoSource, showToast, directVideo, localCam]);
 
   // Pared del ratón: queda en el monitor de OmniCaster y no se pierde en la pantalla de emisión.
   useEffect(() => {
@@ -4948,13 +4956,13 @@ export default function App() {
       void openNowPlayingOut(w || 1280, h || 720);
     }
     // Si la pantalla de emisión está abierta, su intervalo ya envía el estado.
-    if (videoScreen.enabled) return;
+    if (screenOn) return;
     const t = window.setInterval(() => {
       const st = videoSource();
       if (st) void emitEvent("video://state", st);
     }, 200);
     return () => window.clearInterval(t);
-  }, [npSize, directOut, videoScreen.enabled, videoSource]);
+  }, [npSize, directOut, screenOn, videoSource]);
 
   // FFmpeg descargado/actualizado por OmniCaster: avisos al empezar y al terminar.
   useEffect(() => {

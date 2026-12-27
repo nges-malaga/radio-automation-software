@@ -184,147 +184,131 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
   const videoCaptureDevices = captureDevices.filter(
     (device) => !device.kind || device.kind === "video",
   );
-  const audioCaptureDevices = captureDevices.filter((device) => device.kind === "audio");
   // Lo que puede verse en la pantalla de emision: capturadoras y fuentes NDI.
   const captureInputs = v.inputs.filter(
     (input) => (input.kind === "capture" || input.kind === "ndi") && input.enabled && input.source.trim() !== "",
   );
-  const screenValue =
-    vs.source === "capture" && captureInputs.some((input) => input.id === vs.captureInputId)
-      ? `capture:${vs.captureInputId}`
-      : "program";
+  const camera = vs.source === "capture" ? captureInputs.find((input) => input.id === vs.captureInputId) : undefined;
+  const cameraName = (input: VideoInput) => input.name.trim() || input.source;
 
   return (
     <>
-      <div className="camp-head">
-        <div>
-          <h4>Vídeos de la lista</h4>
-          <Help>
-            Los vídeos de la biblioteca (mp4, m4v, mov, avi, mkv…) suenan en la lista como cualquier canción: su audio
-            pasa por la consola. La imagen se ve en la zona «En el aire» y, si la activas, en una ventana de vídeo a
-            pantalla completa en el monitor que elijas (HDMI, proyector o captura de OBS).
-          </Help>
-        </div>
-      </div>
       <fieldset className="fieldset">
-        <legend>Ventana de vídeo de la emisión</legend>
+        <legend>
+          Qué sale en la emisión{" "}
+          <Help>
+            Siempre en este orden: la cámara, el vídeo musical si lo que suena trae vídeo, el fondo del programa en
+            directo (Ajustes › Programas) y, si no hay nada de eso, lo que elijas abajo. Si la cámara se desconecta o da
+            negro más de 3 s, se pasa sola a lo siguiente y vuelve en cuanto hay imagen. En antena se cambia con la
+            botonera VÍDEO.
+          </Help>
+        </legend>
+        {captureInputs.length === 0 ? (
+          <p className="hint">Para sacar una cámara, añádela más abajo, en «Canales de entrada», y márcala como activa.</p>
+        ) : (
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Cámara</span>
+              <select
+                value={camera?.id ?? ""}
+                onChange={(e) =>
+                  setVs(
+                    e.target.value
+                      ? { source: "capture", captureInputId: e.target.value }
+                      : { source: "program", captureInputId: "", autoTalk: false },
+                  )
+                }
+              >
+                <option value="">Ninguna</option>
+                {captureInputs.map((input) => (
+                  <option key={input.id} value={input.id}>
+                    {cameraName(input)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {camera && (
+              <label className="field">
+                <span className="field-label">Cuándo sale</span>
+                <select value={vs.autoTalk ? "talk" : "always"} onChange={(e) => setVs({ autoTalk: e.target.value === "talk" })}>
+                  <option value="talk">Con Habla abierto (AUTO)</option>
+                  <option value="always">Siempre</option>
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+        <label className="field">
+          <span className="field-label">Si no hay cámara, vídeo ni fondo de programa</span>
+          <select value={vs.audioMode} onChange={(e) => setVs({ audioMode: e.target.value as typeof vs.audioMode })}>
+            <option value="cover">Portada, título y artista</option>
+            <option value="logo">Logo de la emisora</option>
+            <option value="black">Negro</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset className="fieldset">
+        <legend>
+          Monitor de los locutores{" "}
+          <Help>
+            Una pantalla del estudio para quien presenta. No cambia lo que se emite: puedes apagarla y la emisión sigue.
+            El apuntador y el marco ON AIR se ven aquí. Doble clic o tecla F: pantalla completa; Esc: salir.
+          </Help>
+        </legend>
         <label className="check-field">
           <input type="checkbox" checked={vs.enabled} onChange={(e) => setVs({ enabled: e.target.checked })} />
-          Mostrar la ventana de vídeo
+          Monitor encendido
         </label>
-        <div className="field-row">
-          <label className="field">
-            <span className="field-label">Monitor</span>
-            <select value={vs.monitor} onChange={(e) => setVs({ monitor: Number(e.target.value) })}>
-              {monitors.length === 0 && <option value={vs.monitor}>Pantalla {vs.monitor + 1}</option>}
-              {monitors.map((m) => (
-                <option key={m.index} value={m.index}>
-                  {m.index + 1}: {m.name} ({m.width}×{m.height})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field-label">Qué se muestra</span>
-            <select
-              value={screenValue}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (value === "program") setVs({ source: "program", captureInputId: "", autoTalk: false });
-                else setVs({ source: "capture", captureInputId: value.slice("capture:".length) });
-              }}
-            >
-              <option value="program">Programa (música, vídeos y portadas)</option>
-              {captureInputs.map((input) => (
-                <option key={input.id} value={`capture:${input.id}`}>
-                  {input.kind === "ndi" ? "NDI" : "Capturadora"} · {input.name.trim() || input.source}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field-label">Mientras suena audio</span>
-            <select value={vs.audioMode} onChange={(e) => setVs({ audioMode: e.target.value as typeof vs.audioMode })}>
-              <option value="cover">Portada, título y artista</option>
-              <option value="logo">Logo de la emisora</option>
-              <option value="black">Negro</option>
-            </select>
-          </label>
-        </div>
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={!!vs.mirror}
-            onChange={(e) => setVs({ mirror: e.target.checked })}
-          />
-          Espejo horizontal (solo en este monitor)
-        </label>
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={!!vs.cursorWall}
-            onChange={(e) => setVs({ cursorWall: e.target.checked })}
-          />
-          Pared del ratón: que no se escape a este monitor (mantén Ctrl+Mayús para cruzar)
-        </label>
-        {captureInputs.length > 0 && (
-          <label className="field">
-            <span className="field-label">Qué se ve en el monitor de los locutores</span>
-            <select value={captureInputs.some((i) => i.id === vs.monitorInputId) ? vs.monitorInputId : ""} onChange={(e) => setVs({ monitorInputId: e.target.value })}>
-              <option value="">Lo mismo que se emite</option>
-              {captureInputs.map((input) => (
-                <option key={input.id} value={input.id}>
-                  Siempre: {input.name.trim() || input.source}
-                </option>
-              ))}
-            </select>
-            <Help>
-              Con una cámara fija, el monitor la enseña siempre y la emisión va aparte, por detrás: lo que se emite lo
-              siguen eligiendo la botonera y AUTO. El apuntador, el marco ON AIR y el espejo quedan solo en el monitor.
-              Hace falta un segundo monitor.
-            </Help>
-          </label>
+        {vs.enabled && (
+          <>
+            <div className="field-row">
+              <label className="field">
+                <span className="field-label">Pantalla</span>
+                <select value={vs.monitor} onChange={(e) => setVs({ monitor: Number(e.target.value) })}>
+                  {monitors.length === 0 && <option value={vs.monitor}>Pantalla {vs.monitor + 1}</option>}
+                  {monitors.map((m) => (
+                    <option key={m.index} value={m.index}>
+                      {m.index + 1}: {m.name.replace(/^[\\.]+/, "")} ({m.width}×{m.height})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">Qué se ve</span>
+                <select
+                  value={captureInputs.some((i) => i.id === vs.monitorInputId) ? vs.monitorInputId : ""}
+                  onChange={(e) => setVs({ monitorInputId: e.target.value })}
+                >
+                  <option value="">Lo que se emite</option>
+                  {captureInputs.map((input) => (
+                    <option key={input.id} value={input.id}>
+                      Siempre {cameraName(input)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="check-field">
+              <input type="checkbox" checked={!!vs.mirror} onChange={(e) => setVs({ mirror: e.target.checked })} />
+              Cámara en espejo
+            </label>
+            <label className="check-field">
+              <input type="checkbox" checked={!!vs.cursorWall} onChange={(e) => setVs({ cursorWall: e.target.checked })} />
+              Que el ratón no se escape a esta pantalla (Ctrl+Mayús para cruzar)
+            </label>
+          </>
         )}
-        {vs.source === "capture" && (
-          <label className="check-field">
-            <input type="checkbox" checked={!!vs.autoTalk} onChange={(e) => setVs({ autoTalk: e.target.checked })} />
-            Automático con Habla (botón AUTO): la cámara sale al abrirlo y se quita al cerrarlo
-          </label>
-        )}
-        {vs.source === "capture" && (
-          <label className="field">
-            <span className="field-label">Respaldo si la capturadora no tiene señal</span>
-            <select
-              value={vs.captureFallback === "none" ? "none" : "program"}
-              onChange={(e) => setVs({ captureFallback: e.target.value === "none" ? "none" : "program" })}
-            >
-              <option value="program">Lo que está sonando (vídeo o portada)</option>
-              <option value="none">Negro</option>
-            </select>
-            <Help>
-              Si la capturadora se desconecta, deja de mandar imagen o da negro más de 3 s, se pasa solo a lo que suena y
-              vuelve en cuanto llega imagen. Las salidas de Streaming que emiten «la pantalla de emisión» llevan este mismo
-              respaldo. Con un programa en directo que tenga su imagen de pantalla (Ajustes › Programas), sale esa imagen.
-            </Help>
-          </label>
-        )}
-        {captureInputs.length === 0 && (
-          <Help>
-            Añade y activa una entrada de tipo «Captura de vídeo» para poder mostrarla en la pantalla externa.
-          </Help>
-        )}
-        <Help>
-          En otro monitor se abre a pantalla completa. Doble clic o tecla F: pantalla completa; Esc: salir de pantalla
-          completa. La capturadora elegida aquí es la misma que emiten las salidas de vídeo de Streaming.
-        </Help>
       </fieldset>
       <div className="camp-head">
         <div>
-          <h4>Entradas de vídeo y mezcla</h4>
-          <Help>
-            Canales de entrada. La capturadora elegida para la pantalla externa también se emite por
-            las salidas de vídeo de Streaming (pantalla, SDI, NDI o RTMP).
-          </Help>
+          <h4>
+            Cámaras y otras entradas{" "}
+            <Help>
+            Cámaras, capturadoras, fuentes NDI y archivos. Los vídeos de la biblioteca (mp4, mkv, mov…) no van aquí:
+            suenan en la lista como cualquier canción y su imagen sale sola.
+            </Help>
+          </h4>
         </div>
         <label className="check-field">
           <input
@@ -445,7 +429,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                     type="button"
                     className="btn btn-sm"
                     disabled={captureBusy}
-                    title="Pide permiso de cámara para poder mostrarla en la pantalla externa"
+                    title="Pide permiso para usar la cámara"
                     onClick={() => void refreshCapture(true)}
                   >
                     Detectar
@@ -456,7 +440,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                   {captureError
                     ? `No se pudieron listar las capturadoras: ${captureError}`
                     : videoCaptureDevices.length > 0
-                      ? `Encontradas ${videoCaptureDevices.length} capturadora(s) y ${audioCaptureDevices.length} entrada(s) de audio. «Detectar» pide permiso de cámara para verla en la pantalla de emisión. Se cambia en directo con la botonera VÍDEO de la ventana principal.`
+                      ? `${videoCaptureDevices.length} encontrada(s). Si no se ve la imagen, pulsa «Detectar» para dar permiso a la cámara.`
                       : captureBusy
                         ? "Buscando dispositivos…"
                         : "No se encontraron capturadoras. Comprueba que FFmpeg esté instalado y pulsa «Buscar». También puedes escribir el nombre exacto."}
