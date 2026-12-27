@@ -6,7 +6,7 @@ import { Help } from "./Help";
 type Status = { active: boolean; folder: string; oldest: number; files: number };
 
 /**
- * Archivo de emisión: grabación continua de lo que sale al aire, en archivos
+ * Testigo de emisión (logger): grabación continua de lo que sale al aire, en archivos
  * de 30 min, para poder repetir una franja (Eventos › Repetición del archivo).
  */
 export function ArchiveFields({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
@@ -32,22 +32,21 @@ export function ArchiveFields({ settings, onChange }: { settings: Settings; onCh
   const since = st?.oldest ? new Date(st.oldest) : null;
   return (
     <fieldset className="fieldset">
-      <legend>Archivo de emisión</legend>
+      <legend>Testigo de emisión (logger)</legend>
       <Help>
-        Graba siempre lo que sale al aire en archivos de media hora cuadrados con el reloj (14:00, 14:30…) y apunta
-        qué sonaba en cada momento: cada canción y cada sección de un programa, con su portada. Lo que pasa de las
-        horas indicadas se borra solo. Para repetir una franja, crea un evento de audio con la fuente «Repetición del
-        archivo de emisión»: al emitirse, se ve lo mismo que se vio en su momento.
+        Graba en continuo la señal del bus Streaming en bloques de 30 min alineados al reloj (14:00, 14:30…), con el
+        log de metadatos y carátulas de cada pista y sección. Superada la retención, los bloques se purgan. Para
+        redifundir un tramo, crea un evento de audio con la fuente «Redifusión desde el testigo».
       </Help>
       <label className="check-row">
         <input type="checkbox" checked={a.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        <span>Grabar todo lo que sale al aire</span>
+        <span>Grabación continua (bus Streaming)</span>
       </label>
       {a.enabled && (
         <>
           <div className="grid2">
             <label className="field">
-              <span className="field-label">Conservar</span>
+              <span className="field-label">Retención</span>
               <select value={a.hours} onChange={(e) => set({ hours: Number(e.target.value) })}>
                 {[6, 12, 24, 48, 72, 168, 336, 720].map((h) => (
                   <option key={h} value={h}>
@@ -73,9 +72,9 @@ export function ArchiveFields({ settings, onChange }: { settings: Settings; onCh
           </div>
           <label className="field">
             <span className="field-label">
-              Carpeta <Help>Vacía: «Archivo de emisión» dentro de la carpeta de música.</Help>
+              Carpeta <Help>Vacía: «Testigo de emisión (logger)» dentro de la carpeta de música.</Help>
             </span>
-            <input type="text" value={a.folder} placeholder={st?.folder || "Archivo de emisión (en la carpeta de música)"} onChange={(e) => set({ folder: e.target.value })} />
+            <input type="text" value={a.folder} placeholder={st?.folder || "Testigo de emisión (logger) (en la carpeta de música)"} onChange={(e) => set({ folder: e.target.value })} />
           </label>
           <p className="hint" role="status">
             {st?.active ? "Grabando" : "Arrancando…"}

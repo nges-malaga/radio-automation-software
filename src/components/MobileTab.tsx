@@ -38,7 +38,7 @@ export function MobileTab({ settings, onChange }: Props) {
       <fieldset className="fieldset">
         <legend>Control desde el móvil</legend>
         <Help>
-          Maneja el directo desde el navegador del móvil: lo que suena, la lista, la emisión, la botonera de vídeo y los
+          Maneja el directo desde el navegador del móvil: playout, lista de emisión, encoders, la botonera de vídeo y los
           faders de la consola. Funciona en la red del estudio y desde fuera por WireGuard (no se abre nada a internet). Para
           entrar hace falta el PIN.
         </Help>
@@ -169,14 +169,13 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
     <fieldset className="fieldset talk">
       <legend>Botón HABLAR</legend>
       <p className="talk-intro">
-        Un botón en el mando (iPad y móvil) y en la barra de abajo de Studio que <b>abre los micrófonos</b> y <b>baja la música</b> con
-        un fundido. Al volver a pulsarlo, los micros se cierran y la música sube a donde estaba.
+        Abre los canales de micro y aplica ducking a la música, desde Studio o desde el mando (iPad y móvil).
         <span className={`talk-state ${active ? "on" : ready ? "ok" : ""}`}>{active ? "● Hablando ahora" : ready ? "Listo" : "Sin configurar"}</span>
       </p>
 
       <section className="talk-card">
         <h4>
-          1 · Micrófonos que se abren{" "}
+          1 · Canales de micro{" "}
           <Help>Se les quita el silencio (MUTE) al pulsar HABLAR, y se les vuelve a poner al cerrar. Los que ya estaban abiertos se quedan como estaban.</Help>
         </h4>
         <div className="talk-chips">
@@ -191,7 +190,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          2 · Música que baja{" "}
+          2 · Ducking de la música{" "}
           <Help>El canal del reproductor o, si la música va por un bus, ese bus. Baja con el fundido y vuelve exactamente a su nivel.</Help>
         </h4>
         <div className="talk-chips">
@@ -209,14 +208,14 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         <div className="talk-sliders">
           <label>
             <span>
-              Bajada <b>{t.duckDb} dB</b>{" "}
-              <Help>12 a 20 dB es lo habitual para hablar encima de la música; con 40 dB casi desaparece.</Help>
+              Atenuación <b>{t.duckDb} dB</b>{" "}
+              <Help>Habitual para locución sobre música: de −12 a −20 dB. A −40 dB queda prácticamente en silencio.</Help>
             </span>
             <input type="range" min={-40} max={-6} step={1} value={t.duckDb} onChange={(e) => set({ duckDb: Number(e.target.value) })} />
           </label>
           <label>
             <span>
-              Fundido <b>{t.fadeMs} ms</b> <Help>Lo que tarda la música en bajar y en volver a subir.</Help>
+              Ataque / recuperación <b>{t.fadeMs} ms</b> <Help>Rampa de bajada y de recuperación de la música.</Help>
             </span>
             <input type="range" min={100} max={2000} step={50} value={t.fadeMs} onChange={(e) => set({ fadeMs: Number(e.target.value) })} />
           </label>
@@ -225,10 +224,10 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          3 · Aviso ON AIR{" "}
-          <Help>Avisa a todos en el estudio de que hay micros al aire: en pantalla, en un cartel y, si quieres, con una luz de verdad.</Help>
+          3 · Tally ON AIR{" "}
+          <Help>Señalización de micros al aire: en el monitor de locutorio, en un rótulo a pantalla completa o con una luz testigo.</Help>
         </h4>
-        <div className="talk-seg" role="radiogroup" aria-label="Cuándo se enciende el aviso">
+        <div className="talk-seg" role="radiogroup" aria-label="Disparo del tally">
           <button type="button" className={t.lightMode !== "mics" ? "on" : ""} onClick={() => set({ lightMode: "talk" })}>
             Con HABLAR
           </button>
@@ -243,10 +242,10 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         </p>
         <label className="check-field">
           <input type="checkbox" checked={t.screenFrame !== false} onChange={(e) => set({ screenFrame: e.target.checked })} />
-          Marco rojo y cartel «ON AIR» en el monitor de los locutores («Monitor encendido»)
+          Tally ON AIR en el monitor de locutorio
         </label>
         <div className="talk-sub">
-          Cartel ON AIR a pantalla completa{" "}
+          Rótulo ON AIR a pantalla completa{" "}
           <Help>
             Abre esta dirección en cualquier pantalla del estudio (una tableta vieja, una tele con navegador, otro ordenador): se ve «ON AIR»
             apagado y se ilumina en rojo cuando hay micros al aire. En una tableta, añádela a la pantalla de inicio para tenerla sin barras.
@@ -254,7 +253,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         </div>
         <CopyUrl label="Cartel" url={`${base}/onair?pin=${pin}`} />
         <div className="talk-sub">
-          Luz de verdad (Shelly u otro aparato){" "}
+          Luz testigo (Shelly o HTTP){" "}
           <Help>
             Studio llama a una dirección web para encender y otra para apagar: sirve una Shelly (pastilla o enchufe) o cualquier aparato de la
             red que se maneje así. La Shelly tiene que estar en la misma red y con IP fija (resérvala en el router).
@@ -302,7 +301,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          4 · Pulsador o interruptor <span className="talk-opt">opcional</span>
+          4 · Pulsador externo (GPI) <span className="talk-opt">opcional</span>
         </h4>
         <p className="hint">Un pulsador o un interruptor conectado a la entrada de la Shelly (borne SW) también acciona HABLAR:</p>
         <ol className="talk-steps">

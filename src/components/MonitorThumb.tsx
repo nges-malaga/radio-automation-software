@@ -11,7 +11,7 @@ export function MonitorThumb({
   id,
   active,
   className = "stream-thumb",
-  title = "Miniatura de lo que sale (actualizada cada segundo)",
+  title = "Retorno de la salida (1 fps)",
   diag,
 }: {
   id: string;

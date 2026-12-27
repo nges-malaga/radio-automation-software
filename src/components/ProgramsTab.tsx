@@ -156,16 +156,16 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
   };
   const pickScreen = async (program: Program) => {
     try {
-      const picked = await pickImageFile("Imagen de pantalla del programa (1920×1080)", ["png", "jpg", "jpeg", "webp"]);
+      const picked = await pickImageFile("Cartela del programa (1920×1080)", ["png", "jpg", "jpeg", "webp"]);
       if (!picked) return;
       const { path, width, height } = await importProgramImage(picked);
       setImage(program, path);
       showToast(
         !width || (width === 1920 && height === 1080)
-          ? "Imagen de pantalla guardada"
+          ? "Cartela guardada"
           : width < 1920 && height < 1080
             ? `La imagen es de ${width}×${height}: se ha ampliado a 1920×1080 y puede verse borrosa`
-            : `Imagen de pantalla guardada (de ${width}×${height} a 1920×1080)`,
+            : `Cartela guardada (de ${width}×${height} a 1920×1080)`,
       );
     } catch (error) {
       showToast(`No se pudo guardar la imagen: ${String(error)}`);
@@ -262,7 +262,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         <legend>Grabar los directos</legend>
         <label className="check-field">
           <input type="checkbox" checked={rec.enabled} onChange={(e) => setRec({ enabled: e.target.checked })} />
-          Grabar lo que sale al aire mientras LIVE está activado
+          Grabación automática con LIVE activo
         </label>
         <div className="field-row">
           <label className="field">
@@ -310,7 +310,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         </div>
         <div className="field-row">
           <label className="field" style={{ flex: 1 }}>
-            <span className="field-label">Carpeta de las grabaciones</span>
+            <span className="field-label">Carpeta de grabación</span>
             <input value={rec.folder} placeholder="Directos (dentro de la carpeta de música)" onChange={(e) => setRec({ folder: e.target.value })} />
           </label>
           <button
@@ -526,17 +526,17 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                     </label>
                     <div className="field prog-screen">
                       <span className="field-label">
-                        Imagen de pantalla (1920×1080){" "}
+                        Cartela (1920×1080){" "}
                         <Help>
-                          Con este programa en directo, sale en la emisión de vídeo en lugar de la canción que suena
-                          cuando no hay cámara ni vídeo musical.
+                          Cartela del programa: con LIVE activo entra en PGM cuando no hay cámara ni videoclip, en lugar
+                          de la carátula de la pista.
                         </Help>
                       </span>
                       <div className="prog-screen-row">
                         {program.image ? (
-                          <img src={trackUrl({ file: program.image })} alt="Imagen de pantalla del programa" />
+                          <img src={trackUrl({ file: program.image })} alt="Cartela del programa" />
                         ) : (
-                          <span className="prog-screen-empty">Sin imagen</span>
+                          <span className="prog-screen-empty">Sin cartela</span>
                         )}
                         <button type="button" className="btn btn-sm" onClick={() => void pickScreen(program)}>
                           {program.image ? "Cambiar…" : "Elegir imagen…"}

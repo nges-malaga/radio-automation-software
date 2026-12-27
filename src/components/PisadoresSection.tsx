@@ -68,7 +68,7 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
       </Help>
       <label className="check-field">
         <input type="checkbox" checked={cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        Poner pisadores
+        Activar pisadores
       </label>
       {cfg.enabled && (
         <>
@@ -83,7 +83,7 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Cómo lo dice</span>
+            <span className="field-label">Estilo de locución</span>
             <input type="text" value={cfg.estilo} onChange={(e) => set({ estilo: e.target.value })} />
             <Help>Tono del locutor, en palabras: «cercano y con energía», «voz grave y pausada»…</Help>
           </label>
@@ -92,7 +92,7 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
             <input type="text" value={cfg.emisora} onChange={(e) => set({ emisora: e.target.value })} />
           </label>
           <label className="field">
-            <span className="field-label">Canciones de espera entre pisadores</span>
+            <span className="field-label">Separación entre pisadores (canciones)</span>
             <input
               type="number"
               min={0}
@@ -132,16 +132,16 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
               <label className="field">
                 <span className="field-label">Texto</span>
                 <select value={p.modo} onChange={(e) => setItem(p.id, { modo: e.target.value as Pisador["modo"] })}>
-                  <option value="plantilla">Mis frases</option>
-                  <option value="ia">Lo escribe Gemini</option>
+                  <option value="plantilla">Copys propios</option>
+                  <option value="ia">Copy generado con Gemini</option>
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">Dónde</span>
+                <span className="field-label">Posición</span>
                 <select value={p.momento} onChange={(e) => setItem(p.id, { momento: e.target.value as Pisador["momento"] })}>
-                  <option value="ambos">En la intro o entre canciones</option>
-                  <option value="intro">Solo en la intro</option>
-                  <option value="outro">Solo entre canciones</option>
+                  <option value="ambos">Rampa o transición</option>
+                  <option value="intro">Solo rampa (intro)</option>
+                  <option value="outro">Solo transición (segue)</option>
                 </select>
               </label>
               {p.modo === "plantilla" ? (

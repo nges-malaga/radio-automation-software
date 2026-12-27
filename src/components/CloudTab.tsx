@@ -177,7 +177,7 @@ function MediaUpload({ showToast }: { showToast: (m: string) => void }) {
           {m.enabled ? "Pausar" : m.uploadedFiles || m.hashed ? "Reanudar" : "Subir la música"}
         </button>
         <label className="field">
-          <span className="field-label">Velocidad máxima</span>
+          <span className="field-label">Límite de ancho de banda</span>
           <select value={m.limitMbps} onChange={(e) => set(m.enabled, Number(e.target.value))}>
             {LIMITS.map((l) => (
               <option key={l} value={l}>
@@ -252,11 +252,11 @@ function DataSync({ role, showToast }: { role: string; showToast: (m: string) =>
           {x.enabled ? "Detener la sincronización" : "Sincronizar con el maestro"}
         </button>
         <label className="field">
-          <span className="field-label">Música que falte en este equipo</span>
+          <span className="field-label">Descarga de audio</span>
           <select value={x.download} onChange={(e) => set(x.enabled, e.target.value as SyncStatus["download"])}>
-            <option value="needed">Bajar solo la de las listas y los eventos</option>
-            <option value="all">Bajarla toda</option>
-            <option value="none">Solo la que escuche o edite aquí (bajo demanda)</option>
+            <option value="needed">Listas y eventos</option>
+            <option value="all">Biblioteca completa</option>
+            <option value="none">Bajo demanda (cue y edición)</option>
           </select>
         </label>
       </div>
@@ -285,7 +285,7 @@ export function StationMode({ settings, onChange }: { settings: Settings; onChan
       <legend>Este equipo</legend>
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Qué hace</span>
+          <span className="field-label">Función</span>
           <select
             value={ws ? "workstation" : "broadcast"}
             onChange={(e) => onChange({ ...settings, stationMode: e.target.value as Settings["stationMode"] })}
@@ -379,7 +379,7 @@ function LocalMusic({
 const SRT_ID = "receptores-srt";
 
 /**
- * Señal para los Receptores SRT del maestro: un interruptor y listo. Crea (o
+ * Distribución a receptores SRT del maestro: un interruptor y listo. Crea (o
  * enciende) una emisión SRT en modo listener con clave automática; el maestro
  * se la pasa a los receptores dados de alta con su credencial.
  */
@@ -424,7 +424,7 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
   const auto = !!settings.streaming?.autoStart;
   return (
     <fieldset className="fieldset" style={{ marginTop: 12 }}>
-      <legend>Señal para los Receptores SRT</legend>
+      <legend>Distribución a receptores SRT</legend>
       <Help>
         Envía el programa por SRT a los equipos de tipo «Receptor SRT» del maestro (p. ej. el
         PC del centro emisor con OmniCaster Receptor). Al encenderlo se crea una emisión SRT en
@@ -437,7 +437,7 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
       </Help>
       <label className="check-line" style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={on} onChange={(e) => save({ enabled: e.target.checked })} />
-        Enviar la señal a los receptores
+        Emitir a los receptores
       </label>
       {cur && (
         <div className="field-row" style={{ opacity: on ? 1 : 0.6 }}>
@@ -507,12 +507,12 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
       {cur && (
           <label className="field" style={{ marginTop: 10, opacity: on ? 1 : 0.6, flexDirection: "column", alignItems: "stretch", gap: 4 }}>
             <span className="field-label">
-              Respaldo de los receptores
+              Backup de los receptores (failover)
               <Help>
                 URL de un stream (Icecast, Shoutcast o HLS) que los receptores ponen si se corta
                 la señal SRT; el maestro se la pasa a todos, sin tocar cada receptor. Mejor uno
                 que no salga de este estudio (si cae la conexión del estudio, caerían los dos).
-                Un receptor con su propio respaldo puesto a mano usa el suyo.
+                Un receptor con su propio backup configurado usa el suyo.
               </Help>
             </span>
             <input
@@ -569,7 +569,7 @@ function RelayLink({ settings, onChange }: { settings: Settings; onChange: (s: S
       </Help>
       <label className="check-line" style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={on} onChange={(e) => onChange({ ...settings, relaySend: e.target.checked })} />
-        Mandar la señal al relevo automáticamente
+        Contribución automática al relevo
       </label>
       <p className="hint" role="status">
         {offer
@@ -578,7 +578,7 @@ function RelayLink({ settings, onChange }: { settings: Settings; onChange: (s: S
       </p>
       <label className="field">
         <span className="field-label">
-          Calidad hacia el relevo
+          Códec de contribución
           <Help>PCM sin pérdida ocupa unos 1,5 Mbps de subida; AAC 256 kbps, si la conexión del estudio es justa.</Help>
         </span>
         <select value={settings.relayCodec ?? "pcm"} onChange={(e) => onChange({ ...settings, relayCodec: e.target.value === "aac" ? "aac" : "pcm" })}>

@@ -160,18 +160,18 @@ export function DeckZone({
       <div className={`deck-next ${monitorId || onAir ? "has-monitor" : ""}`}>
         {monitorId ? (
           <div className="deck-monitor-only">
-            <span className="deck-next-label">LO QUE SALE · STREAMING</span>
+            <span className="deck-next-label">RETORNO · STREAMING</span>
             <MonitorThumb
               id={monitorId}
               active
               className="deck-monitor-big"
-              title="Miniatura de lo que sale por streaming (1 imagen por segundo)"
+              title="Retorno del encoder (1 fps)"
               diag={diag}
             />
           </div>
         ) : onAir && videoSource ? (
           <div className="deck-monitor-only">
-            <span className="deck-next-label">LO QUE SALE · EN DIRECTO</span>
+            <span className="deck-next-label">PGM · EN DIRECTO</span>
             <OnAirPreview source={videoSource} />
           </div>
         ) : (

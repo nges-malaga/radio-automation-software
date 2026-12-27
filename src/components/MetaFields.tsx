@@ -67,7 +67,7 @@ export function MetaFields({
       </div>
       <Help>
         Si dejas los campos vacíos se usan los metadatos de la canción. La portada también se envía
-        a las notificaciones y a la ventana de vídeo.
+        a las notificaciones y al PGM de vídeo.
       </Help>
     </fieldset>
   );

@@ -79,9 +79,9 @@ export function MandoApp() {
           aria-selected={tab === "prompter"}
           className={tab === "prompter" ? "on" : ""}
           onClick={() => setTab("prompter")}
-          title="Apuntador: aviso, texto o guion en el monitor de los locutores"
+          title="Prompter: aviso, texto o guion en el monitor de locutorio"
         >
-          Apuntador
+          Prompter
         </button>
         <FullscreenButton />
       </div>
@@ -108,7 +108,7 @@ export function MandoApp() {
   );
 }
 
-/** Apuntador desde el mando: el estado vive en Studio; aquí solo se manda y se ve. */
+/** Prompter desde el mando: el estado vive en Studio; aquí solo se manda y se ve. */
 function MandoPrompter() {
   const [st, setSt] = useState<(PrompterState & { now?: number }) | null>(null);
   useEffect(() => {

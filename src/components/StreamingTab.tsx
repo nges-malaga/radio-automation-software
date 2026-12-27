@@ -322,8 +322,8 @@ function VideoRoutingFields({
             value={videoInputId || "program"}
             onChange={(e) => onChange({ videoInputId: e.target.value })}
           >
-            <option value="nowplaying">Lo que está sonando (vídeo o portada, sin cámaras)</option>
-            <option value="program">Pantalla de emisión (lo que elijas en la botonera VÍDEO)</option>
+            <option value="nowplaying">Playout (videoclip o cartela, sin cámaras)</option>
+            <option value="program">PGM (botonera VÍDEO)</option>
             {inputs.map((input) => (
               <option key={input.id} value={input.id}>
                 {input.name.trim() || input.source} · {input.kind}
@@ -341,10 +341,10 @@ function VideoRoutingFields({
               })
             }
           >
-            <option value="mixer">Salida Encoders (lo que está sonando)</option>
+            <option value="mixer">Bus Streaming (encoders)</option>
             {inputAudio && (
               <option value="input">
-                Audio de la fuente {chosen.kind === "ndi" ? "NDI" : "de vídeo"} ({chosen.name.trim() || chosen.source})
+                Audio embebido de la fuente {chosen.kind === "ndi" ? "NDI" : "de vídeo"} ({chosen.name.trim() || chosen.source})
               </option>
             )}
             <option value="device">Otro dispositivo de audio</option>
@@ -386,8 +386,8 @@ function VideoRoutingFields({
         audioDevices.length > 0 &&
         !audioDevices.some((device) => device.id === audioSourceId) && (
           <p className="form-error">
-            Ese dispositivo no aparece como entrada de audio. Elige uno de la lista o usa «Salida
-            Encoders».
+            Ese dispositivo no aparece como entrada de audio. Elige uno de la lista o usa «Bus
+            Streaming».
           </p>
         )}
       <Help>
@@ -523,9 +523,9 @@ export function StreamingTab({
         </button>
       </div>
 
-      <div className="stream-status-panel" aria-label="Estado de las emisiones">
+      <div className="stream-status-panel" aria-label="Estado de los encoders">
         <div className="stream-status-head">
-          <span>Estado de las emisiones</span>
+          <span>Estado de los encoders</span>
           <span className="stream-status-head-actions">
             {streamStatus?.running && onRestartStream && (
               <button
@@ -609,7 +609,7 @@ export function StreamingTab({
             la latencia que pongas y puede ir cifrado. Para el equipo del centro
             emisor está el Receptor SRT de OmniCaster (scripts/linux/receptor-srt
             en el repositorio): recibe la señal y la saca por la tarjeta de sonido
-            hacia el emisor, con audio de respaldo si se corta.
+            hacia el emisor, con audio de backup si se corta.
           </Help>
         <div className="stream-list">
           {st.icecast.map((s) => {
@@ -874,7 +874,7 @@ export function StreamingTab({
                             <button
                               type="button"
                               className="btn btn-sm"
-                              title="Generar una clave nueva"
+                              title="Generar clave"
                               onClick={() => updateStream(s.id, { srtPassphrase: newSrtKey() })}
                             >
                               Otra
@@ -1067,7 +1067,7 @@ export function StreamingTab({
                         </select>
                       </label>
                       <label className="field">
-                        <span className="field-label">Nombre público</span>
+                        <span className="field-label">Nombre del stream</span>
                         <input
                           value={s.stationName}
                           onChange={(e) =>
@@ -1180,7 +1180,7 @@ export function StreamingTab({
         statusByKey={statusByKey}
         kinds={["rtmp", "whip"]}
         title="Salidas de vídeo por internet (RTMP / WHIP)"
-        hint="YouTube, Facebook, Twitch, Restream… Cada salida elige su vídeo y su audio (la salida Encoders de la consola o el de una capturadora). WHIP (Restream) da latencia sub-segundo: pega la «URL WHIP» que te da Restream. Las salidas locales (pantalla/HDMI, NDI, tarjeta SDI) se configuran en Ajustes › Vídeo. Si cambias salidas con la emisión en marcha, pulsa «Aplicar cambios»."
+        hint="YouTube, Facebook, Twitch, Restream… Cada salida elige su vídeo y su audio (el bus Streaming de la consola o el embebido de una capturadora). WHIP (Restream) da latencia sub-segundo: pega la «URL WHIP» que te da Restream. Las salidas locales (pantalla/HDMI, NDI, tarjeta SDI) se configuran en Ajustes › Vídeo. Si cambias salidas con la emisión en marcha, pulsa «Aplicar cambios»."
       />
     </>
   );
@@ -1388,16 +1388,16 @@ export function VideoOutputsEditor({
                     />
                     {(output.kind === "rtmp" || output.kind === "screen") && (
                       <label className="field">
-                        <span className="field-label">Vídeo de respaldo si falla el principal</span>
+                        <span className="field-label">Fuente de backup (failover)</span>
                         <select
                           value={output.fallbackVideoInputId ?? ""}
                           onChange={(e) =>
                             updateVideoOutput(output.id, { fallbackVideoInputId: e.target.value })
                           }
                         >
-                          <option value="">Sin respaldo</option>
-                          <option value="nowplaying">Lo que está sonando (vídeo o portada)</option>
-                          <option value="program">Pantalla de emisión (botonera VÍDEO)</option>
+                          <option value="">Sin backup</option>
+                          <option value="nowplaying">Playout (videoclip o cartela)</option>
+                          <option value="program">PGM (botonera VÍDEO)</option>
                           {settings.video.inputs.map((input) => (
                             <option key={input.id} value={input.id}>
                               {input.name.trim() || input.source} · {input.kind}
@@ -1406,9 +1406,9 @@ export function VideoOutputsEditor({
                         </select>
                         <Help>
                           Si la fuente principal se cae o se congela, la salida pasa sola a este vídeo,
-                          siempre con el audio de la consola (Encoders). Cambiar de fuente aquí reconecta la
+                          siempre con el audio del bus Streaming. Cambiar de fuente aquí reconecta la
                           salida: el directo se corta unos segundos. Para cambios <strong>sin cortes</strong>,
-                          emite «Pantalla de emisión»: allí la capturadora o el NDI pasan a lo que suena y
+                          emite «PGM»: allí la capturadora o el NDI conmutan al playout y
                           vuelven solos dentro de la ventana, sin tocar la conexión.
                         </Help>
                       </label>
@@ -1508,7 +1508,7 @@ export function VideoOutputsEditor({
                            updateVideoOutput(output.id, { monitor: e.target.checked })
                          }
                        />
-                       Monitorizar (miniatura de lo que sale, cada segundo)
+                       Monitorado de salida (retorno a 1 fps)
                      </label>
                     {(output.kind === "rtmp" || output.kind === "whip") && (
                       <label className="check-field">
@@ -1523,7 +1523,7 @@ export function VideoOutputsEditor({
                     {output.kind === "ndi" && (
                       <Help>
                         Sale por NDI con el NDI Runtime (sin FFmpeg especial): la imagen de la fuente
-                        de vídeo elegida (mejor «Pantalla de emisión») y el audio de la salida
+                        de vídeo elegida (mejor «PGM») y el audio de la salida
                         «Streaming» de la consola. Aparece en la red con el nombre indicado arriba.
                       </Help>
                     )}
@@ -1631,7 +1631,7 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
       <Help>
         Para el equipo de relevo (un VPS con OmniCaster que emite siempre). Espera a que el estudio
         físico le llame por SRT: en cuanto llega su señal, la lista de aquí se pausa con un fundido y
-        sale al aire el estudio. Si la señal se corta más de lo indicado en «Volver a la programación»,
+        sale al aire el estudio. Si la señal se corta más de lo indicado en «Retorno a la programación»,
         la lista sigue con la siguiente canción. En el estudio no hay que configurar nada: si este equipo
         está unido al maestro como «Relevo», el maestro le pasa al estudio la dirección, el puerto y la
         clave, y el estudio le manda la señal solo. Abre el puerto en el cortafuegos del proveedor
@@ -1639,7 +1639,7 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
       </Help>
       <label className="check-row">
         <input type="checkbox" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked, passphrase: r.passphrase || newSrtKey() })} />
-        <span>Recibir al estudio y pasarlo al aire cuando llame</span>
+        <span>Conmutar al aire al recibir la señal del estudio</span>
       </label>
       {r.enabled && (
         <div className="grid2">
@@ -1673,7 +1673,7 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
           </label>
           <label className="field">
             <span className="field-label">
-              Volver a la programación <Help>Segundos sin recibir nada del estudio antes de que siga la lista de aquí. Corto: el silencio en antena dura poco; largo: un micro-corte de la red no hace saltar la lista.</Help>
+              Retorno a la programación <Help>Segundos sin recibir nada del estudio antes de que siga la lista de aquí. Corto: el silencio en antena dura poco; largo: un micro-corte de la red no hace saltar la lista.</Help>
             </span>
             <select value={r.holdSecs} onChange={(e) => set({ holdSecs: Number(e.target.value) })}>
               {[2, 4, 6, 10, 20].map((v) => (
@@ -1695,7 +1695,7 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
           </label>
           <label className="field">
             <span className="field-label">
-              Título mientras suena el estudio <Help>Lo que se emite como «ahora suena» mientras manda el estudio. Vacío: «En directo desde el estudio».</Help>
+              Metadatos con el estudio en el aire <Help>Lo que se emite como «ahora suena» mientras manda el estudio. Vacío: «En directo desde el estudio».</Help>
             </span>
             <input type="text" value={r.title} placeholder="En directo desde el estudio" onChange={(e) => set({ title: e.target.value })} />
           </label>

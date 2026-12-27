@@ -139,7 +139,7 @@ export function NotificationsTab({ settings, onChange, showToast }: Props) {
           )}
 
           <div className="field">
-            <span className="field-label">Avisar cuando…</span>
+            <span className="field-label">Disparadores</span>
             {EVENTS.map((ev) => (
               <label key={ev.id} className="check-field">
                 <input

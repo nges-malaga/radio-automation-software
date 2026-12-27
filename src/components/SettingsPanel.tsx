@@ -227,7 +227,7 @@ const NAV_GROUPS: { title: string; items: { id: SettingsTab; label: string; sub:
     title: "Emisora",
     items: [
       { id: "general", label: "General", sub: "Identidad, apariencia y arranque" },
-      { id: "programs", label: "Programas", sub: "Títulos y portadas en directo" },
+      { id: "programs", label: "Programas", sub: "Metadatos, cartelas y grabación del directo" },
     ],
   },
   {
@@ -244,7 +244,7 @@ const NAV_GROUPS: { title: string; items: { id: SettingsTab; label: string; sub:
     items: [
       { id: "sound", label: "Consola", sub: "Canales, buses y salidas" },
       { id: "plugins", label: "Plugins VST", sub: "Carpetas y plugins visibles" },
-      { id: "video", label: "Vídeo", sub: "Emisión, monitor y cámaras" },
+      { id: "video", label: "Vídeo", sub: "PGM, retorno, fuentes y encoder" },
     ],
   },
   {
@@ -665,7 +665,7 @@ function GeneralTab({
         </label>
         <label className="field">
           <span className="field-label">
-            Canciones emitidas visibles en la lista: {s.pastVisible ?? 5}
+            Pistas emitidas visibles en la lista: {s.pastVisible ?? 5}
           </span>
           <input
             type="range"
@@ -680,7 +680,7 @@ function GeneralTab({
           </Help>
         </label>
         <label className="field">
-          <span className="field-label">Canciones emitidas que se guardan en la lista</span>
+          <span className="field-label">Histórico de pistas emitidas en la lista</span>
           <select
             value={s.keepPlayed ?? 0}
             onChange={(e) => onChange({ ...s, keepPlayed: Number(e.target.value) })}
@@ -899,7 +899,7 @@ function AutoDjTab({
         </Help>
         <label className="check-field">
           <input type="checkbox" checked={intros.enabled} onChange={(e) => setIntros({ enabled: e.target.checked })} />
-          Poner intros sobre las canciones
+          Insertar intros sobre la rampa de la canción
         </label>
         {intros.enabled && (
           <>
@@ -915,14 +915,14 @@ function AutoDjTab({
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Dónde cae en el hueco</span>
+              <span className="field-label">Alineación en la rampa</span>
               <select value={intros.align} onChange={(e) => setIntros({ align: e.target.value as "start" | "end" })}>
-                <option value="start">Al principio (empieza con la canción)</option>
-                <option value="end">Al final (termina justo cuando empieza la voz)</option>
+                <option value="start">Al inicio de la rampa</option>
+                <option value="end">A la entrada de voz (back-timing)</option>
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Canciones de espera entre intros</span>
+              <span className="field-label">Separación entre intros (canciones)</span>
               <input
                 type="number"
                 min={0}
@@ -1006,17 +1006,17 @@ function AutoDjTab({
           ninguna que las cumpla, elige la que más tiempo lleve sin sonar.
         </Help>
         <MinField
-          label="Sin repetir mismo tema"
+          label="Separación de tema"
           value={s.repeatTrackMinutes}
           onCommit={(v) => onChange({ ...s, repeatTrackMinutes: v })}
         />
         <MinField
-          label="Sin repetir mismo título"
+          label="Separación de título"
           value={s.repeatTitleMinutes}
           onCommit={(v) => onChange({ ...s, repeatTitleMinutes: v })}
         />
         <MinField
-          label="Sin repetir mismo artista"
+          label="Separación de artista"
           value={s.repeatArtistMinutes}
           onCommit={(v) => onChange({ ...s, repeatArtistMinutes: v })}
         />
@@ -1026,7 +1026,7 @@ function AutoDjTab({
             checked={s.avoidConsecutiveArtist}
             onChange={(e) => onChange({ ...s, avoidConsecutiveArtist: e.target.checked })}
           />
-          No emparejar dos temas del mismo artista seguidos
+          Evitar artista consecutivo
         </label>
       </fieldset>
 
@@ -1035,12 +1035,12 @@ function AutoDjTab({
       <fieldset className="fieldset">
         <legend>AutoDJ</legend>
         <MinField
-          label="Añadir pistas cuando queden menos de"
+          label="Umbral de relleno: pistas restantes"
           value={s.autopilotMinUpcoming}
           onCommit={(v) => onChange({ ...s, autopilotMinUpcoming: v })}
         />
         <MinField
-          label="Dejar la lista con al menos"
+          label="Longitud mínima de la lista"
           value={s.autopilotFillTo}
           onCommit={(v) => onChange({ ...s, autopilotFillTo: v })}
         />
@@ -1606,7 +1606,7 @@ function AudioBufferField({ settings: s, onChange }: { settings: Settings; onCha
     <fieldset className="fieldset">
       <legend>Tarjetas de sonido</legend>
       <label className="field">
-        <span className="field-label">Margen contra cortes</span>
+        <span className="field-label">Buffer de audio</span>
         <select
           value={String(s.audioBufferMs ?? 40)}
           onChange={(e) => onChange({ ...s, audioBufferMs: Number(e.target.value) })}
@@ -1649,7 +1649,7 @@ function AsioField({ settings: s, onChange }: { settings: Settings; onChange: (s
   const list = drivers ?? [];
   return (
     <label className="field">
-      <span className="field-label">Controlador de audio</span>
+      <span className="field-label">Driver de audio</span>
       <select value={cur} onChange={(e) => onChange({ ...s, audioDriver: e.target.value })}>
         <option value="">Windows (WASAPI)</option>
         {list.map((d) => (
@@ -1663,7 +1663,7 @@ function AsioField({ settings: s, onChange }: { settings: Settings; onChange: (s
         Con un driver ASIO, el motor habla directamente con la tarjeta y la latencia de los micros baja
         a unos pocos milisegundos. El driver pasa a ser la salida «Predeterminada» de la consola, y sus
         entradas y salidas aparecen como «ASIO: nombre» (con sus pares #2, #3…): elige en cada canal de
-        la consola la entrada ASIO de cada micro. El tamaño de búfer lo pone «Margen contra cortes»:
+        la consola la entrada ASIO de cada micro. El tamaño de búfer lo pone «Buffer de audio»:
         en «Baja latencia» se piden 128 muestras (2,7 ms). Mientras OmniCaster lo usa, la tarjeta queda
         para él solo: Windows y otros programas no suenan por ella (las demás tarjetas siguen igual).
         Con ASIO4ALL, en su panel activa solo la tarjeta que vas a usar. Se aplica al reiniciar OmniCaster.
@@ -1732,7 +1732,7 @@ function EnergyCurveField({ s, onChange }: { s: Settings; onChange: (s: Settings
       <legend>Energía del día</legend>
       <label className="check-field">
         <input type="checkbox" checked={curve.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        El AutoDJ sigue una curva de energía según la hora
+        Aplicar curva de energía por franja horaria
       </label>
       <Help>
         Cada franja va desde su hora hasta la siguiente (la última sigue de madrugada). Usa la

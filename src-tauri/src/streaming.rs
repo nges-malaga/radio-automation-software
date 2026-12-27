@@ -513,7 +513,7 @@ pub fn stream_start(
                 } else {
                     match settings.video.inputs.iter().find(|i| i.id == video_choice) {
                         Some(input) if input.kind == "ndi" => Err(
-                            "una fuente NDI no se reenvía por NDI: elige la pantalla de emisión".to_string(),
+                            "una fuente NDI no se reenvía por NDI: asigna PGM a la salida".to_string(),
                         ),
                         Some(input) => video_input_args(input, None, (w, h, fps)),
                         None => Err("la entrada de vídeo elegida no existe".to_string()),

@@ -54,7 +54,7 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
 
   return (
     <fieldset className="fieldset">
-      <legend>Entradas de red (estudios amigos)</legend>
+      <legend>Contribución remota (SRT / URL)</legend>
       <Help>
         La señal de otro estudio entra en la consola como un canal más («Red: nombre»), con su fader,
         puerta, nivelador, compresor y envíos. El otro estudio la manda con una salida SRT de Emisión
@@ -90,8 +90,8 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
               <label className="field">
                 <span className="field-label">Conexión</span>
                 <select value={n.mode} onChange={(e) => set(n.id, { mode: e.target.value as NetInput["mode"] })}>
-                  <option value="listen">SRT: esperar llamada</option>
-                  <option value="call">SRT: llamar al otro estudio</option>
+                  <option value="listen">SRT Listener</option>
+                  <option value="call">SRT Caller</option>
                   <option value="url">URL (Icecast, HLS…)</option>
                 </select>
               </label>
@@ -104,7 +104,7 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
                 <>
                   {n.mode === "call" && (
                     <label className="field">
-                      <span className="field-label">Dirección del otro estudio</span>
+                      <span className="field-label">Host remoto</span>
                       <input type="text" spellCheck={false} placeholder="estudio.ejemplo.com" value={n.host} onChange={(e) => set(n.id, { host: e.target.value.trim() })} />
                     </label>
                   )}
@@ -149,7 +149,7 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
         );
       })}
       <button type="button" className="btn btn-sm" onClick={add}>
-        <IconPlus /> Añadir entrada de red
+        <IconPlus /> Añadir contribución
       </button>
     </fieldset>
   );

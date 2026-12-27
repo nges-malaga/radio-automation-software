@@ -42,7 +42,7 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
   return (
     <div className="panel vsw" role="group" aria-label="Vídeo al aire">
       <span className="vsw-label">VÍDEO</span>
-      {btn("program", "Programa", "Lo que está sonando (vídeos y portadas)", { source: "program", captureInputId: "", autoTalk: false })}
+      {btn("program", "Playout", "Playout a PGM: videoclip, cartela del programa o carátula", { source: "program", captureInputId: "", autoTalk: false })}
       {sources.map((input) =>
         btn(`capture:${input.id}`, input.name.trim() || input.source, `${input.kind === "ndi" ? "NDI" : "Capturadora"}: ${input.source}`, {
           source: "capture",
@@ -56,8 +56,8 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
           aria-pressed={auto}
           title={
             auto
-              ? "AUTO encendido: con Habla abierto sale la cámara marcada; al cerrarlo, el vídeo musical o la imagen del programa. Pulsa para quitarlo"
-              : "AUTO: que la cámara salga sola al abrir Habla y se quite al cerrarlo"
+              ? "AUTO activo: HABLAR abierto conmuta a la cámara armada; al cerrarlo vuelve al playout (videoclip o cartela). Pulsa para pasar a manual"
+              : "AUTO: la cámara entra en PGM con HABLAR abierto y sale al cerrarlo"
           }
           onClick={() =>
             onChange(auto ? { autoTalk: false } : { autoTalk: true, source: "capture", captureInputId: (chosen ?? sources[0]).id })
@@ -70,10 +70,10 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
         <button
           type="button"
           className={`vsw-btn vsw-prompter ${prompterOn ? "vsw-prompter-on" : ""}`}
-          title="Apuntador: mandar un aviso, un texto o un guion al monitor de los locutores (también con la hora y la fecha)"
+          title="Prompter: aviso, texto o guion al monitor de locutorio (con hora y fecha)"
           onClick={onPrompter}
         >
-          Apuntador
+          Prompter
         </button>
       )}
       <button
@@ -82,13 +82,13 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
         aria-pressed={!!vs?.enabled}
         title={
           vs?.enabled
-            ? "Apagar el monitor de los presentadores: libera CPU y red (deja de recibir el NDI si nadie más lo usa)"
-            : "Encender el monitor de los presentadores en su pantalla"
+            ? "Apagar el monitor de locutorio: libera CPU y red (deja de recibir el NDI si nadie más lo usa)"
+            : "Encender el monitor de locutorio"
         }
         onClick={() => onChange({ enabled: !vs?.enabled })}
       >
         <span className="vsw-power-dot" aria-hidden="true" />
-        {vs?.enabled ? "Monitor encendido" : "Monitor apagado"}
+        {vs?.enabled ? "Monitor ON" : "Monitor OFF"}
       </button>
       {vs?.enabled && sources.length > 0 && (
         <button
@@ -97,12 +97,12 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
           aria-pressed={!!fixed}
           title={
             fixed
-              ? `El monitor enseña siempre «${fixed.name.trim() || fixed.source}», se emita lo que se emita. Pulsa para que vuelva a enseñar la emisión`
-              : "Ver siempre la cámara en el monitor, se emita lo que se emita"
+              ? `Retorno fijo de «${fixed.name.trim() || fixed.source}», independiente del PGM. Pulsa para volver a PGM`
+              : "Fijar la cámara como señal de retorno, independiente del PGM"
           }
           onClick={() => onChange({ monitorInputId: fixed ? "" : (chosen ?? sources[0]).id })}
         >
-          {fixed ? "Monitor: siempre cámara" : "Monitor: lo que se emite"}
+          {fixed ? "Retorno: cámara" : "Retorno: PGM"}
         </button>
       )}
     </div>

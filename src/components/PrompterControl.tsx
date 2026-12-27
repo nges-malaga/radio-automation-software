@@ -82,7 +82,7 @@ export function PrompterControl({
     <div className="pmt">
       <div className="pmt-head">
         <div className="pmt-title">
-          <b>Apuntador</b>
+          <b>Prompter</b>
         </div>
         {onClose && (
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar">
@@ -126,7 +126,7 @@ export function PrompterControl({
                 className="pmt-aviso-in"
                 value={aviso}
                 maxLength={300}
-                placeholder="Aviso corto para los locutores…"
+                placeholder="Aviso para locutorio…"
                 onChange={(e) => setDraft("aviso", e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && aviso.trim() && !onAir) send({ do: "aviso", text: aviso.trim(), color }, "aviso");
@@ -230,7 +230,7 @@ export function PrompterControl({
       <div className="pmt-foot">
         <label className="pmt-check">
           <input type="checkbox" checked={state.clock} onChange={(e) => act({ do: "clock", value: e.target.checked })} />
-          Hora y fecha en el monitor
+          Reloj y fecha en el monitor
         </label>
         <label className="pmt-check">
           <input type="checkbox" checked={state.full} onChange={(e) => act({ do: "full", value: e.target.checked })} />
@@ -253,7 +253,7 @@ function OnScreen({ state, act }: { state: PrompterState & { now?: number }; act
     const t = window.setInterval(() => force((n) => n + 1), 250);
     return () => window.clearInterval(t);
   }, [state.mode, state.countEnd]);
-  if (state.mode === "off") return <div className="pmt-onair pmt-onair-off">En pantalla: nada (solo la hora)</div>;
+  if (state.mode === "off") return <div className="pmt-onair pmt-onair-off">En pantalla: solo reloj</div>;
   const left = state.countEnd ? countLeft(state, Date.now() + skew.current) : 0;
   return (
     <div className={`pmt-onair pmt-onair-${state.mode === "aviso" ? state.color : "doc"}`}>

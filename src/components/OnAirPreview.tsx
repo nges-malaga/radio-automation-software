@@ -28,7 +28,7 @@ export function OnAirPreview({ source }: { source: () => VideoState | null }) {
     return s ? { ...s, mirror: false } : null;
   }, [source]);
   return (
-    <div ref={box} className="deck-monitor-big deck-onair" title="Lo que se está viendo en la emisión de vídeo">
+    <div ref={box} className="deck-monitor-big deck-onair" title="PGM de vídeo">
       {fit.k > 0 && (
         <div className="deck-onair-full" style={{ height: fit.h, width: (fit.h * 16) / 9, transform: `scale(${fit.k})` }}>
           <VideoSurface source={src} output />

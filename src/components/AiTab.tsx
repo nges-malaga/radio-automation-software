@@ -352,14 +352,14 @@ export function AiTab({ settings, onChange, showToast }: Props) {
           Escuchar el directo para que el asistente sepa de qué se está hablando
         </label>
         <Help>
-          Mientras el directo está activo, cada medio minuto se pasa a texto lo que sale al aire
+          Mientras el directo está activo, cada 30 s se transcribe la señal de emisión
           (Whisper, en este equipo; el audio no sale de él). Al terminar el directo, el asistente
           propone canciones según lo hablado.
         </Help>
         <Help>
           Para que solo oiga las voces: en la Consola, añade en cada micrófono un envío (SENDS) a{" "}
           <strong>«IA»</strong>, o pon <strong>«IA (Whisper)»</strong> como salida de un bus. Si algo va a la IA, oye
-          solo eso en lugar de lo que sale al aire, y la música no se mezcla en la transcripción.
+          solo eso en lugar de la señal de emisión, y la música no se mezcla en la transcripción.
         </Help>
         {ai.listenLive && (
           <p className="form-error">

@@ -6,9 +6,9 @@ import { Help } from "./Help";
 const BUILT_IN = new Set(DEFAULT_MEDIA_TYPES.map((m) => m.id));
 
 const TRANSITIONS: { id: MediaTypeCfg["transition"]; label: string }[] = [
-  { id: "music", label: "Como la música (con el CROSSFADE de la barra)" },
-  { id: "constant", label: "Suena entero y crossfade corto equal power" },
-  { id: "dry", label: "Suena entero y corte seco" },
+  { id: "music", label: "Crossfade general (el de la barra)" },
+  { id: "constant", label: "Crossfade corto (equal power)" },
+  { id: "dry", label: "Corte seco, sin solape" },
 ];
 
 /**
@@ -72,7 +72,7 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
             {!music && (
               <div className="field-row">
                 <label className="field">
-                  <span className="field-label">Al terminar</span>
+                  <span className="field-label">Transición de salida</span>
                   <select
                     value={m.transition}
                     onChange={(e) => patch(m.id, { transition: e.target.value as MediaTypeCfg["transition"] })}
@@ -163,7 +163,7 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
           Añadir tipo
         </button>
         <button type="button" className="btn btn-sm" onClick={() => save(DEFAULT_MEDIA_TYPES.map((m) => ({ ...m })))}>
-          Volver a los de serie
+          Restablecer valores por defecto
         </button>
       </div>
     </div>

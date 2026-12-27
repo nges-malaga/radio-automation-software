@@ -1330,7 +1330,7 @@ export default function App() {
     const cfg = JSON.parse(archiveKey);
     const apply = () =>
       void invoke("archive_apply", { config: cfg }).catch((e) => {
-        if (cfg.enabled) showToast(`Archivo de emisión: ${String(e)}`);
+        if (cfg.enabled) showToast(`Testigo de emisión: ${String(e)}`);
       });
     apply();
     // Si FFmpeg se cae, se vuelve a arrancar solo.
@@ -4854,8 +4854,8 @@ export default function App() {
     let gone = false;
     void openMonitorOut(videoScreen.monitor).then((ok) => {
       if (gone) return;
-      if (ok === "hidden") showToast("Para ver siempre la cámara hace falta otro monitor: elígelo en Ajustes › Vídeo.");
-      else if (!ok) showToast("No se pudo abrir el monitor de los locutores");
+      if (ok === "hidden") showToast("El retorno de cámara necesita una segunda pantalla: asígnala en Ajustes › Vídeo.");
+      else if (!ok) showToast("No se pudo abrir el monitor de locutorio");
     });
     const t = window.setInterval(() => {
       const st = monitorSource();
@@ -4886,8 +4886,8 @@ export default function App() {
         void closeVideoOut();
         return;
       }
-      if (ok === "hidden" && !parkedOut) showToast("La pantalla de emisión está en el monitor de OmniCaster: queda oculta (se emite igual). Elige otro monitor para verla.");
-      else if (!ok) showToast("No se pudo abrir la ventana de vídeo");
+      if (ok === "hidden" && !parkedOut) showToast("El monitor de locutorio comparte pantalla con OmniCaster y queda oculto (el PGM sigue). Asigna otra salida de pantalla para verlo.");
+      else if (!ok) showToast("No se pudo abrir la ventana de PGM");
     });
     const t = window.setInterval(() => {
       if (parkedOut) void emitEvent("video://clean", null);
@@ -5216,7 +5216,7 @@ export default function App() {
       autopilot: autopilotOn,
       stream: { audioOn: audioStreamRunning, videoOn: videoStreamRunning, audioReady: audioStreamReady, videoReady: videoStreamReady, busy: streamBusy },
       video: {
-        sources: [{ key: "program", label: "Programa" }, ...videoSources.map((i) => ({ key: `capture:${i.id}`, label: i.name.trim() || i.source }))],
+        sources: [{ key: "program", label: "Playout" }, ...videoSources.map((i) => ({ key: `capture:${i.id}`, label: i.name.trim() || i.source }))],
         current: vsNow?.source === "capture" && (!vsNow.autoTalk || settings.talkActive) ? `capture:${vsNow.captureInputId ?? ""}` : "program",
         monitor: !!vsNow?.enabled,
       },
@@ -6058,7 +6058,7 @@ export default function App() {
             IA
           </button>}
           {workstation && (
-            <button type="button" className="btn btn-sm btn-accent" onClick={() => setShowStudioLive(true)} title="Ver y manejar lo que suena en el estudio">
+            <button type="button" className="btn btn-sm btn-accent" onClick={() => setShowStudioLive(true)} title="Control del playout del estudio">
               Directo del estudio
             </button>
           )}
@@ -6271,7 +6271,7 @@ export default function App() {
                 {audienceOpen && <AudienceModal onClose={() => setAudienceOpen(false)} />}
                 {prompterOpen && (
                   <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && setPrompterOpen(false)}>
-                    <div className="modal prompter-modal" role="dialog" aria-modal="true" aria-label="Apuntador">
+                    <div className="modal prompter-modal" role="dialog" aria-modal="true" aria-label="Prompter">
                       <PrompterControl state={prompter} act={(a) => void prompterDo(a)} onClose={() => setPrompterOpen(false)} />
                     </div>
                   </div>

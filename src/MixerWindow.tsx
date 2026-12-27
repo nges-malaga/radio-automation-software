@@ -872,7 +872,7 @@ function PflButton({ k, label }: { k: string; label: string }) {
         className={`mx-btn mx-pfl ${on ? "mx-on" : ""}`}
         aria-pressed={on}
         disabled={!!pfl.disabled && !on}
-        title={pfl.disabled || `PFL: escuchar «${label}» antes del fader, sin tocar lo que sale al aire`}
+        title={pfl.disabled || `PFL: escucha de «${label}» pre-fader, sin afectar al aire`}
         onClick={() => pfl.toggle(k)}
       >
         PFL

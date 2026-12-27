@@ -910,7 +910,7 @@ function Pane({
                     Marcadores y recorte…
                   </button>
                   <button type="button" className="ctx-item" disabled={busy || t.missing} onClick={go(() => onAnalyze([t.id]))}>
-                    Analizar volumen
+                    Analizar sonoridad
                   </button>
                   <button type="button" className="ctx-item" disabled={busy} onClick={go(() => onFindLinks([t.id]))}>
                     Buscar enlaces
@@ -943,7 +943,7 @@ function Pane({
                     onClick={go(() => setDups({ key: dupKey(t), label: t.title || t.originalName || "" }))}
                     disabled={!dupKey(t)}
                   >
-                    Buscar duplicados de esta{(dupCounts.get(dupKey(t)) ?? 0) > 1 ? ` (${dupCounts.get(dupKey(t))})` : ""}
+                    Buscar duplicados{(dupCounts.get(dupKey(t)) ?? 0) > 1 ? ` (${dupCounts.get(dupKey(t))})` : ""}
                   </button>
                   {(dupCounts.get(dupKey(t)) ?? 0) > 1 && (
                     <button type="button" className="ctx-item" onClick={go(() => mergeGroup(dupsOf(t)))}>
@@ -1121,7 +1121,7 @@ const LIB_SORTS: { id: LibSort; label: string; dir: 1 | -1 }[] = [
   { id: "quality", label: "Calidad", dir: 1 },
   { id: "duration", label: "Duración", dir: 1 },
   { id: "added", label: "Fecha de alta", dir: -1 },
-  { id: "lufs", label: "Volumen (LUFS)", dir: 1 },
+  { id: "lufs", label: "Sonoridad (LUFS)", dir: 1 },
   { id: "energy", label: "Energía", dir: -1 },
 ];
 function sortDirLabel(key: LibSort, dir: 1 | -1): string {

@@ -51,7 +51,7 @@ export function CropEditor({ input, onChange }: Props) {
           stream = s;
           if (video.current) video.current.srcObject = s;
         })
-        .catch(() => !gone && setError("No se puede abrir la cámara aquí (¿la está usando otro programa?). Puedes encuadrar mirando la pantalla de emisión."));
+        .catch(() => !gone && setError("No se puede abrir la cámara aquí (¿la está usando otro programa?). Ajusta el PTZ mirando el PGM."));
     }
     return () => {
       gone = true;
@@ -152,20 +152,20 @@ export function CropEditor({ input, onChange }: Props) {
           />
         </label>
         <label className="field">
-          <span className="field-label">Horizontal</span>
+          <span className="field-label">Pan</span>
           <input type="range" min={0} max={1} step={0.005} value={crop.x} disabled={!zoomed} onChange={(e) => set({ ...latest.current, x: Number(e.target.value) })} />
         </label>
         <label className="field">
-          <span className="field-label">Vertical</span>
+          <span className="field-label">Tilt</span>
           <input type="range" min={0} max={1} step={0.005} value={crop.y} disabled={!zoomed} onChange={(e) => set({ ...latest.current, y: Number(e.target.value) })} />
         </label>
         <button type="button" className="btn btn-sm" disabled={!zoomed} onClick={() => set(WHOLE)}>
-          Imagen entera
+          Restablecer
         </button>
         <Help>
-          Acerca con la rueda o el deslizador y arrastra la imagen para centrarla: lo que ves en el recuadro es lo que
-          sale. No se deforma. En la pantalla de emisión cambia al momento, también en antena. Una salida de internet que
-          use esta cámara directamente (no «la pantalla de emisión») lo coge al volver a empezar la emisión.
+          PTZ digital: zoom con la rueda o el fader, pan y tilt arrastrando la imagen. Mantiene la relación de aspecto.
+          En PGM se aplica en tiempo real, también en antena; una salida asignada directamente a esta cámara lo aplica al
+          reiniciar la emisión.
         </Help>
       </div>
     </div>

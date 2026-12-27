@@ -743,8 +743,8 @@ function EventEditor({
               <option value="track">Pista de la biblioteca</option>
               <option value="random">Pista aleatoria</option>
               <option value="latest">La más reciente de una lista</option>
-              <option value="url">Audio de internet</option>
-              <option value="archive">Repetición del archivo de emisión</option>
+              <option value="url">Stream o URL externa</option>
+              <option value="archive">Redifusión desde el testigo</option>
             </select>
           </label>
         )}
@@ -812,16 +812,16 @@ function EventEditor({
           <>
             <div className="field-row">
               <label className="field">
-                <span className="field-label">Cuándo suena</span>
+                <span className="field-label">Modo de inserción</span>
                 <select
                   value={draft.onTimeout}
                   onChange={(e) =>
                     set({ onTimeout: e.target.value as StationEventTimeout })
                   }
                 >
-                  <option value="next">Como siguiente canción (sin cortar la que suena)</option>
-                  <option value="force">Esperar como mucho… y luego forzarlo (corta el tema)</option>
-                  <option value="cancel">Esperar como mucho… y si no, cancelarlo</option>
+                  <option value="next">Soft: siguiente pista, sin cortar la que está en el aire</option>
+                  <option value="force">Hard con espera máxima: al agotarse corta la pista</option>
+                  <option value="cancel">Soft con espera máxima: al agotarse se cancela</option>
                 </select>
               </label>
               {draft.onTimeout !== "next" && (
@@ -914,12 +914,11 @@ function EventEditor({
 
       {isArchive(draft) && (
         <fieldset className="fieldset">
-          <legend>Qué se repite</legend>
+          <legend>Tramo a redifundir</legend>
           <Help>
-            Se repite lo que salió al aire en esa franja, sacado del archivo de emisión (Ajustes › Programas ›
-            Archivo de emisión). Al emitirse se ve lo mismo que en su momento: cada canción o sección con sus datos y
-            portada. Tiene que estar grabado y dentro de las horas que se conservan; el tramo que se está grabando
-            todavía no se puede repetir.
+            Redifunde ese tramo desde el testigo (Ajustes › Programas › Testigo de emisión), con los metadatos y las
+            carátulas originales de cada pista o sección. El tramo tiene que estar grabado y dentro de la retención; el
+            bloque en curso no está disponible.
           </Help>
           <div className="field-row">
             <label className="field">
@@ -1212,7 +1211,7 @@ function StreamFields({ draft, set }: { draft: StationEvent; set: (patch: Partia
   return (
     <>
       <fieldset className="fieldset">
-        <legend>Audio de internet</legend>
+        <legend>Stream o URL externa</legend>
         <label className="field">
           <span className="field-label">Dirección</span>
           <input
@@ -1229,7 +1228,7 @@ function StreamFields({ draft, set }: { draft: StationEvent; set: (patch: Partia
         </Help>
       </fieldset>
       <fieldset className="fieldset">
-        <legend>Lo que se muestra mientras suena</legend>
+        <legend>Metadatos al aire</legend>
         <div className="stream-meta">
           <button
             type="button"
@@ -1258,7 +1257,7 @@ function StreamFields({ draft, set }: { draft: StationEvent; set: (patch: Partia
           </div>
         </div>
         <Help>
-          Se usan como los de una canción: zona «Al aire», archivos nowplaying, API, notificaciones y ventana de vídeo.
+          Se usan como los de una canción: zona «Al aire», archivos nowplaying, API, notificaciones y PGM de vídeo.
         </Help>
       </fieldset>
     </>

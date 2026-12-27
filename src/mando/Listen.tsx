@@ -89,7 +89,7 @@ export function MandoListen({ listening, onToggle }: { listening: boolean; onTog
 
   return (
     <span className="mando-listen">
-      <button type="button" className={`btn btn-sm ${listening ? "btn-accent" : ""}`} onClick={() => void toggle()} title="Oír en este dispositivo el PFL o, sin PFL, lo que sale al aire">
+      <button type="button" className={`btn btn-sm ${listening ? "btn-accent" : ""}`} onClick={() => void toggle()} title="Escucha en este dispositivo: PFL o, sin PFL, Master">
         🎧 {listening ? "Escuchando" : "Escuchar"}
       </button>
       {listening && <input type="range" min={0} max={1} step={0.01} value={vol} onChange={(e) => setVol(Number(e.target.value))} aria-label="Volumen de escucha" />}
