@@ -41,6 +41,8 @@ pub struct VideoScreenSettings {
     pub cursor_wall: bool,
     /// La camara sale sola con Habla y se quita al cerrarlo
     pub auto_talk: bool,
+    /// Camara fija en el monitor de los locutores (vacio = lo mismo que se emite)
+    pub monitor_input_id: String,
 }
 
 impl Default for VideoScreenSettings {
@@ -55,6 +57,7 @@ impl Default for VideoScreenSettings {
             capture_fallback: "program".into(),
             cursor_wall: false,
             auto_talk: false,
+            monitor_input_id: String::new(),
         }
     }
 }

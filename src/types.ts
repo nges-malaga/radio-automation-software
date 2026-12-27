@@ -794,6 +794,8 @@ export interface VideoScreenSettings {
   cursorWall?: boolean;
   /** AUTO: la cámara elegida sale con Habla abierto y se quita al cerrarlo */
   autoTalk?: boolean;
+  /** Cámara siempre puesta en el monitor de los locutores, se emita lo que se emita ("" = lo mismo que se emite) */
+  monitorInputId?: string;
 }
 
 export type IcecastCodec = "flac" | "aac" | "mp3" | "mp2" | "pcm";

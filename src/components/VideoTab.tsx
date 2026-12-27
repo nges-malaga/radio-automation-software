@@ -267,6 +267,24 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
           />
           Pared del ratón: que no se escape a este monitor (mantén Ctrl+Mayús para cruzar)
         </label>
+        {captureInputs.length > 0 && (
+          <label className="field">
+            <span className="field-label">Qué se ve en el monitor de los locutores</span>
+            <select value={captureInputs.some((i) => i.id === vs.monitorInputId) ? vs.monitorInputId : ""} onChange={(e) => setVs({ monitorInputId: e.target.value })}>
+              <option value="">Lo mismo que se emite</option>
+              {captureInputs.map((input) => (
+                <option key={input.id} value={input.id}>
+                  Siempre: {input.name.trim() || input.source}
+                </option>
+              ))}
+            </select>
+            <Help>
+              Con una cámara fija, el monitor la enseña siempre y la emisión va aparte, por detrás: lo que se emite lo
+              siguen eligiendo la botonera y AUTO. El apuntador, el marco ON AIR y el espejo quedan solo en el monitor.
+              Hace falta un segundo monitor.
+            </Help>
+          </label>
+        )}
         {vs.source === "capture" && (
           <label className="check-field">
             <input type="checkbox" checked={!!vs.autoTalk} onChange={(e) => setVs({ autoTalk: e.target.checked })} />

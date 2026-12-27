@@ -25,6 +25,8 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
   // imagen del programa.
   const auto = !!vs?.autoTalk && !!chosen;
   const current = chosen && (!auto || settings.talkActive) ? `capture:${chosen.id}` : "program";
+  // Cámara fija en el monitor de los presentadores
+  const fixed = sources.find((i) => i.id === vs?.monitorInputId);
   const btn = (key: string, label: string, title: string, patch: Partial<VideoScreenSettings>) => (
     <button
       key={key}
@@ -88,6 +90,21 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
         <span className="vsw-power-dot" aria-hidden="true" />
         {vs?.enabled ? "Monitor encendido" : "Monitor apagado"}
       </button>
+      {vs?.enabled && sources.length > 0 && (
+        <button
+          type="button"
+          className={`vsw-power vsw-fixed ${fixed ? "vsw-power-on" : ""}`}
+          aria-pressed={!!fixed}
+          title={
+            fixed
+              ? `El monitor enseña siempre «${fixed.name.trim() || fixed.source}», se emita lo que se emita. Pulsa para que vuelva a enseñar la emisión`
+              : "Ver siempre la cámara en el monitor, se emita lo que se emita"
+          }
+          onClick={() => onChange({ monitorInputId: fixed ? "" : (chosen ?? sources[0]).id })}
+        >
+          {fixed ? "Monitor: siempre cámara" : "Monitor: lo que se emite"}
+        </button>
+      )}
     </div>
   );
 }

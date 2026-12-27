@@ -1,5 +1,5 @@
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { availableMonitors, currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize, PhysicalPosition, type Window } from "@tauri-apps/api/window";
+import { availableMonitors, currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, type Window } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 /**
@@ -10,9 +10,9 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export type ToolKind = "settings" | "mixer" | "library" | "chat";
 
-export function toolKind(): ToolKind | "videoout" | "videonp" | "ai" | "livecheck" | null {
+export function toolKind(): ToolKind | "videoout" | "videomon" | "videonp" | "ai" | "livecheck" | null {
   const w = new URLSearchParams(window.location.search).get("w");
-  return w === "settings" || w === "mixer" || w === "library" || w === "chat" || w === "videoout" || w === "videonp" || w === "ai" || w === "livecheck" ? w : null;
+  return w === "settings" || w === "mixer" || w === "library" || w === "chat" || w === "videoout" || w === "videomon" || w === "videonp" || w === "ai" || w === "livecheck" ? w : null;
 }
 
 // ------------------------------------------------------------ «¿Sigues ahí?»
@@ -86,7 +86,6 @@ export async function listMonitors(): Promise<MonitorInfo[]> {
   }
 }
 
-let videoOutWatch: number | undefined;
 let npWatch: number | undefined;
 
 /**
@@ -128,28 +127,51 @@ async function parkWindow(win: WebviewWindow) {
  * Abre (o mueve) la ventana de video a pantalla completa en el monitor elegido.
  * Devuelve "hidden" si ese monitor es el de OmniCaster (o no hay otro): la
  * ventana no se muestra nunca ahi, queda oculta y se sigue emitiendo.
+ * `parked`: oculta a proposito (el monitor lo ocupa la camara fija), con el
+ * mismo tamaño para que la emision no cambie.
  */
-export async function openVideoOut(monitor: number): Promise<boolean | "hidden"> {
+export function openVideoOut(monitor: number, parked = false): Promise<boolean | "hidden"> {
+  return openScreen("videoout", "OmniCaster Programa", monitor, parked);
+}
+
+/** Monitor de los locutores con la camara fija, aparte de lo que se emite. */
+export function openMonitorOut(monitor: number): Promise<boolean | "hidden"> {
+  return openScreen("videomon", "OmniCaster Monitor", monitor, false);
+}
+
+const screenWatch = new Map<string, number>();
+function unwatch(label: string) {
+  window.clearInterval(screenWatch.get(label));
+  screenWatch.delete(label);
+}
+
+async function openScreen(label: "videoout" | "videomon", title: string, monitor: number, parked: boolean): Promise<boolean | "hidden"> {
   try {
     const ms = await availableMonitors();
     const m = ms[monitor] ?? ms[0];
     const main = await currentMonitor();
     const sameAsMain = !!m && !!main && m.position.x === main.position.x && m.position.y === main.position.y;
-    const hidden = ms.length < 2 || sameAsMain;
+    const hidden = parked || ms.length < 2 || sameAsMain;
+    const full = !hidden || (parked && ms.length > 1);
     const sf = m?.scaleFactor ?? 1;
     const x = m ? m.position.x / sf : 0;
     const y = m ? m.position.y / sf : 0;
     const w = m ? m.size.width / sf : 1280;
     const h = m ? m.size.height / sf : 720;
-    let win = await WebviewWindow.getByLabel("videoout");
+    let win = await WebviewWindow.getByLabel(label);
+    // Para la camara, oculta no sirve de nada (nadie la emite).
+    if (hidden && label === "videomon") {
+      if (win) await closeScreen(label);
+      return "hidden";
+    }
     if (!win) {
-      win = new WebviewWindow("videoout", {
-        url: "index.html?w=videoout",
-        title: "OmniCaster Programa",
+      win = new WebviewWindow(label, {
+        url: `index.html?w=${label}`,
+        title,
         x: hidden ? -20000 : x,
         y: hidden ? 0 : y,
-        width: hidden ? 1280 : w,
-        height: hidden ? 720 : h,
+        width: full ? w : 1280,
+        height: full ? h : 720,
         decorations: false,
         shadow: false,
         focus: false,
@@ -163,18 +185,19 @@ export async function openVideoOut(monitor: number): Promise<boolean | "hidden">
       });
       if (!created) return false;
     }
-    window.clearInterval(videoOutWatch);
-    videoOutWatch = undefined;
-    await win.setTitle("OmniCaster Programa").catch(() => undefined);
+    unwatch(label);
+    await win.setTitle(title).catch(() => undefined);
     await win.show().catch(() => undefined);
     if (hidden) {
       await parkWindow(win);
+      if (parked && m && full) await win.setSize(new PhysicalSize(m.size.width, m.size.height)).catch(() => undefined);
       // Windows la recoloca a veces: se vigila que siga fuera de la vista.
-      videoOutWatch = watchParked(win);
+      screenWatch.set(label, watchParked(win));
       return "hidden";
     }
     const place = async (full: boolean) => {
       await win!.setIgnoreCursorEvents(false).catch(() => undefined);
+      await win!.setFocusable(true).catch(() => undefined);
       await win!.setAlwaysOnBottom(false).catch(() => undefined);
       await win!.setFullscreen(false).catch(() => undefined);
       await win!.setPosition(new LogicalPosition(x, y)).catch(() => undefined);
@@ -185,7 +208,7 @@ export async function openVideoOut(monitor: number): Promise<boolean | "hidden">
     await place(true);
     // Vigilante: siempre en su monitor, a pantalla completa y por encima de todo.
     const target = win;
-    videoOutWatch = window.setInterval(async () => {
+    screenWatch.set(label, window.setInterval(async () => {
       const [p, full] = await Promise.all([
         target.outerPosition().catch(() => null),
         target.isFullscreen().catch(() => true),
@@ -193,18 +216,20 @@ export async function openVideoOut(monitor: number): Promise<boolean | "hidden">
       const off = !p || p.x < (m?.position.x ?? 0) - 2 || p.x >= (m?.position.x ?? 0) + (m?.size.width ?? 1) || p.y < (m?.position.y ?? 0) - 2 || p.y >= (m?.position.y ?? 0) + (m?.size.height ?? 1);
       if (off || !full) await place(true);
       else await target.setAlwaysOnTop(true).catch(() => undefined);
-    }, 2000);
+    }, 2000));
     return true;
   } catch {
     return false;
   }
 }
 
-export async function closeVideoOut(): Promise<void> {
-  window.clearInterval(videoOutWatch);
-  videoOutWatch = undefined;
+export const closeVideoOut = () => closeScreen("videoout");
+export const closeMonitorOut = () => closeScreen("videomon");
+
+async function closeScreen(label: string): Promise<void> {
+  unwatch(label);
   try {
-    const win = await WebviewWindow.getByLabel("videoout");
+    const win = await WebviewWindow.getByLabel(label);
     await win?.destroy();
   } catch {
     /* ya cerrada */

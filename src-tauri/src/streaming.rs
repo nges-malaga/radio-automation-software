@@ -385,7 +385,9 @@ pub fn stream_start(
                 || output.video_input_id.trim() == "program")
     });
     let gfxcapture = cfg!(windows) && needs_program && has_filter(&ffmpeg, "gfxcapture");
-    let ddagrab = cfg!(windows) && needs_program && !gfxcapture && has_filter(&ffmpeg, "ddagrab");
+    // ddagrab copia el monitor entero: con la cámara fija en él no es lo que se emite.
+    let own_monitor = !settings.video_screen.monitor_input_id.trim().is_empty();
+    let ddagrab = cfg!(windows) && needs_program && !gfxcapture && !own_monitor && has_filter(&ffmpeg, "ddagrab");
     // Con vídeo directo la ventana solo se captura si enseña una cámara de este equipo.
     crate::vrender::configure(
         settings.video.direct,

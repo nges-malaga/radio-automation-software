@@ -180,7 +180,12 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
  * Ventana de video de la emision: pantalla completa en el monitor elegido.
  * Recibe de la ventana principal lo que suena y su posicion.
  */
-export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean }) {
+export function VideoOutWindow({ programOnly = false, monitor = false }: { programOnly?: boolean; monitor?: boolean }) {
+  // Cámara fija en el monitor (ventana aparte): esta queda solo para emitir,
+  // sin apuntador, sin marco ON AIR y sin espejo.
+  const [clean, setClean] = useState(false);
+  const cleanRef = useRef(false);
+  cleanRef.current = clean;
   const state = useRef<{ s: VideoState; at: number } | null>(null);
   // Monitor de los locutores: marco rojo ON AIR cuando hay micros al aire
   // (nunca en la salida de programa, que va a la emisión).
@@ -195,9 +200,18 @@ export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean 
   }, [programOnly]);
 
   useEffect(() => {
-    const off = listen<VideoState>("video://state", (e) => {
+    const off = listen<VideoState>(monitor ? "video://monitor" : "video://state", (e) => {
       state.current = { s: e.payload, at: performance.now() };
     });
+    let timer = 0;
+    const offMon =
+      programOnly || monitor
+        ? null
+        : listen("video://monitor", () => {
+            setClean(true);
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => setClean(false), 2500);
+          });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") void getCurrentWindow().setFullscreen(false);
       if (e.key === "f" || e.key === "F" || e.key === "F11") {
@@ -209,9 +223,11 @@ export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean 
     window.addEventListener("keydown", onKey);
     return () => {
       void off.then((f) => f());
+      void offMon?.then((f) => f());
+      window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [monitor, programOnly]);
 
   // La posicion avanza entre mensajes si esta sonando.
   const source = useCallback((): VideoState | null => {
@@ -222,7 +238,7 @@ export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean 
       // Solo lo que suena: sin capturadora ni NDI aunque la botonera los tenga.
       return { ...cur.s, trackId: cur.s.programTrackId || "none", capture: undefined, pos };
     }
-    return { ...cur.s, pos };
+    return cleanRef.current ? { ...cur.s, mirror: false, pos } : { ...cur.s, pos };
   }, [programOnly]);
   useNowPlayingFeed(source, programOnly);
 
@@ -241,8 +257,8 @@ export function VideoOutWindow({ programOnly = false }: { programOnly?: boolean 
           ventana pinte fotogramas nuevos aunque la imagen sea fija (portada). */}
       <div className="vs-heartbeat" aria-hidden="true" />
       {/* Apuntador (hora, avisos, texto y guion): solo en el monitor de los locutores. */}
-      {!programOnly && <PrompterOverlay />}
-      {onAir && (
+      {!programOnly && !clean && <PrompterOverlay />}
+      {onAir && !clean && (
         <div className="onair-frame onair-frame-big" aria-hidden="true">
           <span className="onair-sign">ON AIR</span>
         </div>

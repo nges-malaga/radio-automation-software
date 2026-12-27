@@ -113,9 +113,11 @@ import { NativeAppFeed } from "./nativeFeed";
 import { NativePlayer, type EngineSnapshot, type RelayState } from "./nativeEngine";
 import {
   closeLiveCheckWindow,
+  closeMonitorOut,
   closeNowPlayingOut,
   openLiveCheckWindow,
   closeVideoOut,
+  openMonitorOut,
   openNowPlayingOut,
   openToolWindow,
   openVideoOut,
@@ -4800,6 +4802,35 @@ export default function App() {
         }
       : null;
   }, []);
+  // Cámara fija en el monitor de los locutores, se emita lo que se emita.
+  const monitorSource = useCallback((): VideoState | null => {
+    const s = settingsRef.current;
+    const vs = s.videoScreen;
+    const input = s.video.inputs.find(
+      (i) => i.id === vs?.monitorInputId && (i.kind === "capture" || i.kind === "ndi") && i.enabled && i.source.trim() !== "",
+    );
+    if (!vs || !input) return null;
+    const st: VideoState = videoSource() ?? {
+      trackId: "",
+      file: "",
+      isVideo: false,
+      pos: 0,
+      playing: false,
+      title: "",
+      artist: "",
+      cover: "",
+      audioMode: vs.audioMode,
+      logo: s.logoPath ?? "",
+      stationName: s.radioName ?? "",
+    };
+    return {
+      ...st,
+      trackId: `capture:${input.id}`,
+      mirror: vs.mirror ?? false,
+      captureFallback: "program",
+      capture: { source: input.source, deviceId: input.deviceId, ndi: input.kind === "ndi" ? input.source : undefined, crop: input.crop },
+    };
+  }, [videoSource]);
   // Ventana de video: se abre/cierra con el ajuste y recibe el estado 5 veces por segundo.
   const videoScreen = settings.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
   // Vídeo directo: la imagen la monta el motor. Con vídeo saliendo no se
@@ -4812,20 +4843,43 @@ export default function App() {
   const localCam =
     videoScreen.source === "capture" &&
     (settings.video?.inputs ?? []).some((i) => i.id === videoScreen.captureInputId && i.kind === "capture");
+  const ownMonitor = (settings.video?.inputs ?? []).some(
+    (i) => i.id === videoScreen.monitorInputId && (i.kind === "capture" || i.kind === "ndi") && i.enabled && i.source.trim() !== "",
+  );
+  useEffect(() => {
+    if (!videoScreen.enabled || !ownMonitor) {
+      void closeMonitorOut();
+      return;
+    }
+    let gone = false;
+    void openMonitorOut(videoScreen.monitor).then((ok) => {
+      if (gone) return;
+      if (ok === "hidden") showToast("Para ver siempre la cámara hace falta otro monitor: elígelo en Ajustes › Vídeo.");
+      else if (!ok) showToast("No se pudo abrir el monitor de los locutores");
+    });
+    const t = window.setInterval(() => {
+      const st = monitorSource();
+      if (st) void emitEvent("video://monitor", st);
+    }, 200);
+    return () => {
+      gone = true;
+      window.clearInterval(t);
+    };
+  }, [videoScreen.enabled, videoScreen.monitor, ownMonitor, monitorSource, showToast]);
   useEffect(() => {
     if (!videoScreen.enabled) {
       void closeVideoOut();
       return;
     }
     let gone = false;
-    void openVideoOut(videoScreen.monitor).then((ok) => {
+    void openVideoOut(videoScreen.monitor, ownMonitor).then((ok) => {
       if (gone) return;
       if (ok === "hidden" && directVideo && !localCam) {
         // Nadie la ve y nadie la captura: sobra.
         void closeVideoOut();
         return;
       }
-      if (ok === "hidden") showToast("La pantalla de emisión está en el monitor de OmniCaster: queda oculta (se emite igual). Elige otro monitor para verla.");
+      if (ok === "hidden" && !ownMonitor) showToast("La pantalla de emisión está en el monitor de OmniCaster: queda oculta (se emite igual). Elige otro monitor para verla.");
       else if (!ok) showToast("No se pudo abrir la ventana de vídeo");
     });
     const t = window.setInterval(() => {
@@ -4836,7 +4890,7 @@ export default function App() {
       gone = true;
       window.clearInterval(t);
     };
-  }, [videoScreen.enabled, videoScreen.monitor, videoSource, showToast, directVideo, localCam]);
+  }, [videoScreen.enabled, videoScreen.monitor, videoSource, showToast, directVideo, localCam, ownMonitor]);
 
   // Pared del ratón: queda en el monitor de OmniCaster y no se pierde en la pantalla de emisión.
   useEffect(() => {

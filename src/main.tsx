@@ -55,7 +55,7 @@ const ready = !kind && !IS_WEB ? uiStateRestore().finally(() => {
 }) : Promise.resolve();
 
 void ready.then(() => ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><Suspense fallback={null}>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : kind === "livecheck" ? <LiveCheckWindow /> : <App />}</Suspense></React.StrictMode>,
+  <React.StrictMode><Suspense fallback={null}>{kind === "settings" ? <SettingsWindow /> : kind === "mixer" ? <MixerWindow /> : kind === "library" ? <LibraryWindow /> : kind === "videoout" ? <VideoOutWindow /> : kind === "videomon" ? <VideoOutWindow monitor /> : kind === "videonp" ? <VideoOutWindow programOnly /> : kind === "chat" ? <ChatWindow /> : kind === "ai" ? <AiWindow /> : kind === "livecheck" ? <LiveCheckWindow /> : <App />}</Suspense></React.StrictMode>,
 ));
 
 installMenuFit();
