@@ -68,12 +68,14 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
       </Help>
       <label className="check-field">
         <input type="checkbox" checked={cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        Activar pisadores
+        Activar pisadores <Help>Un pisador es una locución corta que suena encima de la música, sin bajarla, en la intro o al pasar de una canción a otra.</Help>
       </label>
       {cfg.enabled && (
         <>
           <label className="field">
-            <span className="field-label">Voz</span>
+            <span className="field-label">
+              Voz <Help>La voz de Gemini que lee los textos.</Help>
+            </span>
             <select value={cfg.voz} onChange={(e) => set({ voz: e.target.value })}>
               {VOCES_GEMINI.map((v) => (
                 <option key={v} value={v}>
@@ -88,7 +90,9 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
             <Help>Tono del locutor, en palabras: «cercano y con energía», «voz grave y pausada»…</Help>
           </label>
           <label className="field">
-            <span className="field-label">Emisora</span>
+            <span className="field-label">
+              Emisora <Help>Cómo se pronuncia el nombre de la radio. Escríbelo como suena si la voz lo dice mal.</Help>
+            </span>
             <input type="text" value={cfg.emisora} onChange={(e) => set({ emisora: e.target.value })} />
           </label>
           <label className="field">
@@ -110,7 +114,7 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
           <label className="field">
             <span className="field-label">
               Volumen: {cfg.gainDb > 0 ? "+" : ""}
-              {cfg.gainDb} dB
+              {cfg.gainDb} dB <Help>Sube o baja la voz respecto a la música.</Help>
             </span>
             <input type="range" min={-18} max={6} step={1} value={cfg.gainDb} onChange={(e) => set({ gainDb: Number(e.target.value) })} />
           </label>
@@ -130,14 +134,18 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
                 </label>
               </legend>
               <label className="field">
-                <span className="field-label">Texto</span>
+                <span className="field-label">
+              Texto <Help>Copys propios: frases que escribes tú. Con Gemini: la IA redacta una distinta cada vez.</Help>
+            </span>
                 <select value={p.modo} onChange={(e) => setItem(p.id, { modo: e.target.value as Pisador["modo"] })}>
                   <option value="plantilla">Copys propios</option>
                   <option value="ia">Copy generado con Gemini</option>
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">Posición</span>
+                <span className="field-label">
+              Posición <Help>Rampa: sobre el comienzo instrumental de la canción. Transición: mientras termina una y empieza la siguiente.</Help>
+            </span>
                 <select value={p.momento} onChange={(e) => setItem(p.id, { momento: e.target.value as Pisador["momento"] })}>
                   <option value="ambos">Rampa o transición</option>
                   <option value="intro">Solo rampa (intro)</option>

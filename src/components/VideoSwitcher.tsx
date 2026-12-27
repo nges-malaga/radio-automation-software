@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import type { Settings, VideoScreenSettings } from "../types";
 
 interface Props {
@@ -41,7 +42,20 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
   );
   return (
     <div className="panel vsw" role="group" aria-label="Vídeo al aire">
-      <span className="vsw-label">VÍDEO</span>
+      <span className="vsw-label">
+        VÍDEO{" "}
+        <Help>
+          {[
+            "Elige qué imagen sale en la emisión. Lo que está en el aire va en rojo.",
+            "Playout: el videoclip de la canción o, si no tiene, la cartela del programa o la carátula.",
+            "Botones de cámara: ponen esa cámara en el aire.",
+            "AUTO: la cámara sale sola al abrir HABLAR y se quita al cerrarlo.",
+            "Prompter: enseña un aviso, un texto o un guion a los locutores en su monitor.",
+            "Monitor: enciende o apaga la pantalla de los locutores. Apagarla no corta la emisión.",
+            "Retorno: lo que ven en esa pantalla. PGM es lo que se emite; cámara es siempre su cámara.",
+          ]}
+        </Help>
+      </span>
       {btn("program", "Playout", "Playout a PGM: videoclip, cartela del programa o carátula", { source: "program", captureInputId: "", autoTalk: false })}
       {sources.map((input) =>
         btn(`capture:${input.id}`, input.name.trim() || input.source, `${input.kind === "ndi" ? "NDI" : "Capturadora"}: ${input.source}`, {

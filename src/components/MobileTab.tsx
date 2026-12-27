@@ -43,7 +43,9 @@ export function MobileTab({ settings, onChange }: Props) {
           entrar hace falta el PIN.
         </Help>
         <label className="field">
-          <span className="field-label">PIN (4 a 8 cifras)</span>
+          <span className="field-label">
+              PIN (4 a 8 cifras) <Help>La clave que se pide al entrar desde el móvil o el iPad. Sin PIN no se puede activar.</Help>
+            </span>
           <input
             value={pin}
             inputMode="numeric"
@@ -54,7 +56,9 @@ export function MobileTab({ settings, onChange }: Props) {
           />
         </label>
         <label className="field">
-          <span className="field-label">Puerto</span>
+          <span className="field-label">
+              Puerto <Help>El número que va detrás de los dos puntos en la dirección. Cámbialo solo si otro programa ya usa ese.</Help>
+            </span>
           <input
             type="number"
             min={1024}
@@ -70,7 +74,7 @@ export function MobileTab({ settings, onChange }: Props) {
             disabled={!m.enabled && !pinOk}
             onChange={(e) => set({ enabled: e.target.checked, pin: pinOk ? pin : m.pin })}
           />
-          Activar el control desde el móvil
+          Activar el control desde el móvil <Help>Permite manejar OmniCaster desde el navegador del móvil o el iPad, conectados a la misma red.</Help>
         </label>
         {!m.enabled && !pinOk && <p className="hint">Pon antes un PIN de 4 a 8 cifras.</p>}
         {st?.error && <p className="hint update-error">{st.error}</p>}
@@ -242,7 +246,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         </p>
         <label className="check-field">
           <input type="checkbox" checked={t.screenFrame !== false} onChange={(e) => set({ screenFrame: e.target.checked })} />
-          Tally ON AIR en el monitor de locutorio
+          Tally ON AIR en el monitor de locutorio <Help>Con los micros abiertos aparece un marco rojo y el letrero ON AIR en la pantalla de los locutores.</Help>
         </label>
         <div className="talk-sub">
           Rótulo ON AIR a pantalla completa{" "}

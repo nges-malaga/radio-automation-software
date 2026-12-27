@@ -723,7 +723,9 @@ function EventEditor({
             />
           </label>
           <label className="field camp-kind-field">
-            <span className="field-label">Tipo</span>
+            <span className="field-label">
+              Tipo <Help>Franja AutoDJ: cambia la lista de la que salen las canciones a partir de una hora. Evento de audio: emite algo concreto (señal horaria, boletín, programa grabado…) a su hora.</Help>
+            </span>
             <select
               value={draft.kind === "auto" ? "auto" : "audio"}
               onChange={(e) => setType(e.target.value as "auto" | "audio")}
@@ -735,7 +737,9 @@ function EventEditor({
         </div>
         {draft.kind !== "auto" && (
           <label className="field">
-            <span className="field-label">Fuente del audio</span>
+            <span className="field-label">
+              Fuente del audio <Help>De dónde sale lo que se emite: una pista concreta, una al azar, la última que entró en una lista, un stream de internet o un tramo ya emitido.</Help>
+            </span>
             <select
               value={draft.kind === "stream" ? "url" : isArchive(draft) ? "archive" : isLatest(draft) ? "latest" : random ? "random" : "track"}
               onChange={(e) => setSource(e.target.value as "track" | "random" | "latest" | "url" | "archive")}
@@ -754,7 +758,7 @@ function EventEditor({
             checked={draft.enabled}
             onChange={(e) => set({ enabled: e.target.checked })}
           />
-          Evento activo
+          Evento activo <Help>Desmárcalo para pausar el evento sin borrarlo.</Help>
         </label>
       </fieldset>
 
@@ -767,7 +771,9 @@ function EventEditor({
         />
         {draft.kind === "stream" && (
           <label className="field">
-            <span className="field-label">Fundido de entrada y salida</span>
+            <span className="field-label">
+              Fundido de entrada y salida <Help>Cuánto tarda en entrar y en irse el audio externo.</Help>
+            </span>
             <span className="field-unit">
               <input
                 type="number"
@@ -812,7 +818,9 @@ function EventEditor({
           <>
             <div className="field-row">
               <label className="field">
-                <span className="field-label">Modo de inserción</span>
+                <span className="field-label">
+              Modo de inserción <Help>Qué pasa cuando llega la hora y hay una canción sonando. Soft: espera a que termine. Hard: espera como mucho lo que indiques y, si no ha terminado, la corta. Con cancelación: si no ha terminado a tiempo, el evento no se emite.</Help>
+            </span>
                 <select
                   value={draft.onTimeout}
                   onChange={(e) =>
@@ -826,7 +834,9 @@ function EventEditor({
               </label>
               {draft.onTimeout !== "next" && (
                 <label className="field">
-                  <span className="field-label">Espera máxima</span>
+                  <span className="field-label">
+              Espera máxima <Help>Segundos que puede esperar a que termine la canción. Con 0 actúa al momento.</Help>
+            </span>
                   <span className="field-unit">
                     <input
                       type="number"
@@ -867,7 +877,9 @@ function EventEditor({
           <legend>Fuente de la franja</legend>
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Tipo de fuente</span>
+              <span className="field-label">
+              Tipo de fuente <Help>Si la franja saca canciones de toda la biblioteca o solo de una lista.</Help>
+            </span>
               <select
                 value={draft.sourceKind}
                 onChange={(e) => setSourceKind(e.target.value as StationEventSource)}
@@ -922,7 +934,9 @@ function EventEditor({
           </Help>
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Día</span>
+              <span className="field-label">
+              Día <Help>El día de la grabación que se vuelve a emitir.</Help>
+            </span>
               <select value={draft.archiveDaysAgo ?? 0} onChange={(e) => set({ archiveDaysAgo: Number(e.target.value) })}>
                 <option value={0}>El mismo día</option>
                 <option value={1}>El día anterior</option>
@@ -934,11 +948,15 @@ function EventEditor({
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Desde las</span>
+              <span className="field-label">
+              Desde las <Help>La hora en la que empieza el tramo que se repite.</Help>
+            </span>
               <input type="time" value={draft.archiveFrom ?? "08:00"} onChange={(e) => set({ archiveFrom: e.target.value })} />
             </label>
             <label className="field">
-              <span className="field-label">Duración</span>
+              <span className="field-label">
+              Duración <Help>Cuánto dura el tramo que se repite.</Help>
+            </span>
               <span className="field-unit">
                 <input
                   type="number"
@@ -1105,7 +1123,9 @@ function RandomFields({
       <legend>{latestMode ? "La más reciente de una lista" : "Pista aleatoria"}</legend>
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Tomarla de</span>
+          <span className="field-label">
+              Tomarla de <Help>La lista o la biblioteca de la que se elige la pista.</Help>
+            </span>
           <select
             value={source}
             onChange={(e) => {
@@ -1213,7 +1233,9 @@ function StreamFields({ draft, set }: { draft: StationEvent; set: (patch: Partia
       <fieldset className="fieldset">
         <legend>Stream o URL externa</legend>
         <label className="field">
-          <span className="field-label">Dirección</span>
+          <span className="field-label">
+              Dirección <Help>La dirección web del audio en directo (http o https).</Help>
+            </span>
           <input
             type="text"
             value={draft.streamUrl ?? ""}

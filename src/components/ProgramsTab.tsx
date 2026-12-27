@@ -240,11 +240,13 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         </Help>
         <label className="check-field">
           <input type="checkbox" checked={chk.enabled} onChange={(e) => setChk({ enabled: e.target.checked })} />
-          Pedir confirmación cada media hora (:00 y :30)
+          Pedir confirmación cada media hora (:00 y :30) <Help>Pregunta si sigues ahí. Si nadie responde, sale del directo y vuelve la programación, por si alguien olvidó cerrar LIVE.</Help>
         </label>
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Cuenta atrás</span>
+            <span className="field-label">
+              Cuenta atrás <Help>Tiempo para responder antes de que se cierre el directo.</Help>
+            </span>
             <select value={chk.seconds} disabled={!chk.enabled} onChange={(e) => setChk({ seconds: Number(e.target.value) })}>
               {[30, 60, 90, 120, 180].map((n) => (
                 <option key={n} value={n}>
@@ -262,11 +264,13 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         <legend>Grabar los directos</legend>
         <label className="check-field">
           <input type="checkbox" checked={rec.enabled} onChange={(e) => setRec({ enabled: e.target.checked })} />
-          Grabación automática con LIVE activo
+          Grabación automática con LIVE activo <Help>Empieza a grabar al activar LIVE y termina al quitarlo.</Help>
         </label>
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Formato</span>
+            <span className="field-label">
+              Formato <Help>FLAC guarda el sonido sin pérdida y ocupa mucho. AAC ocupa mucho menos y suena muy bien desde 192 kbps.</Help>
+            </span>
             <select value={rec.format} onChange={(e) => setRec({ format: e.target.value === "aac" ? "aac" : "flac" })}>
               <option value="flac">FLAC (sin pérdida)</option>
               <option value="aac">AAC (.m4a)</option>
@@ -274,7 +278,9 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
           </label>
           {rec.format === "aac" ? (
             <label className="field">
-              <span className="field-label">Calidad AAC</span>
+              <span className="field-label">
+              Calidad AAC <Help>Más kbps, mejor sonido y archivo más grande. 192 es un buen punto medio.</Help>
+            </span>
               <select value={rec.bitrateKbps} onChange={(e) => setRec({ bitrateKbps: Number(e.target.value) })}>
                 {[128, 160, 192, 256, 320].map((k) => (
                   <option key={k} value={k}>
@@ -285,7 +291,9 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
             </label>
           ) : (
             <label className="field">
-              <span className="field-label">Compresión FLAC</span>
+              <span className="field-label">
+              Compresión FLAC <Help>No cambia la calidad: solo cuánto ocupa el archivo y cuánto trabaja el equipo.</Help>
+            </span>
               <select value={rec.compression} onChange={(e) => setRec({ compression: Number(e.target.value) })}>
                 <option value={0}>0 · más rápida</option>
                 <option value={5}>5 · normal</option>
@@ -294,14 +302,18 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
             </label>
           )}
           <label className="field">
-            <span className="field-label">Frecuencia</span>
+            <span className="field-label">
+              Frecuencia <Help>Muestras de audio por segundo. 48 kHz es lo habitual en radio; 44,1 kHz es la del CD.</Help>
+            </span>
             <select value={rec.sampleRate} onChange={(e) => setRec({ sampleRate: Number(e.target.value) === 44100 ? 44100 : 48000 })}>
               <option value={48000}>48 kHz</option>
               <option value={44100}>44,1 kHz</option>
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Canales</span>
+            <span className="field-label">
+              Canales <Help>Estéreo si hay música. Mono ocupa la mitad y basta para solo voz.</Help>
+            </span>
             <select value={rec.channels} onChange={(e) => setRec({ channels: Number(e.target.value) === 1 ? 1 : 2 })}>
               <option value={2}>Estéreo</option>
               <option value={1}>Mono</option>
@@ -310,7 +322,9 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         </div>
         <div className="field-row">
           <label className="field" style={{ flex: 1 }}>
-            <span className="field-label">Carpeta de grabación</span>
+            <span className="field-label">
+              Carpeta de grabación <Help>Dónde se guardan. Vacía: «Directos», dentro de la carpeta de música.</Help>
+            </span>
             <input value={rec.folder} placeholder="Directos (dentro de la carpeta de música)" onChange={(e) => setRec({ folder: e.target.value })} />
           </label>
           <button
@@ -323,7 +337,9 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
           </button>
         </div>
         <label className="field">
-          <span className="field-label">Nombre del archivo</span>
+          <span className="field-label">
+              Nombre del archivo <Help>Cómo se llama cada grabación. Las palabras entre llaves se cambian por la fecha, el programa, etc.</Help>
+            </span>
           <input
             value={rec.nameTemplate}
             placeholder={LIVE_RECORD_DEFAULTS.nameTemplate}
@@ -336,11 +352,13 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
         </p>
         <label className="check-field">
           <input type="checkbox" checked={rec.addToLibrary} onChange={(e) => setRec({ addToLibrary: e.target.checked })} />
-          Añadir la grabación a la biblioteca al terminar (con la etiqueta «directo»)
+          Añadir la grabación a la biblioteca al terminar (con la etiqueta «directo») <Help>Así se puede buscar, programar en un evento o volver a emitir como cualquier otra pista.</Help>
         </label>
         {rec.addToLibrary && (
           <label className="field">
-            <span className="field-label">Y meterla en la lista</span>
+            <span className="field-label">
+              Y meterla en la lista <Help>La grabación se añade también a esa lista, por ejemplo para una redifusión automática.</Help>
+            </span>
             <select value={rec.blockId} onChange={(e) => setRec({ blockId: e.target.value })}>
               <option value="">Ninguna</option>
               {blocks.map((b) => (
@@ -465,7 +483,9 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                       />
                     </label>
                     <label className="field">
-                      <span className="field-label">Artista / bajada</span>
+                      <span className="field-label">
+              Artista / bajada <Help>La segunda línea que ven los oyentes debajo del nombre del programa.</Help>
+            </span>
                       <input
                         type="text"
                         value={D.subtitle}
@@ -511,7 +531,9 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                       <ScheduleEditor blocks={D.schedules ?? []} mode="stream" onChange={(b) => edit(program, { schedules: b })} />
                     </div>
                     <label className="field">
-                      <span className="field-label">Sus grabaciones van a la lista</span>
+                      <span className="field-label">
+              Sus grabaciones van a la lista <Help>Lista propia para las grabaciones de este programa. Si no eliges, usa la general.</Help>
+            </span>
                       <select
                         value={D.recordBlockId ?? ""}
                         onChange={(e) => edit(program, { recordBlockId: e.target.value })}

@@ -168,14 +168,20 @@ function MinField({
   label,
   value,
   onCommit,
+  unit = "min",
+  help,
 }: {
   label: string;
+  unit?: string;
+  help?: string;
   value: number;
   onCommit: (v: number) => void;
 }) {
   return (
     <label className="field">
-      <span className="field-label">{label}</span>
+      <span className="field-label">
+        {label} {help && <Help>{help}</Help>}
+      </span>
       <span className="field-unit">
         <input
           type="number"
@@ -184,7 +190,7 @@ function MinField({
           value={value}
           onChange={(e) => onCommit(Math.max(0, Number(e.target.value) || 0))}
         />
-        min
+        {unit}
       </span>
     </label>
   );
@@ -539,7 +545,9 @@ function GeneralTab({
         </Help>
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Nombre de la radio</span>
+            <span className="field-label">
+              Nombre de la radio <Help>Sale en el panel, en las cartelas de vídeo y en los pisadores.</Help>
+            </span>
             <input
               type="text"
               value={s.radioName}
@@ -549,7 +557,9 @@ function GeneralTab({
             />
           </label>
           <label className="field">
-            <span className="field-label">Eslogan</span>
+            <span className="field-label">
+              Eslogan <Help>El texto pequeño debajo del nombre en el panel.</Help>
+            </span>
             <input
               type="text"
               value={s.slogan}
@@ -590,7 +600,9 @@ function GeneralTab({
       <fieldset className="fieldset">
         <legend>Apariencia</legend>
         <label className="field">
-          <span className="field-label">Tamaño de la interfaz</span>
+          <span className="field-label">
+              Tamaño de la interfaz <Help>Agranda o reduce todos los textos y botones de OmniCaster.</Help>
+            </span>
           <select value={s.uiScale ?? 100} onChange={(e) => onChange({ ...s, uiScale: Number(e.target.value) })}>
             {[
               [90, "Pequeño (90 %)"],
@@ -606,7 +618,9 @@ function GeneralTab({
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Tema</span>
+          <span className="field-label">
+              Tema <Help>Los colores de la interfaz.</Help>
+            </span>
           <select value={s.uiTheme ?? "dark"} onChange={(e) => onChange({ ...s, uiTheme: e.target.value as Settings["uiTheme"] })}>
             <option value="dark">Oscuro</option>
             <option value="light">Claro</option>
@@ -614,7 +628,9 @@ function GeneralTab({
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Contraste del texto</span>
+          <span className="field-label">
+              Contraste del texto <Help>Aclara los textos grises para leerlos mejor de lejos o con mucha luz.</Help>
+            </span>
           <select value={s.uiContrast ?? "normal"} onChange={(e) => onChange({ ...s, uiContrast: e.target.value as Settings["uiContrast"] })}>
             <option value="normal">Normal (suave)</option>
             <option value="alto">Alto: textos secundarios más claros</option>
@@ -632,7 +648,7 @@ function GeneralTab({
             checked={s.autoPlayOnStart}
             onChange={(e) => onChange({ ...s, autoPlayOnStart: e.target.checked })}
           />
-          Reproducir automáticamente al iniciar el programa
+          Reproducir automáticamente al iniciar el programa <Help>Al abrir OmniCaster empieza a sonar la lista sin pulsar nada. Útil si el equipo se reinicia solo.</Help>
         </label>
         <label className="check-field">
           <input
@@ -661,7 +677,7 @@ function GeneralTab({
             checked={s.silenceDetection}
             onChange={(e) => onChange({ ...s, silenceDetection: e.target.checked })}
           />
-          Detección de silencio (pasa a la siguiente canción o activa la reproducción)
+          Detección de silencio (pasa a la siguiente canción o activa la reproducción) <Help>Si hay más de 3 segundos de silencio, salta a la siguiente pista o arranca la lista. Evita quedarse en silencio en antena.</Help>
         </label>
         <label className="field">
           <span className="field-label">
@@ -716,7 +732,9 @@ function GeneralTab({
           </label>
         )}
         <label className="field">
-          <span className="field-label">Lista por defecto del AutoDJ</span>
+          <span className="field-label">
+              Lista por defecto del AutoDJ <Help>De qué lista saca canciones el AutoDJ cuando ningún evento indica otra. En Automático usa las listas marcadas con el rayo en Música.</Help>
+            </span>
           <select
             value={defaultBlock}
             onChange={(e) => onChange({ ...s, defaultBlockId: e.target.value })}
@@ -743,7 +761,9 @@ function GeneralTab({
           o pantallas lo lean. Se actualiza en cada cambio de canción.
         </Help>
         <label className="field">
-          <span className="field-label">Archivo</span>
+          <span className="field-label">
+              Archivo <Help>Dónde se escribe el texto con la canción que suena.</Help>
+            </span>
           <span className="field-unit np-path">
             <input
               type="text"
@@ -777,7 +797,9 @@ function GeneralTab({
           LIVE está apagado, los dos muestran la misma canción.
         </Help>
         <label className="field">
-          <span className="field-label">Contenido</span>
+          <span className="field-label">
+              Contenido <Help>Cómo se escribe la línea. Las palabras entre llaves se cambian por los datos de cada canción.</Help>
+            </span>
           <span className="field-unit np-path">
             <input
               type="text"
@@ -789,7 +811,9 @@ function GeneralTab({
           </span>
         </label>
         <label className="field">
-          <span className="field-label">Archivo directo</span>
+          <span className="field-label">
+              Archivo directo <Help>Un segundo archivo que, con LIVE activo, lleva el nombre del programa en lugar de la canción.</Help>
+            </span>
           <span className="field-unit np-path">
             <input
               type="text"
@@ -809,7 +833,9 @@ function GeneralTab({
           con su portada <code>{liveImagePath(liveFilePath(s.nowPlayingPath, s.liveFilePath)) || "live.jpg"}</code>.
         </p>
         <label className="field">
-          <span className="field-label">Contenido directo</span>
+          <span className="field-label">
+              Contenido directo <Help>Lo mismo, para el archivo del directo.</Help>
+            </span>
           <span className="field-unit np-path">
             <input
               type="text"
@@ -899,12 +925,14 @@ function AutoDjTab({
         </Help>
         <label className="check-field">
           <input type="checkbox" checked={intros.enabled} onChange={(e) => setIntros({ enabled: e.target.checked })} />
-          Insertar intros sobre la rampa de la canción
+          Insertar intros sobre la rampa de la canción <Help>Pone una voz corta o una sintonía («Estás escuchando…») encima del comienzo instrumental de la canción, antes de que empiecen a cantar. La rampa es ese trozo sin voz; se marca en el editor de marcadores.</Help>
         </label>
         {intros.enabled && (
           <>
             <label className="field">
-              <span className="field-label">Lista de intros</span>
+              <span className="field-label">
+              Lista de intros <Help>La lista de Música donde guardas esas voces. En cada ocasión se elige una.</Help>
+            </span>
               <select value={intros.blockId} onChange={(e) => setIntros({ blockId: e.target.value })}>
                 <option value="">— elige una lista —</option>
                 {blocks.map((b) => (
@@ -915,7 +943,9 @@ function AutoDjTab({
               </select>
             </label>
             <label className="field">
-              <span className="field-label">Alineación en la rampa</span>
+              <span className="field-label">
+              Alineación en la rampa <Help>Al inicio: la voz empieza a la vez que la canción. A la entrada de voz: se calcula para que termine justo cuando empiezan a cantar.</Help>
+            </span>
               <select value={intros.align} onChange={(e) => setIntros({ align: e.target.value as "start" | "end" })}>
                 <option value="start">Al inicio de la rampa</option>
                 <option value="end">A la entrada de voz (back-timing)</option>
@@ -936,7 +966,10 @@ function AutoDjTab({
               </Help>
             </label>
             <label className="field">
-              <span className="field-label">Volumen del intro: {intros.gainDb > 0 ? "+" : ""}{intros.gainDb} dB</span>
+              <span className="field-label">
+                Volumen del intro: {intros.gainDb > 0 ? "+" : ""}{intros.gainDb} dB{" "}
+                <Help>Sube o baja la voz del intro respecto a la canción. 0 dB la deja como está grabada.</Help>
+              </span>
               <input
                 type="range"
                 min={-18}
@@ -1007,16 +1040,19 @@ function AutoDjTab({
         </Help>
         <MinField
           label="Separación de tema"
+          help="Minutos que tienen que pasar para que el AutoDJ repita la misma canción. 480 son 8 horas."
           value={s.repeatTrackMinutes}
           onCommit={(v) => onChange({ ...s, repeatTrackMinutes: v })}
         />
         <MinField
           label="Separación de título"
+          help="Lo mismo, para canciones distintas que se llaman igual (versiones, remezclas o directos)."
           value={s.repeatTitleMinutes}
           onCommit={(v) => onChange({ ...s, repeatTitleMinutes: v })}
         />
         <MinField
           label="Separación de artista"
+          help="Minutos que tienen que pasar para que vuelva a sonar el mismo artista."
           value={s.repeatArtistMinutes}
           onCommit={(v) => onChange({ ...s, repeatArtistMinutes: v })}
         />
@@ -1026,7 +1062,7 @@ function AutoDjTab({
             checked={s.avoidConsecutiveArtist}
             onChange={(e) => onChange({ ...s, avoidConsecutiveArtist: e.target.checked })}
           />
-          Evitar artista consecutivo
+          Evitar artista consecutivo <Help>El AutoDJ no pone dos canciones seguidas del mismo artista.</Help>
         </label>
       </fieldset>
 
@@ -1036,11 +1072,15 @@ function AutoDjTab({
         <legend>AutoDJ</legend>
         <MinField
           label="Umbral de relleno: pistas restantes"
+          unit="pistas"
+          help="Cuando a la lista le quedan menos canciones que estas, el AutoDJ añade más."
           value={s.autopilotMinUpcoming}
           onCommit={(v) => onChange({ ...s, autopilotMinUpcoming: v })}
         />
         <MinField
           label="Longitud mínima de la lista"
+          unit="pistas"
+          help="Cuántas canciones por sonar deja en la lista cada vez que la rellena."
           value={s.autopilotFillTo}
           onCommit={(v) => onChange({ ...s, autopilotFillTo: v })}
         />
@@ -1432,7 +1472,7 @@ function CampaignEditor({
             checked={draft.enabled}
             onChange={(e) => set({ enabled: e.target.checked })}
           />
-          Campaña activa
+          Campaña activa <Help>Desmárcala para pausar la campaña sin borrarla.</Help>
         </label>
       </fieldset>
 
@@ -1732,7 +1772,7 @@ function EnergyCurveField({ s, onChange }: { s: Settings; onChange: (s: Settings
       <legend>Energía del día</legend>
       <label className="check-field">
         <input type="checkbox" checked={curve.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        Aplicar curva de energía por franja horaria
+        Aplicar curva de energía por franja horaria <Help>El AutoDJ elige canciones más tranquilas o más movidas según la hora, con las franjas que pongas debajo.</Help>
       </label>
       <Help>
         Cada franja va desde su hora hasta la siguiente (la última sigue de madrugada). Usa la

@@ -64,7 +64,9 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
                 <input type="text" value={m.label} maxLength={30} onChange={(e) => patch(m.id, { label: e.target.value })} />
               </label>
               <label className="field mtype-color">
-                <span className="field-label">Color</span>
+                <span className="field-label">
+              Color <Help>El color con el que se distingue en la lista y en la biblioteca.</Help>
+            </span>
                 <input type="color" value={m.color || "#5b9cff"} onChange={(e) => patch(m.id, { color: e.target.value })} />
               </label>
             </div>
@@ -72,7 +74,9 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
             {!music && (
               <div className="field-row">
                 <label className="field">
-                  <span className="field-label">Transición de salida</span>
+                  <span className="field-label">
+              Transición de salida <Help>Cómo se pasa a lo siguiente cuando termina este tipo de audio: mezclando con el crossfade de la barra, con uno corto o cortando en seco. Para cuñas y programas suele ir mejor el corte seco.</Help>
+            </span>
                   <select
                     value={m.transition}
                     onChange={(e) => patch(m.id, { transition: e.target.value as MediaTypeCfg["transition"] })}
@@ -86,7 +90,9 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
                 </label>
                 {m.transition === "constant" && (
                   <label className="field mtype-xf">
-                    <span className="field-label">Duración del crossfade</span>
+                    <span className="field-label">
+              Duración del crossfade <Help>Cuánto tiempo suenan a la vez lo que termina y lo que empieza.</Help>
+            </span>
                     <select value={String(m.crossfade)} onChange={(e) => patch(m.id, { crossfade: Number(e.target.value) })}>
                       {[0.5, 1, 1.5, 2, 3].map((x) => (
                         <option key={x} value={String(x)}>

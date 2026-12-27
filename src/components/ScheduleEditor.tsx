@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import { useState } from "react";
 import type { ScheduleBlock } from "../types";
 import { IconPlus, IconTrash } from "../icons";
@@ -178,7 +179,9 @@ function EventTimes({
         />
       )}
       <div className="event-times-head">
-        <span className="field-label">Horarios de inicio</span>
+        <span className="field-label">
+            Horarios de inicio <Help>Las horas exactas a las que se lanza. Puedes poner varias.</Help>
+          </span>
         <span className="event-times-count">
           {times.length} {times.length === 1 ? "horario" : "horarios"}
         </span>
@@ -288,7 +291,7 @@ export function ScheduleEditor({
                     checked={!!block.hourly}
                     onChange={(e) => update(block.id, { hourly: e.target.checked })}
                   />
-                  Emitir cada hora al minuto
+                  Emitir cada hora al minuto <Help>Se repite todas las horas de la franja, en el minuto que indiques.</Help>
                   <input
                     className="camp-minute"
                     type="number"

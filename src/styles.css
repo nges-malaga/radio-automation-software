@@ -1389,6 +1389,9 @@ span.mwait {
 
 .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .field-label { font-size: 12px; color: var(--text); }
+/* Con (i): el texto no se parte y el (i) queda a su lado, no debajo */
+.field > .field-label:has(.help-i) { flex-shrink: 0; max-width: 100%; }
+.field > .field-label:has(.help-i) ~ :is(select, input) { min-width: 80px; }
 .field-unit {
   display: inline-flex;
   align-items: center;

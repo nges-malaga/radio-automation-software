@@ -152,11 +152,15 @@ export function CropEditor({ input, onChange }: Props) {
           />
         </label>
         <label className="field">
-          <span className="field-label">Pan</span>
+          <span className="field-label">
+              Pan <Help>Mueve el recorte a izquierda o derecha. Solo actúa con zoom.</Help>
+            </span>
           <input type="range" min={0} max={1} step={0.005} value={crop.x} disabled={!zoomed} onChange={(e) => set({ ...latest.current, x: Number(e.target.value) })} />
         </label>
         <label className="field">
-          <span className="field-label">Tilt</span>
+          <span className="field-label">
+              Tilt <Help>Mueve el recorte arriba o abajo. Solo actúa con zoom.</Help>
+            </span>
           <input type="range" min={0} max={1} step={0.005} value={crop.y} disabled={!zoomed} onChange={(e) => set({ ...latest.current, y: Number(e.target.value) })} />
         </label>
         <button type="button" className="btn btn-sm" disabled={!zoomed} onClick={() => set(WHOLE)}>

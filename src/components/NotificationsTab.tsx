@@ -97,7 +97,9 @@ export function NotificationsTab({ settings, onChange, showToast }: Props) {
             <input value={cur.name} onChange={(e) => patch({ name: e.target.value })} />
           </label>
           <label className="field">
-            <span className="field-label">URL</span>
+            <span className="field-label">
+              URL <Help>La dirección web a la que se avisa.</Help>
+            </span>
             <input
               value={cur.url}
               placeholder="https://servidor/api/metadata/update?key=…&song={text}"
@@ -106,7 +108,9 @@ export function NotificationsTab({ settings, onChange, showToast }: Props) {
           </label>
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Método</span>
+              <span className="field-label">
+              Método <Help>GET manda los datos en la dirección; POST los manda en el cuerpo. Usa el que pida el otro servicio.</Help>
+            </span>
               <select value={cur.method} onChange={(e) => patch({ method: e.target.value as "GET" | "POST" })}>
                 <option value="GET">GET</option>
                 <option value="POST">POST</option>
@@ -114,7 +118,9 @@ export function NotificationsTab({ settings, onChange, showToast }: Props) {
             </label>
             {cur.method === "POST" && (
               <label className="field">
-                <span className="field-label">Formato del cuerpo</span>
+                <span className="field-label">
+              Formato del cuerpo <Help>Cómo se envían los datos en un POST. Usa el que pida el otro servicio.</Help>
+            </span>
                 <select
                   value={cur.bodyFormat}
                   onChange={(e) => patch({ bodyFormat: e.target.value as NotificationRule["bodyFormat"] })}
@@ -128,7 +134,9 @@ export function NotificationsTab({ settings, onChange, showToast }: Props) {
           </div>
           {cur.method === "POST" && (
             <label className="field">
-              <span className="field-label">Cuerpo</span>
+              <span className="field-label">
+              Cuerpo <Help>El mensaje que se envía. Las palabras entre llaves se cambian por los datos del momento.</Help>
+            </span>
               <textarea
                 rows={3}
                 value={cur.body}
@@ -139,7 +147,9 @@ export function NotificationsTab({ settings, onChange, showToast }: Props) {
           )}
 
           <div className="field">
-            <span className="field-label">Disparadores</span>
+            <span className="field-label">
+              Disparadores <Help>Los momentos en los que se envía el aviso.</Help>
+            </span>
             {EVENTS.map((ev) => (
               <label key={ev.id} className="check-field">
                 <input

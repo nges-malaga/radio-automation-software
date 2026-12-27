@@ -101,7 +101,9 @@ export function CloudTab({
               </div>
             </div>
             <div className="field">
-              <span className="field-label">Maestro</span>
+              <span className="field-label">
+              Maestro <Help>El servidor en la nube que guarda la biblioteca y las listas, y las reparte a los equipos de la emisora.</Help>
+            </span>
               <span>{j.api}</span>
             </div>
             <p className={st.state === "online" ? "hint" : "hint update-error"} style={st.state === "online" ? { color: "var(--ok, #3fb950)" } : undefined}>
@@ -177,7 +179,9 @@ function MediaUpload({ showToast }: { showToast: (m: string) => void }) {
           {m.enabled ? "Pausar" : m.uploadedFiles || m.hashed ? "Reanudar" : "Subir la música"}
         </button>
         <label className="field">
-          <span className="field-label">Límite de ancho de banda</span>
+          <span className="field-label">
+              Límite de ancho de banda <Help>Lo máximo que puede usar para subir y bajar música, para no quitarle internet a la emisión.</Help>
+            </span>
           <select value={m.limitMbps} onChange={(e) => set(m.enabled, Number(e.target.value))}>
             {LIMITS.map((l) => (
               <option key={l} value={l}>
@@ -252,7 +256,9 @@ function DataSync({ role, showToast }: { role: string; showToast: (m: string) =>
           {x.enabled ? "Detener la sincronización" : "Sincronizar con el maestro"}
         </button>
         <label className="field">
-          <span className="field-label">Descarga de audio</span>
+          <span className="field-label">
+              Descarga de audio <Help>Qué canciones de la nube se copian en este equipo. Listas y eventos: solo lo que hace falta para emitir. Biblioteca completa: todo. Bajo demanda: cada canción cuando la abras.</Help>
+            </span>
           <select value={x.download} onChange={(e) => set(x.enabled, e.target.value as SyncStatus["download"])}>
             <option value="needed">Listas y eventos</option>
             <option value="all">Biblioteca completa</option>
@@ -285,7 +291,9 @@ export function StationMode({ settings, onChange }: { settings: Settings; onChan
       <legend>Este equipo</legend>
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Función</span>
+          <span className="field-label">
+              Función <Help>Emite: el equipo suena, emite y lleva el AutoDJ y los eventos. Estación de trabajo: sirve para organizar y no saca nada al aire.</Help>
+            </span>
           <select
             value={ws ? "workstation" : "broadcast"}
             onChange={(e) => onChange({ ...settings, stationMode: e.target.value as Settings["stationMode"] })}
@@ -358,7 +366,9 @@ function LocalMusic({
       </Help>
       <div className="field-row">
         <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Carpeta</span>
+          <span className="field-label">
+              Carpeta <Help>Dónde se guardan las canciones bajadas de la nube.</Help>
+            </span>
           <input type="text" readOnly value={dir} title={dir} />
         </label>
         <button type="button" className="btn" onClick={() => void change()}>
@@ -442,7 +452,9 @@ function SrtReceivers({ settings, onChange }: { settings: Settings; onChange: (s
       {cur && (
         <div className="field-row" style={{ opacity: on ? 1 : 0.6 }}>
           <label className="field">
-            <span className="field-label">Puerto UDP</span>
+            <span className="field-label">
+              Puerto UDP <Help>Puerto por el que se conectan los receptores. Tiene que estar abierto en el router del estudio.</Help>
+            </span>
             <input
               type="number"
               min={1}

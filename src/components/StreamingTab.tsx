@@ -317,7 +317,9 @@ function VideoRoutingFields({
     <>
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Fuente de vídeo</span>
+          <span className="field-label">
+              Fuente de vídeo <Help>Qué imagen lleva esta salida. PGM: lo que eliges en la botonera VÍDEO (cámara, videoclip o cartela). Playout: solo la música, sin cámaras nunca. También puede ir fija a una entrada.</Help>
+            </span>
           <select
             value={videoInputId || "program"}
             onChange={(e) => onChange({ videoInputId: e.target.value })}
@@ -332,7 +334,9 @@ function VideoRoutingFields({
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Fuente de audio</span>
+          <span className="field-label">
+              Fuente de audio <Help>Qué sonido lleva esta salida. Bus Streaming: el mismo sonido que se emite por la radio. Embebido: el que trae la propia cámara o fuente.</Help>
+            </span>
           <select
             value={source}
             onChange={(e) =>
@@ -354,7 +358,9 @@ function VideoRoutingFields({
       {source === "device" && (
         <div className="ndi-source-row">
           <label className="field">
-            <span className="field-label">Dispositivo de audio</span>
+            <span className="field-label">
+              Dispositivo de audio <Help>La tarjeta o entrada de la que se toma el sonido.</Help>
+            </span>
             <select
               value={audioSourceId ?? ""}
               onChange={(e) => onChange({ audioSourceId: e.target.value })}
@@ -591,7 +597,9 @@ export function StreamingTab({
           checked={!!st.autoStart}
           onChange={(e) => set({ autoStart: e.target.checked })}
         />
-        <span>Emitir el audio al iniciar OmniCaster (el vídeo nunca arranca solo)</span>
+        <span>
+          Emitir el audio al iniciar OmniCaster (el vídeo nunca arranca solo) <Help>Al abrir el programa se conecta solo a los servidores de audio, sin pulsar EMITIR AUDIO. Útil si el equipo se reinicia sin nadie delante.</Help>
+        </span>
       </label>
 
       <StudioRelayFields settings={settings} onChange={onChange} />
@@ -802,7 +810,9 @@ export function StreamingTab({
                           </label>
                         )}
                         <label className="field">
-                          <span className="field-label">Receptor</span>
+                          <span className="field-label">
+              Receptor <Help>Dirección (IP o dominio) del equipo que recibe la señal.</Help>
+            </span>
                           <input
                             value={s.host}
                             disabled={s.srtMode === "listener"}
@@ -811,7 +821,9 @@ export function StreamingTab({
                           />
                         </label>
                         <label className="field">
-                          <span className="field-label">Puerto UDP</span>
+                          <span className="field-label">
+              Puerto UDP <Help>Puerto por el que viaja la señal SRT. Tiene que ser el mismo en los dos lados y estar abierto en el router del que espera la llamada.</Help>
+            </span>
                           <input
                             type="number"
                             min={1}
@@ -899,7 +911,9 @@ export function StreamingTab({
                           />
                         </label>
                         <label className="field">
-                          <span className="field-label">Bitrate</span>
+                          <span className="field-label">
+              Bitrate <Help>Cuántos datos por segundo se envían. Más bitrate es más calidad, pero necesita más subida de internet.</Help>
+            </span>
                           <span className="field-unit">
                             <input
                               type="number"
@@ -914,7 +928,9 @@ export function StreamingTab({
                           </span>
                         </label>
                         <label className="field">
-                          <span className="field-label">Frecuencia</span>
+                          <span className="field-label">
+              Frecuencia <Help>Muestras de audio por segundo. 48 kHz es lo habitual en radio y vídeo; 44,1 kHz es la del CD.</Help>
+            </span>
                           <select
                             value={s.sampleRate}
                             onChange={(e) => updateStream(s.id, { sampleRate: Number(e.target.value) })}
@@ -924,7 +940,9 @@ export function StreamingTab({
                           </select>
                         </label>
                         <label className="field">
-                          <span className="field-label">Canales</span>
+                          <span className="field-label">
+              Canales <Help>Estéreo para música. Mono ocupa la mitad y sirve para voz o conexiones muy justas.</Help>
+            </span>
                           <select
                             value={s.channels}
                             onChange={(e) =>
@@ -965,7 +983,9 @@ export function StreamingTab({
                     {streamProtocol(s) === "icecast" && (<>
                     <div className="stream-grid">
                       <label className="field">
-                        <span className="field-label">Servidor</span>
+                        <span className="field-label">
+              Servidor <Help>Dirección del servidor de streaming, sin http:// ni el puerto.</Help>
+            </span>
                         <input
                           value={s.host}
                           placeholder="icecast.midominio.com"
@@ -975,7 +995,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Puerto</span>
+                        <span className="field-label">
+              Puerto <Help>El puerto del servidor. En Icecast suele ser 8000; con HTTPS, 443 u otro que indique el proveedor.</Help>
+            </span>
                         <input
                           type="number"
                           min={1}
@@ -989,7 +1011,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Montaje</span>
+                        <span className="field-label">
+              Montaje <Help>El nombre del canal dentro del servidor, empezando por «/». Es el final de la dirección que abren los oyentes.</Help>
+            </span>
                         <input
                           value={s.mount}
                           placeholder="/miradio"
@@ -999,7 +1023,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Usuario</span>
+                        <span className="field-label">
+              Usuario <Help>El usuario para emitir. En Icecast casi siempre es «source».</Help>
+            </span>
                         <input
                           value={s.username}
                           onChange={(e) =>
@@ -1008,7 +1034,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Contraseña</span>
+                        <span className="field-label">
+              Contraseña <Help>La contraseña para emitir que te da tu proveedor. No es la de administración.</Help>
+            </span>
                         <input
                           type="password"
                           value={s.password}
@@ -1018,7 +1046,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Bitrate</span>
+                        <span className="field-label">
+              Bitrate <Help>Cuántos datos por segundo se envían. Más bitrate es más calidad, pero necesita más subida de internet.</Help>
+            </span>
                         <span className="field-unit">
                           <input
                             type="number"
@@ -1039,7 +1069,9 @@ export function StreamingTab({
                         </span>
                       </label>
                       <label className="field">
-                        <span className="field-label">Frecuencia</span>
+                        <span className="field-label">
+              Frecuencia <Help>Muestras de audio por segundo. 48 kHz es lo habitual en radio y vídeo; 44,1 kHz es la del CD.</Help>
+            </span>
                         <select
                           value={s.sampleRate}
                           onChange={(e) =>
@@ -1053,7 +1085,9 @@ export function StreamingTab({
                         </select>
                       </label>
                       <label className="field">
-                        <span className="field-label">Canales</span>
+                        <span className="field-label">
+              Canales <Help>Estéreo para música. Mono ocupa la mitad y sirve para voz o conexiones muy justas.</Help>
+            </span>
                         <select
                           value={s.channels}
                           onChange={(e) =>
@@ -1067,7 +1101,9 @@ export function StreamingTab({
                         </select>
                       </label>
                       <label className="field">
-                        <span className="field-label">Nombre del stream</span>
+                        <span className="field-label">
+              Nombre del stream <Help>Nombre de la emisora que ven los reproductores y los directorios.</Help>
+            </span>
                         <input
                           value={s.stationName}
                           onChange={(e) =>
@@ -1076,7 +1112,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Género</span>
+                        <span className="field-label">
+              Género <Help>El estilo que se anuncia en los directorios (por ejemplo, Pop).</Help>
+            </span>
                         <input
                           value={s.genre}
                           placeholder="Variado"
@@ -1086,7 +1124,9 @@ export function StreamingTab({
                         />
                       </label>
                       <label className="field stream-wide">
-                        <span className="field-label">Descripción</span>
+                        <span className="field-label">
+              Descripción <Help>Texto corto sobre la emisora que ven los directorios y algunos reproductores.</Help>
+            </span>
                         <input
                           value={s.description}
                           onChange={(e) =>
@@ -1122,7 +1162,7 @@ export function StreamingTab({
                             updateStream(s.id, { tls: e.target.checked })
                           }
                         />
-                        HTTPS / TLS
+                        HTTPS / TLS <Help>Conexión cifrada con el servidor. Márcalo solo si el servidor la admite en ese puerto.</Help>
                       </label>
                       <label className="check-field">
                         <input
@@ -1132,7 +1172,7 @@ export function StreamingTab({
                             updateStream(s.id, { public: e.target.checked })
                           }
                         />
-                        Anunciar en el directorio público
+                        Anunciar en el directorio público <Help>Pide que la emisión aparezca en los listados públicos de radios de Icecast.</Help>
                       </label>
                     </div>
                     </>)}
@@ -1367,7 +1407,8 @@ export function VideoOutputsEditor({
                   <>
                     <label className="field">
                       <span className="field-label">
-                        {output.kind === "ndi" ? "Nombre de la fuente NDI" : "Destino"}
+                        {output.kind === "ndi" ? "Nombre de la fuente NDI" : "Destino"}{" "}
+                        <Help>{output.kind === "ndi" ? "Con este nombre la verán los demás equipos de la red." : output.kind === "screen" ? "El número del monitor por el que sale: 0 es el principal." : output.kind === "decklink" ? "El número de la tarjeta DeckLink: 0 es la primera." : output.kind === "whip" ? "La dirección WHIP que te da la plataforma, pegada tal cual." : "A dónde se envía. Para YouTube o Facebook, la dirección del servidor, una barra y la clave de emisión."}</Help>
                       </span>
                       <input
                         value={output.source}
@@ -1415,7 +1456,9 @@ export function VideoOutputsEditor({
                     )}
                     <div className="io-format">
                       <label className="field">
-                        <span className="field-label">Ancho</span>
+                        <span className="field-label">
+              Ancho <Help>Ancho de la imagen en píxeles. 1280×720 es HD; 1920×1080 es Full HD.</Help>
+            </span>
                         <input
                           type="number"
                           min={320}
@@ -1429,7 +1472,9 @@ export function VideoOutputsEditor({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Alto</span>
+                        <span className="field-label">
+              Alto <Help>Alto de la imagen en píxeles: 720 con 1280 de ancho, 1080 con 1920.</Help>
+            </span>
                         <input
                           type="number"
                           min={240}
@@ -1443,7 +1488,9 @@ export function VideoOutputsEditor({
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">FPS</span>
+                        <span className="field-label">
+              FPS <Help>Imágenes por segundo. 25 o 30 es lo normal; más FPS da movimiento más suave y gasta más.</Help>
+            </span>
                         <input
                           type="number"
                           min={1}
@@ -1458,7 +1505,9 @@ export function VideoOutputsEditor({
                       </label>
                        {output.kind !== "ndi" && (
                          <label className="field">
-                           <span className="field-label">Bitrate</span>
+                           <span className="field-label">
+              Bitrate <Help>Cuántos datos por segundo se envían. Más bitrate es más calidad, pero necesita más subida de internet.</Help>
+            </span>
                            <span className="field-unit">
                              <input
                                type="number"
@@ -1508,7 +1557,7 @@ export function VideoOutputsEditor({
                            updateVideoOutput(output.id, { monitor: e.target.checked })
                          }
                        />
-                       Monitorado de salida (retorno a 1 fps)
+                       Monitorado de salida (retorno a 1 fps) <Help>Enseña en el panel una miniatura de lo que de verdad sale por esta salida, una imagen por segundo. Sirve para comprobar que llega bien.</Help>
                      </label>
                     {(output.kind === "rtmp" || output.kind === "whip") && (
                       <label className="check-field">
@@ -1517,7 +1566,7 @@ export function VideoOutputsEditor({
                           checked={!!output.onlyLive}
                           onChange={(e) => updateVideoOutput(output.id, { onlyLive: e.target.checked })}
                         />
-                        Solo durante los programas (con LIVE activado); si no, emite siempre
+                        Solo durante los programas (con LIVE activado); si no, emite siempre <Help>La salida arranca al activar LIVE y se para al quitarlo. Pensado para no tener YouTube o Facebook abiertos con música todo el día.</Help>
                       </label>
                     )}
                     {output.kind === "ndi" && (
@@ -1554,7 +1603,7 @@ function StatsFields({ stream, onChange }: { stream: IcecastStream; onChange: (s
       <div className="stats-mode">
         <label className="check-field">
           <input type="radio" checked={st.mode === "same"} onChange={() => set({ mode: "same" })} />
-          Del mismo servidor de la emisión
+          Del mismo servidor de la emisión <Help>Cuenta los oyentes en el mismo servidor al que se emite.</Help>
         </label>
         <label className="check-field">
           <input
@@ -1562,11 +1611,11 @@ function StatsFields({ stream, onChange }: { stream: IcecastStream; onChange: (s
             checked={st.mode === "other"}
             onChange={() => set({ mode: "other", host: st.host || stream.host, port: st.port || stream.port })}
           />
-          De otro servidor
+          De otro servidor <Help>Para cuando emites a un servidor y los oyentes se conectan a otro.</Help>
         </label>
         <label className="check-field">
           <input type="radio" checked={st.mode === "off"} onChange={() => set({ mode: "off" })} />
-          No contar esta emisión
+          No contar esta emisión <Help>Esta salida no suma en el número de oyentes.</Help>
         </label>
       </div>
       {st.mode !== "off" && (
@@ -1574,11 +1623,15 @@ function StatsFields({ stream, onChange }: { stream: IcecastStream; onChange: (s
           {st.mode === "other" && (
             <>
               <label className="field">
-                <span className="field-label">Servidor</span>
+                <span className="field-label">
+              Servidor <Help>Dirección del servidor de streaming, sin http:// ni el puerto.</Help>
+            </span>
                 <input value={st.host} placeholder="149.202.62.254" onChange={(e) => set({ host: e.target.value })} />
               </label>
               <label className="field">
-                <span className="field-label">Puerto</span>
+                <span className="field-label">
+              Puerto <Help>El puerto del servidor. En Icecast suele ser 8000; con HTTPS, 443 u otro que indique el proveedor.</Help>
+            </span>
                 <input
                   type="number"
                   min={1}
@@ -1590,15 +1643,21 @@ function StatsFields({ stream, onChange }: { stream: IcecastStream; onChange: (s
             </>
           )}
           <label className="field">
-            <span className="field-label">Montaje</span>
+            <span className="field-label">
+              Montaje <Help>El nombre del canal dentro del servidor, empezando por «/». Es el final de la dirección que abren los oyentes.</Help>
+            </span>
             <input value={st.mount} placeholder={stream.mount || "/live"} onChange={(e) => set({ mount: e.target.value })} />
           </label>
           <label className="field">
-            <span className="field-label">Usuario admin</span>
+            <span className="field-label">
+              Usuario admin <Help>Usuario de administración de Icecast, no el de emitir. Hace falta solo si el servidor no enseña los oyentes en público.</Help>
+            </span>
             <input value={st.user} placeholder="admin" onChange={(e) => set({ user: e.target.value })} />
           </label>
           <label className="field">
-            <span className="field-label">Contraseña admin</span>
+            <span className="field-label">
+              Contraseña admin <Help>La contraseña de administración de Icecast.</Help>
+            </span>
             <input type="password" value={st.password} placeholder="Solo si hace falta" onChange={(e) => set({ password: e.target.value })} />
           </label>
           {st.mode === "other" && (
@@ -1639,12 +1698,16 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
       </Help>
       <label className="check-row">
         <input type="checkbox" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked, passphrase: r.passphrase || newSrtKey() })} />
-        <span>Conmutar al aire al recibir la señal del estudio</span>
+        <span>
+          Conmutar al aire al recibir la señal del estudio <Help>Este equipo espera al estudio: cuando llega su señal, la pone en el aire y pausa la lista de aquí; si se corta, la lista sigue.</Help>
+        </span>
       </label>
       {r.enabled && (
         <div className="grid2">
           <label className="field">
-            <span className="field-label">Puerto SRT (UDP)</span>
+            <span className="field-label">
+              Puerto SRT (UDP) <Help>Puerto donde se espera la señal del estudio. Tiene que estar abierto en el cortafuegos.</Help>
+            </span>
             <input type="number" min={1024} max={65535} value={r.port} onChange={(e) => set({ port: Number(e.target.value) || 9720 })} />
           </label>
           <label className="field">
@@ -1684,7 +1747,9 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Fundido</span>
+            <span className="field-label">
+              Fundido <Help>Cuánto tarda en pasar de la lista al estudio y al revés.</Help>
+            </span>
             <select value={r.fadeSecs} onChange={(e) => set({ fadeSecs: Number(e.target.value) })}>
               {[0.5, 1, 2, 3, 5].map((v) => (
                 <option key={v} value={v}>
@@ -1735,11 +1800,15 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
       {stream.syncMarks && (
         <div className="grid2" style={{ marginTop: 6 }}>
           <label className="field">
-            <span className="field-label">Dirección de StreamCore</span>
+            <span className="field-label">
+              Dirección de StreamCore <Help>Dirección web del servidor StreamCore, con https://.</Help>
+            </span>
             <input type="text" spellCheck={false} placeholder="https://stream.ejemplo.com" value={stream.syncUrl ?? ""} onChange={(e) => onChange({ syncUrl: e.target.value.trim() })} />
           </label>
           <label className="field">
-            <span className="field-label">Clave de metadatos</span>
+            <span className="field-label">
+              Clave de metadatos <Help>El METADATA_TOKEN de StreamCore: le demuestra que los datos vienen de tu emisora.</Help>
+            </span>
             <input type="password" spellCheck={false} value={stream.syncToken ?? ""} onChange={(e) => onChange({ syncToken: e.target.value.trim() })} />
           </label>
         </div>

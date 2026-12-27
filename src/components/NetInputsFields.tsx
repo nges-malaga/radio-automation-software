@@ -88,7 +88,9 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
             </div>
             <div className="grid2">
               <label className="field">
-                <span className="field-label">Conexión</span>
+                <span className="field-label">
+              Conexión <Help>SRT Listener: este equipo espera a que el otro llame. SRT Caller: este equipo llama al otro. Uno de los dos lados tiene que ser Listener. URL: escucha una emisión de internet.</Help>
+            </span>
                 <select value={n.mode} onChange={(e) => set(n.id, { mode: e.target.value as NetInput["mode"] })}>
                   <option value="listen">SRT Listener</option>
                   <option value="call">SRT Caller</option>
@@ -97,19 +99,25 @@ export function NetInputsFields({ settings, onChange }: { settings: Settings; on
               </label>
               {n.mode === "url" ? (
                 <label className="field">
-                  <span className="field-label">Dirección</span>
+                  <span className="field-label">
+              Dirección <Help>La dirección web de la emisión que se quiere recibir.</Help>
+            </span>
                   <input type="text" spellCheck={false} placeholder="https://…" value={n.url} onChange={(e) => set(n.id, { url: e.target.value.trim() })} />
                 </label>
               ) : (
                 <>
                   {n.mode === "call" && (
                     <label className="field">
-                      <span className="field-label">Host remoto</span>
+                      <span className="field-label">
+              Host remoto <Help>La IP pública o el dominio del estudio al que se llama.</Help>
+            </span>
                       <input type="text" spellCheck={false} placeholder="estudio.ejemplo.com" value={n.host} onChange={(e) => set(n.id, { host: e.target.value.trim() })} />
                     </label>
                   )}
                   <label className="field">
-                    <span className="field-label">Puerto SRT (UDP)</span>
+                    <span className="field-label">
+              Puerto SRT (UDP) <Help>El mismo en los dos lados. En el que espera la llamada tiene que estar abierto en el router.</Help>
+            </span>
                     <input type="number" min={1024} max={65535} value={n.port} onChange={(e) => set(n.id, { port: Number(e.target.value) || 9730 })} />
                   </label>
                   <label className="field">

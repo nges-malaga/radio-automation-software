@@ -208,7 +208,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
         ) : (
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Fuente de cámara</span>
+              <span className="field-label">
+              Fuente de cámara <Help>Qué cámara, capturadora o fuente NDI entra en la emisión de vídeo. «Ninguna»: solo salen videoclips y cartelas.</Help>
+            </span>
               <select
                 value={camera?.id ?? ""}
                 onChange={(e) =>
@@ -229,7 +231,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             </label>
             {camera && (
               <label className="field">
-                <span className="field-label">Conmutación</span>
+                <span className="field-label">
+              Conmutación <Help>Cuándo sale la cámara. AUTO: aparece al abrir HABLAR y se quita al cerrarlo. Manual: se queda puesta hasta que la cambies en la botonera VÍDEO.</Help>
+            </span>
                 <select value={vs.autoTalk ? "talk" : "always"} onChange={(e) => setVs({ autoTalk: e.target.value === "talk" })}>
                   <option value="talk">AUTO (sigue a HABLAR)</option>
                   <option value="always">Manual (cámara fija en PGM)</option>
@@ -239,7 +243,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
           </div>
         )}
         <label className="field">
-          <span className="field-label">Cartela por defecto</span>
+          <span className="field-label">
+              Cartela por defecto <Help>Lo que se ve cuando no hay cámara, la canción no trae vídeo y no hay un programa en LIVE con su propia cartela: la carátula con el título y el artista, el logo de la emisora o la pantalla en negro.</Help>
+            </span>
           <select value={vs.audioMode} onChange={(e) => setVs({ audioMode: e.target.value as typeof vs.audioMode })}>
             <option value="cover">Carátula y metadatos</option>
             <option value="logo">Logo de la emisora</option>
@@ -259,13 +265,15 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
         </legend>
         <label className="check-field">
           <input type="checkbox" checked={vs.enabled} onChange={(e) => setVs({ enabled: e.target.checked })} />
-          Monitor activo
+          Monitor activo <Help>Enciende la pantalla que ven los locutores en el estudio. Apagarla no corta la emisión y ahorra trabajo al equipo.</Help>
         </label>
         {vs.enabled && (
           <>
             <div className="field-row">
               <label className="field">
-                <span className="field-label">Salida de pantalla</span>
+                <span className="field-label">
+              Salida de pantalla <Help>En qué pantalla conectada a este equipo se abre el monitor de locutorio. No elijas la misma donde usas OmniCaster: ahí se queda oculto.</Help>
+            </span>
                 <select value={vs.monitor} onChange={(e) => setVs({ monitor: Number(e.target.value) })}>
                   {monitors.length === 0 && <option value={vs.monitor}>Pantalla {vs.monitor + 1}</option>}
                   {monitors.map((m) => (
@@ -276,7 +284,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">Señal de retorno</span>
+                <span className="field-label">
+              Señal de retorno <Help>Qué ven los locutores en su monitor. PGM: exactamente lo que se está emitiendo. Cámara: siempre su cámara, aunque se esté emitiendo un videoclip o una cartela.</Help>
+            </span>
                 <select
                   value={captureInputs.some((i) => i.id === vs.monitorInputId) ? vs.monitorInputId : ""}
                   onChange={(e) => setVs({ monitorInputId: e.target.value })}
@@ -292,11 +302,11 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             </div>
             <label className="check-field">
               <input type="checkbox" checked={!!vs.mirror} onChange={(e) => setVs({ mirror: e.target.checked })} />
-              Espejo horizontal (flip H)
+              Espejo horizontal (flip H) <Help>Da la vuelta a la cámara como un espejo, para que los locutores se vean de forma natural. Ojo: en la emisión también sale girada (los textos de camisetas o carteles se leen al revés).</Help>
             </label>
             <label className="check-field">
               <input type="checkbox" checked={!!vs.cursorWall} onChange={(e) => setVs({ cursorWall: e.target.checked })} />
-              Bloqueo de cursor (Ctrl+Mayús para cruzar)
+              Bloqueo de cursor (Ctrl+Mayús para cruzar) <Help>Impide que el ratón se escape sin querer a la pantalla de los locutores. Para pasar, mantén pulsadas Ctrl y Mayús.</Help>
             </label>
           </>
         )}
@@ -317,7 +327,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             checked={v.enabled}
             onChange={(e) => set({ enabled: e.target.checked })}
           />
-          Motor de vídeo activo
+          Motor de vídeo activo <Help>Interruptor general del vídeo: cámaras, NDI y salidas. Apagado, OmniCaster trabaja solo con audio y no gasta nada en vídeo.</Help>
         </label>
       </div>
 
@@ -358,7 +368,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                   checked={ch.enabled}
                   onChange={(e) => updateInput(ch.id, { enabled: e.target.checked })}
                 />
-                Activa
+                Activa <Help>Si está marcada, la fuente aparece en la botonera VÍDEO y se puede poner en el aire. Desmárcala para guardarla sin usarla.</Help>
               </label>
               <button
                 aria-label="Quitar entrada"
@@ -373,7 +383,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             {ch.kind === "ndi" ? (
               <div className="ndi-source-row">
                 <label className="field">
-                  <span className="field-label">Fuente NDI</span>
+                  <span className="field-label">
+              Fuente NDI <Help>NDI es vídeo por la red del estudio (mimoLive, vMix, OBS…). Elige el equipo que lo envía; con «Buscar» se actualiza la lista.</Help>
+            </span>
                   <select value={ch.source} onChange={(e) => updateInput(ch.id, { source: e.target.value })}>
                     <option value="">{ndiBusy ? "Buscando fuentes…" : ndiSources.length ? "Elige una fuente…" : "Sin fuentes: pulsa Buscar"}</option>
                     {ndiSources.map((source) => (
@@ -397,7 +409,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
               <>
                 <div className="ndi-source-row">
                   <label className="field">
-                    <span className="field-label">Capturadora</span>
+                    <span className="field-label">
+              Capturadora <Help>La webcam o la tarjeta que recibe la imagen (USB, HDMI o SDI). «Buscar» actualiza la lista y «Detectar» pide permiso a Windows para usar la cámara.</Help>
+            </span>
                     <select
                       value={ch.source}
                       onChange={(e) => {
@@ -449,7 +463,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
               </>
             ) : (
               <label className="field">
-                <span className="field-label">Fuente</span>
+                <span className="field-label">
+              Fuente <Help>Dirección o archivo del que se toma el vídeo.</Help>
+            </span>
                 <input
                   value={ch.source}
                   placeholder={inputPlaceholder(ch.kind)}
@@ -498,17 +514,24 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
         <legend>Rendimiento</legend>
         <label className="check-field">
           <input type="checkbox" checked={v.direct ?? false} onChange={(e) => set({ direct: e.target.checked })} />
-          Composición nativa (sin captura de ventana)
-        </label>
-        <Help>
-          El motor compone el PGM internamente (videoclip, cartelas, rótulos y NDI) y lo entrega en YUV 4:2:0 al
-          encoder, sin renderizar ni capturar una ventana: menos carga de CPU y sin dependencia del monitor. Las cámaras
-          locales (UVC) se siguen capturando desde la ventana de PGM. Los rótulos pueden diferir ligeramente. Se aplica
+          Composición nativa (sin captura de ventana){" "}
+          <Help>
+          OmniCaster monta la imagen por dentro en vez de abrir una ventana y grabarla: el equipo trabaja menos. Vale para
+          videoclips, cartelas, rótulos y NDI; las webcams siguen necesitando la ventana. Los rótulos pueden diferir ligeramente. Se aplica
           al reiniciar la emisión y las salidas de vídeo.
         </Help>
+        </label>
         <EncoderField value={v.encoder ?? "auto"} onChange={(encoder) => set({ encoder })} />
         <label className="field">
-          <span className="field-label">Resolución máxima</span>
+          <span className="field-label">
+            Resolución máxima{" "}
+            <Help>
+          Todo el vídeo se queda en esta resolución como mucho: las salidas (RTMP, NDI, pantalla) se reducen
+          aunque tengan puesto más, el bitrate de RTMP baja en proporción (mínimo 2500 kbps) y la imagen NDI
+          que llega se achica antes de procesarla. Las salidas DeckLink no se tocan. Se aplica al volver a
+          empezar la emisión.
+        </Help>
+          </span>
           <select
             value={String(v.maxHeight ?? 720)}
             onChange={(e) => set({ maxHeight: Number(e.target.value) })}
@@ -520,26 +543,20 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             <option value="0">Sin límite</option>
           </select>
         </label>
-        <Help>
-          Todo el vídeo se queda en esta resolución como mucho: las salidas (RTMP, NDI, pantalla) se reducen
-          aunque tengan puesto más, el bitrate de RTMP baja en proporción (mínimo 2500 kbps) y la imagen NDI
-          que llega se achica antes de procesarla. Las salidas DeckLink no se tocan. Se aplica al volver a
-          empezar la emisión.
-        </Help>
         <label className="check-field">
           <input
             type="checkbox"
             checked={v.ndiLowBandwidth ?? false}
             onChange={(e) => set({ ndiLowBandwidth: e.target.checked })}
           />
-          NDI proxy (low bandwidth)
-        </label>
-        <Help>
+          NDI proxy (low bandwidth){" "}
+          <Help>
           Una fuente NDI a 1080p ocupa unos 125–150 Mbps de la red, y eso puede hacer perder paquetes al
           streaming. En proxy se recibe el substream reducido que todo emisor NDI envía en paralelo (suele
           ser de unos 640×360) y gasta alrededor de una décima parte. Lo ideal es que el equipo que emite el NDI
           lo mande ya a 720p o en NDI|HX. Se aplica al reconectar con la fuente.
         </Help>
+        </label>
       </fieldset>
 
       <fieldset className="fieldset">
@@ -551,7 +568,9 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
         </Help>
         <div className="ndi-source-row">
           <label className="field">
-            <span className="field-label">FFmpeg con NDI</span>
+            <span className="field-label">
+              FFmpeg con NDI <Help>Solo para un caso raro: enviar una fuente NDI directamente a RTMP sin pasar por PGM. Normalmente se deja vacío.</Help>
+            </span>
             <input
               value={v.ndiFfmpegPath ?? ""}
               placeholder={IS_LINUX ? "No hace falta (opcional)" : "ffmpeg-ndi.exe (opcional)"}
@@ -626,7 +645,9 @@ function EncoderField({ value, onChange }: { value: string; onChange: (v: string
   return (
     <>
       <label className="field">
-        <span className="field-label">Encoder de vídeo</span>
+        <span className="field-label">
+              Encoder de vídeo <Help>Qué parte del equipo comprime el vídeo para emitirlo. La gráfica (NVENC, QuickSync o AMF) descarga el procesador; CPU (x264) funciona siempre, pero gasta mucho más. En Automático elige OmniCaster.</Help>
+            </span>
         <select value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="auto">Automático{info ? ` (${info.autoLabel})` : " (comprobando…)"}</option>
           {info?.available.map(([id, label]) => (

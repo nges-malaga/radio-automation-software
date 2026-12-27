@@ -46,7 +46,9 @@ export function ArchiveFields({ settings, onChange }: { settings: Settings; onCh
         <>
           <div className="grid2">
             <label className="field">
-              <span className="field-label">Retención</span>
+              <span className="field-label">
+              Retención <Help>Cuánto tiempo se guarda la grabación. Lo más antiguo se borra solo para no llenar el disco.</Help>
+            </span>
               <select value={a.hours} onChange={(e) => set({ hours: Number(e.target.value) })}>
                 {[6, 12, 24, 48, 72, 168, 336, 720].map((h) => (
                   <option key={h} value={h}>
@@ -72,9 +74,9 @@ export function ArchiveFields({ settings, onChange }: { settings: Settings; onCh
           </div>
           <label className="field">
             <span className="field-label">
-              Carpeta <Help>Vacía: «Testigo de emisión (logger)» dentro de la carpeta de música.</Help>
+              Carpeta <Help>Vacía: «Archivo de emisión» dentro de la carpeta de música.</Help>
             </span>
-            <input type="text" value={a.folder} placeholder={st?.folder || "Testigo de emisión (logger) (en la carpeta de música)"} onChange={(e) => set({ folder: e.target.value })} />
+            <input type="text" value={a.folder} placeholder={st?.folder || "Archivo de emisión (en la carpeta de música)"} onChange={(e) => set({ folder: e.target.value })} />
           </label>
           <p className="hint" role="status">
             {st?.active ? "Grabando" : "Arrancando…"}
