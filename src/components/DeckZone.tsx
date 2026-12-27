@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { trackUrl } from "../api";
 import { IconNote } from "../icons";
 import { MonitorThumb } from "./MonitorThumb";
+import { OnAirPreview } from "./OnAirPreview";
 
 interface DeckZoneProps {
   title: string;
@@ -23,6 +24,8 @@ interface DeckZoneProps {
   videoSource?: () => VideoState | null;
   /** Miniatura de lo que sale por streaming (salida monitorizada y en vivo) */
   monitorId?: string | null;
+  /** Programa en directo con vídeo: se ve lo que sale en vez de lo siguiente */
+  onAir?: boolean;
   /** Diagnóstico del FFmpeg de miniatura para poder mostrar por qué va negra */
   diag?: { attempts: number; frames: number; lastError: string | null } | null;
 }
@@ -69,6 +72,7 @@ export function DeckZone({
   isVideo,
   videoSource,
   monitorId,
+  onAir,
   diag,
 }: DeckZoneProps) {
   // Posicion que el operador esta arrastrando (aun sin soltar).
@@ -153,7 +157,7 @@ export function DeckZone({
         </div>
       </div>
 
-      <div className={`deck-next ${monitorId ? "has-monitor" : ""}`}>
+      <div className={`deck-next ${monitorId || onAir ? "has-monitor" : ""}`}>
         {monitorId ? (
           <div className="deck-monitor-only">
             <span className="deck-next-label">LO QUE SALE · STREAMING</span>
@@ -164,6 +168,11 @@ export function DeckZone({
               title="Miniatura de lo que sale por streaming (1 imagen por segundo)"
               diag={diag}
             />
+          </div>
+        ) : onAir && videoSource ? (
+          <div className="deck-monitor-only">
+            <span className="deck-next-label">LO QUE SALE · EN DIRECTO</span>
+            <OnAirPreview source={videoSource} />
           </div>
         ) : (
           <>

@@ -547,6 +547,8 @@ body.is-reordering { cursor: grabbing; user-select: none; }
 }
 /* Con salida monitorizada en vivo: el bloque entero es el mini monitor */
 .deck-monitor-only { display: flex; flex-direction: column; gap: 6px; height: 100%; justify-content: center; }
+.deck-onair { position: relative; overflow: hidden; }
+.deck-onair-full { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
 .deck-monitor-big {
   display: block;
   width: 100%;
