@@ -161,8 +161,13 @@ pub fn stop_id(id: &str) {
 fn run_once(ffmpeg: &Path, input_args: &[String], id: &str, stop: &Arc<AtomicBool>) -> Option<String> {
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"])
-        .args(input_args)
-        .args(["-map", "0:v", "-vf", &format!("fps=1,scale={WIDTH}:-2"), "-q:v", "4"])
+        .args(crate::streaming::merge_vf(
+            input_args
+                .iter()
+                .cloned()
+                .chain(["-map".into(), "0:v".into(), "-vf".into(), format!("fps=1,scale={WIDTH}:-2"), "-q:v".into(), "4".into()])
+                .collect(),
+        ))
         .args(["-f", "mjpeg", "pipe:1"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

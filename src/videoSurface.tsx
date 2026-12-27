@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import type { CSSProperties, ReactElement } from "react";
 import { IS_LINUX, ndiServer, playUrl, trackUrl } from "./api";
+import type { VideoCrop } from "./types";
 
 /** Lo que suena, para pintar su video (o su portada) sincronizado con el audio. */
 export interface VideoState {
@@ -20,11 +22,21 @@ export interface VideoState {
   /** Pista de lo que suena cuando trackId es el de la capturadora */
   programTrackId?: string;
   /** Capturadora que se muestra en la ventana externa */
-  capture?: { source: string; deviceId?: string; ndi?: string } | null;
+  capture?: { source: string; deviceId?: string; ndi?: string; crop?: VideoCrop; standby?: boolean } | null;
   /** Espejo horizontal solo en la ventana de los locutores */
   mirror?: boolean;
   /** Si la capturadora no tiene señal: "program" (lo que suena) o "none" (negro) */
   captureFallback?: "program" | "none";
+  /** Imagen del programa en directo: sale cuando no hay señal de vídeo */
+  programImage?: string;
+}
+
+/**
+ * Imagen del programa, si toca enseñarla ("" = no). Prioridad: cámara, vídeo
+ * musical, imagen del programa y, si no hay, la canción.
+ */
+export function slateOf(s: VideoState): string {
+  return s.isVideo ? "" : s.programImage ?? "";
 }
 
 interface Props {
@@ -34,6 +46,31 @@ interface Props {
   output: boolean;
   /** El video se podra copiar a un lienzo (ventana «Lo que suena») */
   canvasSafe?: boolean;
+}
+
+/** Encuadre (y espejo) de una cámara, como transformación del elemento que la enseña. */
+export function cropStyle(crop?: VideoCrop, mirror = false): CSSProperties {
+  const z = Math.max(1, crop?.zoom ?? 1);
+  if (z === 1) return { transform: mirror ? "scaleX(-1)" : undefined };
+  const x = crop?.x ?? 0.5;
+  const y = crop?.y ?? 0.5;
+  // En espejo, el origen que deja en pantalla el mismo trozo, pero girado.
+  const ox = mirror ? (x * (z - 1) + 1) / (z + 1) : x;
+  return { transform: `scale(${mirror ? -z : z}, ${z})`, transformOrigin: `${ox * 100}% ${y * 100}%` };
+}
+
+/** Abre una cámara por su identificador o, si no, por su nombre. */
+export async function openCamera(deviceId: string, source: string): Promise<MediaStream> {
+  const id = deviceId || source;
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id } } : true });
+  } catch {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const match = devices.find(
+      (d) => d.kind === "videoinput" && (d.deviceId === source || d.label === source || d.label.startsWith(source)),
+    );
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: match ? { deviceId: { exact: match.deviceId } } : true });
+  }
 }
 
 /** URL que se puede dibujar en un lienzo sin «contaminarlo» (protocolo media, con CORS). */
@@ -52,6 +89,8 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
   const shownKey = useRef("");
   const lastSeek = useRef(0);
   const [failed, setFailed] = useState("");
+  // Imagen de programa que no se pudo abrir: se sigue con lo de siempre.
+  const [badSlate, setBadSlate] = useState("");
   const [captureDown, setCaptureDown] = useState(false);
   const [noSignal, setNoSignal] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
@@ -81,7 +120,7 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
       if (!alive) return;
       const s = source();
       const key = s
-        ? `${s.trackId}|${s.file}|${s.isVideo}|${s.audioMode}|${s.title}|${s.cover}|${s.logo}|${s.capture?.source ?? ""}|${s.capture?.deviceId ?? ""}`
+        ? `${s.trackId}|${s.capture ? 1 : 0}|${s.file}|${s.isVideo}|${s.audioMode}|${s.title}|${s.cover}|${s.logo}|${s.capture?.source ?? ""}|${s.capture?.deviceId ?? ""}|${JSON.stringify(s.capture?.crop ?? null)}|${s.mirror ?? false}|${s.programImage ?? ""}|${s.capture?.standby ?? false}`
         : "";
       if (key !== shownKey.current) {
         shownKey.current = key;
@@ -112,10 +151,12 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
   }, [source]);
 
   // Capturadora en la ventana externa (se abre con permiso del WebView).
-  const capture = shown?.capture ?? null;
-  const captureSource = capture?.source ?? "";
-  const captureDevice = capture?.deviceId ?? "";
-  const ndiName = capture?.ndi ?? "";
+  // Solo si hay cámara y cuál: con el objeto entero, la cámara se cerraba y
+  // volvía a abrir en cada cambio de canción.
+  const capture = !!shown?.capture;
+  const captureSource = shown?.capture?.source ?? "";
+  const captureDevice = shown?.capture?.deviceId ?? "";
+  const ndiName = shown?.capture?.ndi ?? "";
   useEffect(() => {
     if (!capture || !output || ndiName) return;
     let cancelled = false;
@@ -126,36 +167,12 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
       if (!cancelled) setCaptureDown(true);
     };
     const open = async () => {
-      const constraints: MediaStreamConstraints = {
-        audio: false,
-        video: captureDevice
-          ? { deviceId: { exact: captureDevice } }
-          : captureSource
-            ? { deviceId: { exact: captureSource } }
-            : true,
-      };
       try {
-        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        stream = await openCamera(captureDevice, captureSource);
       } catch {
-        try {
-          const devices = await navigator.mediaDevices.enumerateDevices();
-          const match = devices.find(
-            (device) =>
-              device.kind === "videoinput" &&
-              (device.deviceId === captureSource ||
-                device.label === captureSource ||
-                device.label.startsWith(captureSource)),
-          );
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: match ? { deviceId: { exact: match.deviceId } } : true,
-          });
-        } catch {
-          if (!cancelled) setCaptureDown(true);
-          return;
-        }
+        if (!cancelled) setCaptureDown(true);
+        return;
       }
-      if (!stream) return;
       if (cancelled) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -222,7 +239,7 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
   // Sin señal: una capturadora sin imagen suele dar negro o la ultima imagen
   // congelada. Se mira la imagen dos veces por segundo; si no hay señal se
   // pasa al respaldo (lo que suena) y se vuelve sola cuando llega imagen.
-  const fallbackOn = shown?.captureFallback !== "none";
+  const fallbackOn = shown?.captureFallback !== "none" || !!shown?.programImage;
   useEffect(() => {
     if (!capture || !output || !fallbackOn) return;
     const canvas = document.createElement("canvas");
@@ -268,49 +285,58 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
 
   if (!shown) return output ? <div className="vs-root vs-black" /> : null;
 
+  // Preparada (AUTO con Habla cerrado): la cámara sigue abierta sin verse,
+  // para que salga al instante.
+  const standby = !!shown.capture?.standby;
+  const black = !!shown.capture && !standby && shown.captureFallback === "none";
+  const slate = output ? (black ? shown.programImage ?? "" : slateOf(shown)) : "";
+  const slateEl =
+    slate && slate !== badSlate ? (
+      <img className="vs-video" src={trackUrl({ file: slate })} alt="" onError={() => setBadSlate(slate)} />
+    ) : null;
+
+  const hiddenCam: CSSProperties = { position: "absolute", width: 2, height: 2, opacity: 0, pointerEvents: "none" };
+  let captureEl: ReactElement | null = null;
+  let captureShown = false;
   if (shown.capture?.ndi && output) {
-    const useFallback = ndiDown || !ndiBase;
-    const img = ndiBase ? (
+    // En el respaldo la imagen NDI sigue pedida, para notar cuando vuelve.
+    captureShown = !ndiDown && !!ndiBase && !standby;
+    captureEl = ndiBase ? (
       <img
-        key={ndiKey}
+        key={`ndi${ndiKey}`}
         className="vs-video"
         alt=""
         src={`${ndiBase}/ndi?src=${encodeURIComponent(shown.capture.ndi)}`}
-        style={{
-          objectFit: "contain",
-          transform: shown.mirror ? "scaleX(-1)" : undefined,
-          ...(useFallback ? { position: "absolute", width: 2, height: 2, opacity: 0, pointerEvents: "none" } : {}),
-        }}
+        style={{ objectFit: "contain", ...cropStyle(shown.capture.crop, shown.mirror), ...(captureShown ? {} : hiddenCam) }}
       />
     ) : null;
-    if (!useFallback) return <div className="vs-root vs-output vs-black">{img}</div>;
-    if (shown.captureFallback === "none") return <div className="vs-root vs-black">{img}</div>;
-    // Respaldo: lo que suena (la imagen NDI sigue pedida para notar cuando vuelve).
-  }
-
-  // La capturadora sigue abierta (oculta) mientras suena el respaldo, para
-  // detectar cuando vuelve la señal.
-  const captureEl =
-    shown.capture && !shown.capture.ndi && output && !captureDown ? (
+  } else if (shown.capture && output && !captureDown) {
+    // La capturadora sigue abierta (oculta) mientras suena el respaldo, para
+    // detectar cuando vuelve la señal.
+    captureShown = !noSignal && !standby;
+    captureEl = (
       <video
+        key="cam"
         ref={attachCapture}
         className="vs-video"
-        style={{
-          transform: shown.mirror ? "scaleX(-1)" : undefined,
-          ...(noSignal ? { position: "absolute", width: 2, height: 2, opacity: 0, pointerEvents: "none" } : {}),
-        }}
+        style={{ ...cropStyle(shown.capture.crop, shown.mirror), ...(captureShown ? {} : hiddenCam) }}
         muted
         playsInline
         autoPlay
         disablePictureInPicture
       />
-    ) : null;
-  if (shown.capture && !shown.capture.ndi && output && !captureDown && !noSignal) {
-    return <div className="vs-root vs-output">{captureEl}</div>;
+    );
   }
-  if (shown.capture && !shown.capture.ndi && output && (captureDown || noSignal) && shown.captureFallback === "none") {
-    return <div className="vs-root vs-black">{captureEl}</div>;
+  if (captureShown) return <div className="vs-root vs-output vs-black">{captureEl}</div>;
+  if (slateEl) {
+    return (
+      <div className="vs-root vs-black">
+        {captureEl}
+        {slateEl}
+      </div>
+    );
   }
+  if (black && output) return <div className="vs-root vs-black">{captureEl}</div>;
 
   if (shown.isVideo) {
     return (

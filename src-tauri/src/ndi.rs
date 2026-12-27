@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::settings::{VideoCrop, VideoInput};
 use libloading::Library;
 use serde::Serialize;
 
@@ -497,7 +498,7 @@ struct Latest {
     raw_seq: u64,
     /// La última imagen ya encajada al tamaño que pide FFmpeg (ancho, alto,
     /// imagen de origen): se calcula una vez y la comparten todas las salidas.
-    fit: Option<(usize, usize, u64, Arc<Vec<u8>>)>,
+    fit: Option<(usize, usize, u64, Option<VideoCrop>, Arc<Vec<u8>>)>,
     jpeg: Arc<Vec<u8>>,
     seq: u64,
     at: Option<Instant>,
@@ -727,8 +728,27 @@ fn run_jpeg(r: Arc<Receiver>) {
     }
 }
 
+/// Encuadre de cada fuente NDI (Ajustes › Vídeo). Se aplica al momento, sin
+/// reiniciar las salidas.
+static CROPS: Mutex<Vec<(String, VideoCrop)>> = Mutex::new(Vec::new());
+
+pub fn set_crops(inputs: &[VideoInput]) {
+    let list = inputs
+        .iter()
+        .filter(|i| i.kind == "ndi")
+        .filter_map(|i| Some((i.source.trim().to_string(), i.crop.active()?)))
+        .collect();
+    *CROPS.lock().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+fn crop_of(source: &str) -> Option<VideoCrop> {
+    let source = source.trim();
+    CROPS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == source).map(|c| c.1)
+}
+
 /// Encaja una imagen BGRA en `dw`x`dh` (con bandas negras), promediando 2x2.
-fn fit_bgra(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize, out: &mut Vec<u8>) {
+/// Con encuadre, la imagen ya encajada se amplía y se enseña solo su trozo.
+fn fit_bgra(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize, crop: Option<VideoCrop>, out: &mut Vec<u8>) {
     out.clear();
     out.resize(dw * dh * 4, 0);
     for px in out.chunks_exact_mut(4) {
@@ -737,18 +757,29 @@ fn fit_bgra(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize, out: &mut Ve
     if sw == 0 || sh == 0 || src.len() < sw * sh * 4 {
         return;
     }
-    let k = (dw as f64 / sw as f64).min(dh as f64 / sh as f64);
-    let tw = ((sw as f64 * k).round() as usize).clamp(1, dw);
-    let th = ((sh as f64 * k).round() as usize).clamp(1, dh);
-    let (ox, oy) = ((dw - tw) / 2, (dh - th) / 2);
-    for y in 0..th {
+    // Lienzo ampliado (vw x vh) y esquina del trozo que se ve (cx, cy).
+    let c = crop.unwrap_or_default();
+    let (vw, vh) = ((dw as f64 * c.zoom).round() as usize, (dh as f64 * c.zoom).round() as usize);
+    let (cx, cy) = (((vw - dw) as f64 * c.x).round() as usize, ((vh - dh) as f64 * c.y).round() as usize);
+    let k = (vw as f64 / sw as f64).min(vh as f64 / sh as f64);
+    let tw = ((sw as f64 * k).round() as usize).clamp(1, vw);
+    let th = ((sh as f64 * k).round() as usize).clamp(1, vh);
+    let (ox, oy) = ((vw - tw) / 2, (vh - th) / 2);
+    // Columnas y filas de la imagen ampliada que caen dentro de la salida.
+    let (x0, x1) = (cx.max(ox) - ox, (cx + dw).min(ox + tw).saturating_sub(ox));
+    let (y0, y1) = (cy.max(oy) - oy, (cy + dh).min(oy + th).saturating_sub(oy));
+    if x1 <= x0 {
+        return;
+    }
+    for y in y0..y1 {
         let sy = y * sh / th;
         let sy2 = (sy + 1).min(sh - 1);
         let r0 = &src[sy * sw * 4..(sy + 1) * sw * 4];
         let r1 = &src[sy2 * sw * 4..(sy2 + 1) * sw * 4];
-        let row = &mut out[((oy + y) * dw + ox) * 4..((oy + y) * dw + ox + tw) * 4];
-        for x in 0..tw {
-            let sx = x * sw / tw;
+        let at = (oy + y - cy) * dw + (ox + x0 - cx);
+        let row = &mut out[at * 4..(at + x1 - x0) * 4];
+        for x in 0..x1 - x0 {
+            let sx = (x0 + x) * sw / tw;
             let sx2 = (sx + 1).min(sw - 1);
             for c in 0..3 {
                 let v = r0[sx * 4 + c] as u32 + r0[sx2 * 4 + c] as u32 + r1[sx * 4 + c] as u32 + r1[sx2 * 4 + c] as u32;
@@ -1043,6 +1074,13 @@ pub fn snapshot_jpeg(src: &str) -> Option<Vec<u8>> {
     (l.seq > 0 && !l.jpeg.is_empty()).then(|| l.jpeg.as_ref().clone())
 }
 
+/// Mantiene abierta la recepción de una fuente aunque ahora no se enseñe.
+pub fn keep(source: &str) {
+    if runtime().is_ok() {
+        *receiver(source).used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+}
+
 /// Última imagen de una fuente NDI encajada en `w`x`h` (BGRA), para el
 /// realizador. None = no llega señal; Some(None) = la misma de antes.
 #[allow(clippy::option_option)]
@@ -1065,7 +1103,7 @@ pub fn fitted(source: &str, w: usize, h: usize, have: &mut u64) -> Option<Option
     }
     *have = seq;
     let mut v = Vec::new();
-    fit_bgra(&raw, sw, sh, w, h, &mut v);
+    fit_bgra(&raw, sw, sh, w, h, crop_of(source), &mut v);
     Some(Some(v))
 }
 
@@ -1132,7 +1170,7 @@ fn serve(req: tiny_http::Request) {
         let w = query_num(&url, "w").unwrap_or(1280).clamp(16, 7680) & !1;
         let h = query_num(&url, "h").unwrap_or(720).clamp(16, 4320) & !1;
         let fps = query_num(&url, "fps").unwrap_or(25).clamp(1, 120);
-        serve_raw(req, r, w, h, fps, url.contains("strict=1"));
+        serve_raw(req, &src, r, w, h, fps, url.contains("strict=1"));
         return;
     }
     // /ndi?src=… : MJPEG continuo. Se escribe directamente en el socket y se
@@ -1166,7 +1204,7 @@ fn query_num(url: &str, key: &str) -> Option<usize> {
 /// llega una nueva se repite la anterior), asi el video sale con marcas de
 /// tiempo perfectas aunque la red entregue las imagenes a destiempo. Sin
 /// JPEG de ida y vuelta: menos CPU y sin perdida.
-fn serve_raw(req: tiny_http::Request, r: Arc<Receiver>, w: usize, h: usize, fps: usize, strict: bool) {
+fn serve_raw(req: tiny_http::Request, source: &str, r: Arc<Receiver>, w: usize, h: usize, fps: usize, strict: bool) {
     let mut out = req.into_writer();
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
     if out.write_all(head.as_bytes()).and_then(|_| out.flush()).is_err() {
@@ -1176,7 +1214,7 @@ fn serve_raw(req: tiny_http::Request, r: Arc<Receiver>, w: usize, h: usize, fps:
     let opened = Instant::now();
     let mut next = Instant::now();
     let mut black: Vec<u8> = Vec::new();
-    fit_bgra(&[], 0, 0, w, h, &mut black); // negro hasta la primera imagen
+    fit_bgra(&[], 0, 0, w, h, None, &mut black); // negro hasta la primera imagen
     let mut frame: Arc<Vec<u8>> = Arc::new(black);
     let mut have = 0u64;
     loop {
@@ -1196,7 +1234,8 @@ fn serve_raw(req: tiny_http::Request, r: Arc<Receiver>, w: usize, h: usize, fps:
         }
         if seq != have && sw > 0 {
             have = seq;
-            if sw == w && sh == h && raw.len() >= w * h * 4 {
+            let crop = crop_of(source);
+            if crop.is_none() && sw == w && sh == h && raw.len() >= w * h * 4 {
                 // Del mismo tamaño: sin copiar.
                 frame = raw;
             } else {
@@ -1204,7 +1243,7 @@ fn serve_raw(req: tiny_http::Request, r: Arc<Receiver>, w: usize, h: usize, fps:
                 let cached = {
                     let l = r.latest.lock().unwrap_or_else(|e| e.into_inner());
                     match &l.fit {
-                        Some((fw, fh, fs, buf)) if *fw == w && *fh == h && *fs == seq => Some(buf.clone()),
+                        Some((fw, fh, fs, fc, buf)) if *fw == w && *fh == h && *fs == seq && *fc == crop => Some(buf.clone()),
                         _ => None,
                     }
                 };
@@ -1212,11 +1251,11 @@ fn serve_raw(req: tiny_http::Request, r: Arc<Receiver>, w: usize, h: usize, fps:
                     Some(b) => b,
                     None => {
                         let mut v = Vec::new();
-                        fit_bgra(&raw, sw, sh, w, h, &mut v);
+                        fit_bgra(&raw, sw, sh, w, h, crop, &mut v);
                         let a = Arc::new(v);
                         let mut l = r.latest.lock().unwrap_or_else(|e| e.into_inner());
                         if l.raw_seq == seq {
-                            l.fit = Some((w, h, seq, a.clone()));
+                            l.fit = Some((w, h, seq, crop, a.clone()));
                         }
                         a
                     }
@@ -1367,6 +1406,30 @@ mod tests {
     use super::*;
 
     /// El servidor entrega el estado y el MJPEG de un receptor (sin NDI real).
+    /// El encuadre enseña el trozo elegido, sin deformar.
+    #[test]
+    fn encuadre() {
+        // 4 cuadrantes: rojo, verde / azul, blanco (en el canal B, distinto).
+        let (w, h) = (64usize, 36usize);
+        let v = |x: usize, y: usize| [10u8, 80, 160, 240][(y >= h / 2) as usize * 2 + (x >= w / 2) as usize];
+        let src: Vec<u8> = (0..w * h).flat_map(|i| [v(i % w, i / w), 0, 0, 255]).collect();
+        let mut out = Vec::new();
+        for (x, y, want) in [(0.0, 0.0, 10u8), (1.0, 0.0, 80), (0.0, 1.0, 160), (1.0, 1.0, 240)] {
+            super::fit_bgra(&src, w, h, 32, 18, Some(super::VideoCrop { zoom: 2.0, x, y }), &mut out);
+            let px = |cx: usize, cy: usize| out[(cy * 32 + cx) * 4];
+            assert_eq!((px(1, 1), px(28, 15)), (want, want), "{x} {y}");
+        }
+        // Centro: los cuatro a partes iguales.
+        super::fit_bgra(&src, w, h, 32, 18, Some(super::VideoCrop { zoom: 2.0, x: 0.5, y: 0.5 }), &mut out);
+        assert_eq!((out[0], out[31 * 4], out[17 * 32 * 4], out[(18 * 32 - 1) * 4]), (10, 80, 160, 240));
+        // Cámara 4:3: con zoom suficiente desaparecen las bandas negras.
+        let sq = vec![200u8; 40 * 30 * 4];
+        super::fit_bgra(&sq, 40, 30, 32, 18, None, &mut out);
+        assert_eq!(out[0], 0);
+        super::fit_bgra(&sq, 40, 30, 32, 18, Some(super::VideoCrop { zoom: 1.4, x: 0.5, y: 0.5 }), &mut out);
+        assert!(out.chunks_exact(4).all(|p| p[0] == 200));
+    }
+
     #[test]
     fn mjpeg_server_serves_frames() {
         let r = Arc::new(Receiver::new());

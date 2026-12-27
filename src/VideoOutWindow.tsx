@@ -3,7 +3,7 @@ import { PrompterOverlay } from "./components/PrompterOverlay";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { VideoSurface, canvasUrl, type VideoState } from "./videoSurface";
+import { VideoSurface, canvasUrl, slateOf, type VideoState } from "./videoSurface";
 
 /**
  * «Lo que suena»: dibuja en un lienzo lo mismo que se ve (el video o la
@@ -79,8 +79,11 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
       const h = Math.max(180, Math.round(window.innerHeight * k)) & ~1;
       const s = source();
       const video = document.querySelector<HTMLVideoElement>("video.vs-video");
+      // Directo de un programa con su imagen: en vez de la canción.
+      const slateFile = s ? slateOf(s) : "";
+      const slate = img(slateFile);
       // Imagen fija: solo se vuelve a dibujar si cambia algo (o cada segundo)
-      if (!s?.isVideo) {
+      if (!s?.isVideo || slate) {
         const key = [
           w,
           h,
@@ -92,6 +95,7 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
           s?.title ?? "",
           s?.artist ?? "",
           s?.stationName ?? "",
+          slate ? slateFile : "",
         ].join("|");
         if (key === lastKey && performance.now() - lastSent < 1000) return;
         lastKey = key;
@@ -106,7 +110,9 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
       ctx.filter = "none";
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, w, h);
-      if (s?.isVideo) {
+      if (slate) {
+        ctx.drawImage(slate, ...fit(slate.naturalWidth, slate.naturalHeight, w, h, false));
+      } else if (s?.isVideo) {
         if (video && video.readyState >= 2 && video.videoWidth > 0) {
           ctx.drawImage(video, ...fit(video.videoWidth, video.videoHeight, w, h, false));
         }

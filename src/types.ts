@@ -706,6 +706,17 @@ export interface VideoInput {
   /** Identificador del navegador para la vista previa de una capturadora */
   deviceId?: string;
   enabled: boolean;
+  /** Encuadre: acercar y centrar la imagen (sin deformarla) */
+  crop?: VideoCrop;
+}
+
+/** Encuadre de una entrada de vídeo. */
+export interface VideoCrop {
+  /** 1 = la imagen entera; 2 = la mitad de ancho y de alto… */
+  zoom: number;
+  /** 0 = izquierda/arriba, 0,5 = centro, 1 = derecha/abajo */
+  x: number;
+  y: number;
 }
 
 /** Capturadora o dispositivo de audio de captura detectado en el equipo. */
@@ -781,6 +792,8 @@ export interface VideoScreenSettings {
   captureFallback?: "program" | "none";
   /** Encierra el ratón en el monitor de OmniCaster (Ctrl+Mayús lo libera) */
   cursorWall?: boolean;
+  /** AUTO: la cámara elegida sale con Habla abierto y se quita al cerrarlo */
+  autoTalk?: boolean;
 }
 
 export type IcecastCodec = "flac" | "aac" | "mp3" | "mp2" | "pcm";
@@ -1002,6 +1015,8 @@ export interface Program {
   genre?: string;
   /** Ruta de la imagen de portada */
   cover: string;
+  /** Imagen 1920×1080 que se emite en su directo cuando no hay señal de vídeo */
+  image?: string;
   /** Hora de inicio prevista ("22:00"); vacio = sin hora */
   startsAt: string;
   /** Horario (días, inicio y fin): dentro de él no salta «¿Sigues ahí?» */

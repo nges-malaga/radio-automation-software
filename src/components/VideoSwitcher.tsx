@@ -20,12 +20,16 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
     (input) => (input.kind === "capture" || input.kind === "ndi") && input.enabled && input.source.trim() !== "",
   );
   if (!vs?.enabled && sources.length === 0) return null;
-  const current = vs?.source === "capture" ? `capture:${vs.captureInputId ?? ""}` : "program";
+  const chosen = vs?.source === "capture" ? sources.find((i) => i.id === vs.captureInputId) : undefined;
+  // AUTO: con Habla sale la cámara elegida; sin él, el vídeo musical o la
+  // imagen del programa.
+  const auto = !!vs?.autoTalk && !!chosen;
+  const current = chosen && (!auto || settings.talkActive) ? `capture:${chosen.id}` : "program";
   const btn = (key: string, label: string, title: string, patch: Partial<VideoScreenSettings>) => (
     <button
       key={key}
       type="button"
-      className={`vsw-btn ${current === key ? "vsw-on" : ""}`}
+      className={`vsw-btn ${current === key ? "vsw-on" : auto && key === `capture:${chosen?.id}` ? "vsw-armed" : ""}`}
       aria-pressed={current === key}
       title={title}
       onClick={() => onChange(patch)}
@@ -36,12 +40,29 @@ export function VideoSwitcher({ settings, onChange, onPrompter, prompterOn }: Pr
   return (
     <div className="panel vsw" role="group" aria-label="Vídeo al aire">
       <span className="vsw-label">VÍDEO</span>
-      {btn("program", "Programa", "Lo que está sonando (vídeos y portadas)", { source: "program", captureInputId: "" })}
+      {btn("program", "Programa", "Lo que está sonando (vídeos y portadas)", { source: "program", captureInputId: "", autoTalk: false })}
       {sources.map((input) =>
         btn(`capture:${input.id}`, input.name.trim() || input.source, `${input.kind === "ndi" ? "NDI" : "Capturadora"}: ${input.source}`, {
           source: "capture",
           captureInputId: input.id,
         }),
+      )}
+      {sources.length > 0 && (
+        <button
+          type="button"
+          className={`vsw-btn vsw-auto ${auto ? "vsw-auto-on" : ""}`}
+          aria-pressed={auto}
+          title={
+            auto
+              ? "AUTO encendido: con Habla abierto sale la cámara marcada; al cerrarlo, el vídeo musical o la imagen del programa. Pulsa para quitarlo"
+              : "AUTO: que la cámara salga sola al abrir Habla y se quite al cerrarlo"
+          }
+          onClick={() =>
+            onChange(auto ? { autoTalk: false } : { autoTalk: true, source: "capture", captureInputId: (chosen ?? sources[0]).id })
+          }
+        >
+          AUTO
+        </button>
       )}
       {onPrompter && (
         <button

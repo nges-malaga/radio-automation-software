@@ -1,6 +1,6 @@
 import { ArchiveFields } from "./ArchiveFields";
 import { useRef, useState } from "react";
-import { deleteProgramCover, importProgramCover, pickAnyFolder, pickImageFile, trackUrl } from "../api";
+import { deleteProgramCover, importProgramCover, importProgramImage, pickAnyFolder, pickImageFile, trackUrl } from "../api";
 import { IconChevron, IconNote, IconPlus, IconTrash } from "../icons";
 import { LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, type Block, type LiveRecordSettings, type Program, type Settings } from "../types";
 import { Help } from "./Help";
@@ -120,12 +120,8 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
   const remove = async (program: Program) => {
     if (!window.confirm(`¿Eliminar el programa «${program.name.trim() || "sin título"}»? No se puede deshacer.`)) return;
     discard(program.id);
-    if (program.cover) {
-      try {
-        await deleteProgramCover(program.cover);
-      } catch {
-        /* la imagen ya no esta */
-      }
+    for (const file of [program.cover, program.image]) {
+      if (file) await deleteProgramCover(file).catch(() => undefined); // la imagen ya no está
     }
     const rest = programs.filter((item) => item.id !== program.id);
     onChange({
@@ -149,6 +145,30 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
       showToast("Portada guardada");
     } catch (error) {
       showToast(`No se pudo guardar la portada: ${String(error)}`);
+    }
+  };
+
+  // Imagen de pantalla: como la portada, se guarda al elegirla.
+  const setImage = (program: Program, image: string) => {
+    if (program.image && program.image !== image) void deleteProgramCover(program.image).catch(() => undefined);
+    update(program.id, { image });
+    setDrafts((prev) => (prev.has(program.id) ? new Map(prev).set(program.id, { ...prev.get(program.id)!, image }) : prev));
+  };
+  const pickScreen = async (program: Program) => {
+    try {
+      const picked = await pickImageFile("Imagen de pantalla del programa (1920×1080)", ["png", "jpg", "jpeg", "webp"]);
+      if (!picked) return;
+      const { path, width, height } = await importProgramImage(picked);
+      setImage(program, path);
+      showToast(
+        !width || (width === 1920 && height === 1080)
+          ? "Imagen de pantalla guardada"
+          : width < 1920 && height < 1080
+            ? `La imagen es de ${width}×${height}: se ha ampliado a 1920×1080 y puede verse borrosa`
+            : `Imagen de pantalla guardada (de ${width}×${height} a 1920×1080)`,
+      );
+    } catch (error) {
+      showToast(`No se pudo guardar la imagen: ${String(error)}`);
     }
   };
 
@@ -504,6 +524,30 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                         ))}
                       </select>
                     </label>
+                    <div className="field prog-screen">
+                      <span className="field-label">
+                        Imagen de pantalla (1920×1080){" "}
+                        <Help>
+                          Con este programa en directo, sale en la emisión de vídeo en lugar de la canción que suena
+                          cuando no hay cámara ni vídeo musical.
+                        </Help>
+                      </span>
+                      <div className="prog-screen-row">
+                        {program.image ? (
+                          <img src={trackUrl({ file: program.image })} alt="Imagen de pantalla del programa" />
+                        ) : (
+                          <span className="prog-screen-empty">Sin imagen</span>
+                        )}
+                        <button type="button" className="btn btn-sm" onClick={() => void pickScreen(program)}>
+                          {program.image ? "Cambiar…" : "Elegir imagen…"}
+                        </button>
+                        {program.image && (
+                          <button type="button" className="btn btn-sm" onClick={() => setImage(program, "")}>
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <div className="prog-save">
                       <button type="button" className="btn btn-sm btn-accent" disabled={!dirty(program)} onClick={() => save(program)}>
                         Guardar

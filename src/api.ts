@@ -381,6 +381,11 @@ export function importProgramCover(path: string): Promise<string> {
   return invoke<string>("import_program_cover", { path });
 }
 
+/** Guarda la imagen de pantalla (1920×1080) de un programa; width/height: lo que medía. */
+export function importProgramImage(path: string): Promise<{ path: string; width: number; height: number }> {
+  return invoke("import_program_image", { path });
+}
+
 export function deleteProgramCover(path: string): Promise<void> {
   return invoke("delete_program_cover", { path });
 }

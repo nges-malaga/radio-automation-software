@@ -30,6 +30,8 @@ use tauri::{AppHandle, Listener};
 struct Capture {
     source: String,
     ndi: Option<String>,
+    /// Preparada pero sin salir (AUTO con Habla cerrado)
+    standby: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -48,6 +50,8 @@ struct Scene {
     station_name: String,
     capture: Option<Capture>,
     capture_fallback: Option<String>,
+    /// Imagen del programa en directo: sale cuando no hay señal de vídeo
+    program_image: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -532,6 +536,67 @@ fn draw_card(s: &Scene, kind: Kind, w: usize, h: usize) -> Vec<u8> {
     to_yuv(img.as_raw(), w, h, 0, 2)
 }
 
+/// Imagen del programa a pantalla completa (entera, sin recortar).
+fn draw_slate(src: &RgbaImage, w: usize, h: usize) -> Vec<u8> {
+    let mut img = RgbaImage::from_pixel(w as u32, h as u32, image::Rgba([0, 0, 0, 255]));
+    let fitted = if (src.width() as usize, src.height() as usize) == (w, h) { src.clone() } else { resize_contain(src, w as u32, h as u32) };
+    paste(&mut img, &fitted, (w as i32 - fitted.width() as i32) / 2, (h as i32 - fitted.height() as i32) / 2, 0.0, 1.0);
+    to_yuv(img.as_raw(), w, h, 0, 2)
+}
+
+/// Encajada entera en `w`x`h`, con buena calidad.
+fn resize_contain(src: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    let k = (w as f64 / src.width() as f64).min(h as f64 / src.height() as f64);
+    let size = |v: u32, max: u32| ((v as f64 * k).round() as u32).clamp(1, max);
+    image::imageops::resize(src, size(src.width(), w), size(src.height(), h), FilterType::Lanczos3)
+}
+
+/// Guarda en `dir` la imagen de pantalla de un programa, a 1920×1080.
+/// Devuelve dónde y el tamaño original.
+pub fn import_slate(src: &std::path::Path, dir: &std::path::Path, stamp: u64) -> Result<(std::path::PathBuf, u32, u32), String> {
+    use image::ImageDecoder;
+    const W: u32 = 1920;
+    const H: u32 = 1080;
+    if !src.is_file() {
+        return Err("La imagen no existe".into());
+    }
+    let bad = |e: image::ImageError| format!("No se puede leer la imagen: {e}");
+    let reader = image::ImageReader::open(src).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
+    let ext = match reader.format() {
+        Some(image::ImageFormat::Png) => "png",
+        Some(image::ImageFormat::Jpeg) => "jpg",
+        Some(image::ImageFormat::WebP) => "webp",
+        _ => return Err("Formato de imagen no soportado (png, jpg o webp)".into()),
+    };
+    let mut dec = reader.into_decoder().map_err(bad)?;
+    // Las fotos de móvil llegan tumbadas, con el giro apuntado aparte.
+    let turn = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(dec).map_err(bad)?;
+    img.apply_orientation(turn);
+    let img = img.to_rgba8();
+    let (w, h) = img.dimensions();
+    if (w, h) == (W, H) && turn == image::metadata::Orientation::NoTransforms {
+        let dest = dir.join(format!("{stamp}-pantalla.{ext}"));
+        std::fs::copy(src, &dest).map_err(|e| format!("No se pudo copiar la imagen: {e}"))?;
+        return Ok((dest, w, h));
+    }
+    let mut out = RgbaImage::from_pixel(W, H, image::Rgba([0, 0, 0, 255]));
+    let fitted = resize_contain(&img, W, H);
+    if fitted.dimensions() != (W, H) {
+        let small = image::imageops::blur(&cover_fit(&img, 96, 54), 3.0);
+        let big = image::imageops::resize(&small, W, H, FilterType::CatmullRom);
+        for (d, p) in out.pixels_mut().zip(big.pixels()) {
+            for k in 0..3 {
+                d[k] = (p[k] as f32 * 0.4 * p[3] as f32 / 255.0) as u8;
+            }
+        }
+    }
+    paste(&mut out, &fitted, (W as i32 - fitted.width() as i32) / 2, (H as i32 - fitted.height() as i32) / 2, 0.0, 1.0);
+    let dest = dir.join(format!("{stamp}-pantalla.png"));
+    image::DynamicImage::ImageRgba8(out).to_rgb8().save_with_format(&dest, image::ImageFormat::Png).map_err(|e| format!("No se pudo guardar la imagen: {e}"))?;
+    Ok((dest, w, h))
+}
+
 /// Rótulos sobre un vídeo: ficha abajo a la izquierda y logo arriba a la derecha.
 fn draw_overlay(s: &Scene, w: usize, h: usize) -> Vec<Patch> {
     let (fw, fh) = (w as f32, h as f32);
@@ -728,6 +793,8 @@ struct Work {
     /// Falló con la gráfica: se descodifica con el procesador
     soft: bool,
     dead_file: String,
+    /// Imagen de programa que no se pudo leer
+    bad_slate: String,
     /// Último fotograma limpio del vídeo (los rótulos van aparte)
     clean: Option<Vec<u8>>,
     cam: Option<Decoder>,
@@ -744,7 +811,13 @@ impl Work {
             self.dec = None;
             self.cam = None;
         }
-        if let Some(c) = &s.capture {
+        // Prioridad: cámara, vídeo musical, imagen del programa, canción.
+        let standby = s.capture.as_ref().filter(|c| c.standby);
+        if let Some(name) = standby.and_then(|c| c.ndi.as_deref()).filter(|n| !n.is_empty()) {
+            // Se sigue recibiendo para que al abrir Habla salga al instante.
+            crate::ndi::keep(name);
+        }
+        if let Some(c) = s.capture.as_ref().filter(|c| !c.standby) {
             if let Some(name) = c.ndi.as_deref().filter(|n| !n.is_empty()) {
                 self.cam = None;
                 if let Some(r) = crate::ndi::fitted(name, w, h, &mut self.ndi_seq) {
@@ -755,6 +828,11 @@ impl Work {
                 self.forget();
                 return r;
             }
+            if !s.is_video || s.capture_fallback.as_deref() == Some("none") {
+                if let Some(f) = self.slate(s, w, h) {
+                    return f;
+                }
+            }
             if s.capture_fallback.as_deref() == Some("none") {
                 self.forget();
                 self.card_key = "negro".into();
@@ -763,6 +841,11 @@ impl Work {
         } else {
             self.cam = None;
             self.cam_at = None;
+            if !s.is_video {
+                if let Some(f) = self.slate(s, w, h) {
+                    return f;
+                }
+            }
         }
         if s.is_video && self.dead_file != s.file {
             return self.video(s, kind, w, h, fps);
@@ -777,6 +860,26 @@ impl Work {
             return Some(f);
         }
         None
+    }
+
+    /// Imagen del programa. None = no tiene o no se puede leer (sigue el
+    /// respaldo de siempre); Some(None) = ya está puesta.
+    #[allow(clippy::option_option)]
+    fn slate(&mut self, s: &Scene, w: usize, h: usize) -> Option<Option<Frame>> {
+        if s.program_image.is_empty() || self.bad_slate == s.program_image {
+            return None;
+        }
+        let key = format!("imagen|{}", s.program_image);
+        if key == self.card_key {
+            return Some(None);
+        }
+        let Some(img) = load_image(&s.program_image) else {
+            self.bad_slate = s.program_image.clone();
+            return None;
+        };
+        self.forget();
+        self.card_key = key;
+        Some(Some(Arc::new(draw_slate(&img, w, h))))
     }
 
     /// Al volver a la carátula o al vídeo hay que ponerlos otra vez.
@@ -1033,6 +1136,44 @@ mod tests {
         assert!(f[..640 * 360].iter().any(|v| *v > 200));
         // Arriba del todo no se toca nada.
         assert!(f[..640 * 100].iter().all(|v| *v == 16));
+    }
+
+    #[test]
+    fn imagen_del_programa() {
+        let dir = std::env::temp_dir().join(format!("oc-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Cuadrada y pequeña: se guarda a 1080p, entera y centrada.
+        let src = dir.join("a.png");
+        RgbaImage::from_pixel(400, 400, image::Rgba([255, 255, 255, 255])).save(&src).unwrap();
+        let (p, w, h) = import_slate(&src, &dir, 1).unwrap();
+        assert_eq!((w, h), (400, 400));
+        let saved = load_image(&p.display().to_string()).unwrap();
+        assert_eq!(saved.dimensions(), (1920, 1080));
+        assert_eq!(saved.get_pixel(960, 5)[0], 255);
+        assert!(saved.get_pixel(20, 540)[0] < 120);
+        // La que ya es 1080p no se toca.
+        let hd = dir.join("b.png");
+        RgbaImage::from_pixel(1920, 1080, image::Rgba([255, 255, 255, 255])).save(&hd).unwrap();
+        let (q, ..) = import_slate(&hd, &dir, 2).unwrap();
+        assert_eq!(std::fs::read(&hd).unwrap(), std::fs::read(&q).unwrap());
+
+        let mut s = scene();
+        s.program_image = q.display().to_string();
+        let white = |f: &Frame| f[..64 * 36].iter().all(|v| *v >= 234);
+        let mut wk = Work::default();
+        // Audio: la imagen en lugar de la canción, y no se repite el trabajo.
+        assert!(white(&wk.step(&s, Kind::Program, 64, 36, 25).unwrap()));
+        assert!(wk.step(&s, Kind::Program, 64, 36, 25).is_none());
+        // Cámara sin señal con respaldo «negro»: también la imagen.
+        s.capture = Some(Capture { source: "cam".into(), ..Default::default() });
+        s.capture_fallback = Some("none".into());
+        assert!(white(&Work::default().step(&s, Kind::Program, 64, 36, 25).unwrap()));
+        // Sin imagen (o si el archivo ya no está): lo de siempre.
+        s.program_image = dir.join("no.png").display().to_string();
+        assert!(Work::default().step(&s, Kind::Program, 64, 36, 25).unwrap()[0] == 16);
+        s.capture = None;
+        assert!(!white(&Work::default().step(&s, Kind::Program, 64, 36, 25).unwrap()));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Vídeo real: sale el fotograma del segundo pedido.

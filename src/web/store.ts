@@ -584,6 +584,7 @@ const commands: Record<string, (a: Args) => unknown | Promise<unknown>> = {
   get_settings: () => settingsNow(),
   // La portada ya está en la nube: se usa tal cual (no hay carpeta que copiar).
   import_program_cover: (a) => str(a.path),
+  import_program_image: (a) => ({ path: str(a.path), width: 0, height: 0 }),
   delete_program_cover: () => undefined,
   save_settings: (a) => saveSettings(a.settings as Settings),
 };

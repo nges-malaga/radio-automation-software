@@ -39,6 +39,8 @@ pub struct VideoScreenSettings {
     pub capture_fallback: String,
     /// Encierra el raton en el monitor de OmniCaster (Ctrl+Mayus lo libera)
     pub cursor_wall: bool,
+    /// La camara sale sola con Habla y se quita al cerrarlo
+    pub auto_talk: bool,
 }
 
 impl Default for VideoScreenSettings {
@@ -52,6 +54,7 @@ impl Default for VideoScreenSettings {
             mirror: false,
             capture_fallback: "program".into(),
             cursor_wall: false,
+            auto_talk: false,
         }
     }
 }
@@ -374,6 +377,8 @@ pub struct Program {
     pub genre: String,
     /// Ruta de la imagen de portada
     pub cover: String,
+    /// Imagen 16:9 que se emite en su directo cuando no hay señal de vídeo
+    pub image: String,
     /// Hora de inicio prevista ("22:00"); vacio = sin hora
     pub starts_at: String,
     pub enabled: bool,
@@ -948,6 +953,34 @@ pub struct VideoInput {
     /// Identificador del navegador para previsualizar una capturadora
     pub device_id: String,
     pub enabled: bool,
+    /// Encuadre: acercar y centrar la imagen que entra
+    pub crop: VideoCrop,
+}
+
+/// Encuadre de una entrada: qué parte de la imagen se usa. Al ser el mismo
+/// aumento a lo ancho y a lo alto, no se deforma.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VideoCrop {
+    /// 1 = entera; 2 = la mitad de ancho y de alto…
+    pub zoom: f64,
+    /// Dónde cae el recorte: 0 = izquierda/arriba, 0,5 = centro, 1 = derecha/abajo
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Default for VideoCrop {
+    fn default() -> Self {
+        Self { zoom: 1.0, x: 0.5, y: 0.5 }
+    }
+}
+
+impl VideoCrop {
+    /// Valores válidos; None = la imagen entera.
+    pub fn active(&self) -> Option<VideoCrop> {
+        let ok = |v: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.5 };
+        (self.zoom.is_finite() && self.zoom > 1.001).then(|| VideoCrop { zoom: self.zoom.min(8.0), x: ok(self.x), y: ok(self.y) })
+    }
 }
 
 impl Default for VideoInput {
@@ -959,6 +992,7 @@ impl Default for VideoInput {
             source: String::new(),
             device_id: String::new(),
             enabled: true,
+            crop: VideoCrop::default(),
         }
     }
 }
@@ -1339,12 +1373,14 @@ pub(crate) fn read_settings(data_dir: &PathBuf) -> Settings {
         .unwrap_or_default();
     crate::ndi::set_limits(s.video.max_height, s.video.ndi_low_bandwidth);
     set_media_rules(&s.media_types);
+    crate::ndi::set_crops(&s.video.inputs);
     s
 }
 
 fn write_settings(data_dir: &PathBuf, s: &Settings) -> Result<(), String> {
     crate::ndi::set_limits(s.video.max_height, s.video.ndi_low_bandwidth);
     set_media_rules(&s.media_types);
+    crate::ndi::set_crops(&s.video.inputs);
     let json = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
     std::fs::write(data_dir.join(SETTINGS_FILE), json).map_err(|e| e.to_string())
 }
@@ -1448,6 +1484,24 @@ pub fn import_program_cover(state: State<'_, AppState>, path: String) -> Result<
     let dest = dir.join(format!("{stamp}-{stem}.{ext}"));
     std::fs::copy(&src, &dest).map_err(|e| format!("No se pudo copiar la portada: {e}"))?;
     Ok(dest.to_string_lossy().into_owned())
+}
+
+/// Imagen de pantalla de un programa: se guarda a 1920×1080. La que ya mide eso
+/// se copia tal cual; si no, se encaja entera sobre su propio fondo difuminado.
+/// Devuelve la ruta y el tamaño que traía.
+#[tauri::command(async)]
+pub fn import_program_image(state: State<'_, AppState>, path: String) -> Result<ProgramImage, String> {
+    let dir = state.data_dir.join("programs");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo preparar la carpeta: {e}"))?;
+    let (path, width, height) = crate::vrender::import_slate(std::path::Path::new(path.trim()), &dir, now_epoch())?;
+    Ok(ProgramImage { path: path.to_string_lossy().into_owned(), width, height })
+}
+
+#[derive(Serialize)]
+pub struct ProgramImage {
+    path: String,
+    width: u32,
+    height: u32,
 }
 
 /// Borra la portada de un programa (solo dentro de la carpeta de la app).

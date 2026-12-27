@@ -3185,7 +3185,13 @@ export default function App() {
     if (outs.length === 0) return "";
     return JSON.stringify({
       outs,
-      inputs: v.inputs,
+      // El encuadre se aplica solo, sin reiniciar, salvo si la salida abre
+      // ella misma la cámara.
+      inputs: v.inputs.map((i) =>
+        i.kind !== "ndi" && outs.some((o) => o.videoInputId === i.id || o.fallbackVideoInputId === i.id)
+          ? i
+          : { ...i, crop: undefined },
+      ),
       maxHeight: v.maxHeight,
       ndiLow: v.ndiLowBandwidth,
       ndiFfmpeg: v.ndiFfmpegPath,
@@ -4697,6 +4703,10 @@ export default function App() {
     const s = settingsRef.current;
     const vs = s.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
     let program: VideoState | null = null;
+    // Programa en directo con su imagen: sale cuando no hay señal de vídeo.
+    const onAirProgram = s.liveMode ? s.programs?.find((p) => p.id === s.liveProgramId) : undefined;
+    const programImage = onAirProgram?.image ?? "";
+    const slate = { programImage };
     const lr = liveRunRef.current;
     if (lr) {
       program = {
@@ -4741,8 +4751,11 @@ export default function App() {
           item.source.trim() !== "",
       );
       if (input) {
+        // AUTO: la cámara solo sale con Habla abierto (cerrado, queda preparada).
+        const standby = !!vs.autoTalk && !s.talkActive;
         const base: VideoState =
-          program ?? {
+          (program && { ...program, ...slate }) ?? {
+            ...slate,
             trackId: `capture:${input.id}`,
             file: "",
             isVideo: false,
@@ -4757,18 +4770,35 @@ export default function App() {
           };
         return {
           ...base,
-          trackId: `capture:${input.id}`,
+          trackId: standby ? base.trackId : `capture:${input.id}`,
           programTrackId: program?.trackId ?? "",
           mirror: vs.mirror ?? false,
           captureFallback: vs.captureFallback === "none" ? "none" : "program",
           capture:
             input.kind === "ndi"
-              ? { source: input.source, ndi: input.source }
-              : { source: input.source, deviceId: input.deviceId },
+              ? { source: input.source, ndi: input.source, crop: input.crop, standby }
+              : { source: input.source, deviceId: input.deviceId, crop: input.crop, standby },
         };
       }
     }
-    return program;
+    if (program) return { ...program, ...slate };
+    // Directo sin música puesta (solo hablan): la imagen del programa.
+    return onAirProgram && programImage
+      ? {
+          ...slate,
+          trackId: `program:${onAirProgram.id}`,
+          file: "",
+          isVideo: false,
+          pos: 0,
+          playing: false,
+          title: onAirProgram.name,
+          artist: onAirProgram.subtitle,
+          cover: onAirProgram.cover,
+          audioMode: vs.audioMode,
+          logo: s.logoPath ?? "",
+          stationName: s.radioName ?? "",
+        }
+      : null;
   }, []);
   // Ventana de video: se abre/cierra con el ajuste y recibe el estado 5 veces por segundo.
   const videoScreen = settings.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
@@ -5125,7 +5155,7 @@ export default function App() {
       stream: { audioOn: audioStreamRunning, videoOn: videoStreamRunning, audioReady: audioStreamReady, videoReady: videoStreamReady, busy: streamBusy },
       video: {
         sources: [{ key: "program", label: "Programa" }, ...videoSources.map((i) => ({ key: `capture:${i.id}`, label: i.name.trim() || i.source }))],
-        current: vsNow?.source === "capture" ? `capture:${vsNow.captureInputId ?? ""}` : "program",
+        current: vsNow?.source === "capture" && (!vsNow.autoTalk || settings.talkActive) ? `capture:${vsNow.captureInputId ?? ""}` : "program",
         monitor: !!vsNow?.enabled,
       },
       mixer: settings.mixerChannels ?? [],
@@ -5234,7 +5264,7 @@ export default function App() {
     };
     // pos.cur no entra: el móvil avanza la barra solo (se reenvía cada 10 s).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobileCfg?.enabled, deckRow, nextRow, rows, playingRow, paused, posTotal, nextPick, active, autoIds, autopilotOn, audioStreamRunning, videoStreamRunning, audioStreamReady, videoStreamReady, streamBusy, streamStatus, settings.video, vsNow, settings.mixerChannels, settings.radioName, settings.events, settings.campaigns, settings.programs, mobileUpd, settings.pastVisible, blocks, playlists, libraryHits, settings.streaming, settings.mixerBuses, settings.masterVolume, settings.defaultBlockId, rotationValue, activeAutoEvent, settings.audioDevices, mDiag, blockCounts, aiRemote, settings.ai, settings.energyCurve, enrichSt]);
+  }, [mobileCfg?.enabled, deckRow, nextRow, rows, playingRow, paused, posTotal, nextPick, active, autoIds, autopilotOn, audioStreamRunning, videoStreamRunning, audioStreamReady, videoStreamReady, streamBusy, streamStatus, settings.video, vsNow, settings.talkActive, settings.mixerChannels, settings.radioName, settings.events, settings.campaigns, settings.programs, mobileUpd, settings.pastVisible, blocks, playlists, libraryHits, settings.streaming, settings.mixerBuses, settings.masterVolume, settings.defaultBlockId, rotationValue, activeAutoEvent, settings.audioDevices, mDiag, blockCounts, aiRemote, settings.ai, settings.energyCurve, enrichSt]);
   const mobileUpdRef = useRef(mobileUpd);
   mobileUpdRef.current = mobileUpd;
   const mobileSnapRef = useRef(mobileSnapshot);
@@ -5416,7 +5446,7 @@ export default function App() {
       case "video": {
         const key = String(c.key ?? "");
         const vs = s.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
-        if (key === "program") updateSettings({ ...s, videoScreen: { ...vs, source: "program", captureInputId: "" } });
+        if (key === "program") updateSettings({ ...s, videoScreen: { ...vs, source: "program", captureInputId: "", autoTalk: false } });
         else if (key.startsWith("capture:")) updateSettings({ ...s, videoScreen: { ...vs, source: "capture", captureInputId: key.slice(8) } });
         break;
       }

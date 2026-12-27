@@ -542,6 +542,7 @@ pub fn stream_start(
                         arg("bgra"),
                         arg("pipe:1"),
                     ]);
+                    let args = merge_vf(args);
                     let out = NdiOut { name: ndi_name, width: w, height: h, fps };
                     let restart = Restart::new(
                         Spec {
@@ -2113,7 +2114,9 @@ fn rtmp_args(
             .map(|audio| same_capture_name(audio, &input.source))
             .unwrap_or(false);
     let video_args = if audio_in_video {
-        capture_input_args_with_audio(&input.source)?
+        let mut args = capture_input_args_with_audio(&input.source)?;
+        args.extend(crop_filter(input, width, height).into_iter().flat_map(|f| [arg("-vf"), f]));
+        args
     } else {
         video_input_args(input, ndi_device, (width, height, fps))?
     };
@@ -2157,7 +2160,9 @@ fn whip_args(
             .map(|audio| same_capture_name(audio, &input.source))
             .unwrap_or(false);
     let video_args = if audio_in_video {
-        capture_input_args_with_audio(&input.source)?
+        let mut args = capture_input_args_with_audio(&input.source)?;
+        args.extend(crop_filter(input, width, height).into_iter().flat_map(|f| [arg("-vf"), f]));
+        args
     } else {
         video_input_args(input, ndi_device, (width, height, fps))?
     };
@@ -2281,7 +2286,7 @@ fn rtmp_args_for_video(
         args.extend([arg("-flvflags"), arg("no_duration_filesize")]);
     }
     args.push(url.to_string());
-    Ok(args)
+    Ok(merge_vf(args))
 }
 
 /// Segundos con decimales razonables para un filtro de FFmpeg.
@@ -2334,7 +2339,7 @@ fn ndi_args(
     args.extend([arg("-ac"), arg("2")]);
     args.extend([arg("-f"), arg(device)]);
     args.push(name.to_string());
-    Ok(args)
+    Ok(merge_vf(args))
 }
 
 fn video_output_args(
@@ -2380,7 +2385,7 @@ fn video_output_args_for_source(
         }
         other => return Err(format!("salida de vídeo desconocida: {other}")),
     }
-    Ok(args)
+    Ok(merge_vf(args))
 }
 
 /// Entrada de vídeo que se emite: la elegida para la pantalla externa o, si
@@ -2405,8 +2410,52 @@ fn pick_video_input<'a>(
         .ok_or_else(|| "no hay una entrada de vídeo activa".to_string())
 }
 
+/// Filtro del encuadre de una entrada para una salida de `w`x`h`: encaja la
+/// imagen ampliada y recorta el trozo elegido (igual que la vista previa).
+fn crop_filter(input: &VideoInput, w: u32, h: u32) -> Option<String> {
+    let c = input.crop.active()?;
+    let (w, h) = (even_size(w, 16), even_size(h, 16));
+    let big = |v: u32| (((v as f64 * c.zoom / 2.0).round() as u32) * 2).max(v);
+    let (vw, vh) = (big(w), big(h));
+    let at = |total: u32, size: u32, k: f64| (((total - size) as f64 * k / 2.0).round() as u32) * 2;
+    Some(format!(
+        "scale={vw}:{vh}:force_original_aspect_ratio=decrease,pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2,crop={w}:{h}:{}:{},setsar=1",
+        at(vw, w, c.x),
+        at(vh, h, c.y)
+    ))
+}
+
+/// Junta los «-vf» repartidos por los argumentos en uno solo, detrás de la
+/// última entrada (FFmpeg solo hace caso del último).
+pub(crate) fn merge_vf(mut args: Vec<String>) -> Vec<String> {
+    let mut filters = Vec::new();
+    while let Some(i) = args.iter().position(|a| a == "-vf") {
+        args.remove(i);
+        if i < args.len() {
+            filters.push(args.remove(i));
+        }
+    }
+    if !filters.is_empty() {
+        let at = args.iter().rposition(|a| a == "-i").map(|i| (i + 2).min(args.len())).unwrap_or(0);
+        args.splice(at..at, [arg("-vf"), filters.join(",")]);
+    }
+    args
+}
+
 /// `fmt`: ancho, alto y fps de la salida (las fuentes NDI ya llegan asi).
+/// Puede acabar con el «-vf» del encuadre: quien los usa pasa por `merge_vf`.
 fn video_input_args(input: &VideoInput, ndi_device: Option<&str>, fmt: (u32, u32, u32)) -> Result<Vec<String>, String> {
+    let mut args = video_source_args(input, ndi_device, fmt)?;
+    // Con el NDI Runtime ya llega encuadrada (se puede mover en antena).
+    if input.kind != "ndi" || crate::ndi::runtime().is_err() {
+        if let Some(f) = crop_filter(input, fmt.0, fmt.1) {
+            args.extend([arg("-vf"), f]);
+        }
+    }
+    Ok(args)
+}
+
+fn video_source_args(input: &VideoInput, ndi_device: Option<&str>, fmt: (u32, u32, u32)) -> Result<Vec<String>, String> {
     let source = input.source.trim();
     if source.is_empty() {
         return Err("la entrada de vídeo no tiene fuente".to_string());
@@ -3201,12 +3250,29 @@ mod tests {
             source: "CAMARA A".to_string(),
             device_id: String::new(),
             enabled: true,
+            crop: Default::default(),
         };
         assert!(video_input_args(&input, None, (1280, 720, 25)).is_err());
         let args = video_input_args(&input, Some("libndi_newtek"), (1280, 720, 25)).expect("argumentos");
         assert!(args.windows(2).any(|pair| pair == ["-f", "libndi_newtek"]));
     }
 
+
+    #[test]
+    fn encuadre_de_una_entrada() {
+        let mut input = VideoInput { kind: "rtmp".into(), source: "rtmp://x/y".into(), ..Default::default() };
+        assert!(crop_filter(&input, 1280, 720).is_none());
+        input.crop = crate::settings::VideoCrop { zoom: 2.0, x: 1.0, y: 0.0 };
+        let f = crop_filter(&input, 1280, 720).unwrap();
+        assert!(f.contains("scale=2560:1440") && f.contains("crop=1280:720:1280:0"), "{f}");
+        // Con retardo de vídeo: un solo «-vf», con los dos filtros y tras las entradas.
+        let video = video_input_args(&input, None, (1280, 720, 25)).unwrap();
+        let args = rtmp_args_for_video(video, "rtmp://a/b", 1280, 720, 25, 3000, 2, None, false, 500, false).unwrap();
+        assert_eq!(args.iter().filter(|a| *a == "-vf").count(), 1);
+        let i = args.iter().position(|a| a == "-vf").unwrap();
+        assert!(args[i + 1].starts_with("scale=2560") && args[i + 1].ends_with("setpts=PTS+0.5/TB"), "{}", args[i + 1]);
+        assert!(args.iter().rposition(|a| a == "-i").unwrap() < i);
+    }
 
     fn lavfi(secs: u32) -> Vec<String> {
         ["-hide_banner", "-loglevel", "warning", "-re", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=10", "-t", &secs.to_string(), "-f", "null", "-"]

@@ -13,6 +13,7 @@ import { listMonitors, type MonitorInfo } from "../bridge";
 import { IS_LINUX, NDI_LICENSE, confirmAsk, listVideoCaptureDevices, pickFfmpegFile, ndiNative, probeNdi } from "../api";
 import { DEFAULT_SETTINGS } from "../types";
 import { VideoOutputsEditor } from "./StreamingTab";
+import { CropEditor } from "./CropEditor";
 import { Help } from "./Help";
 
 interface Props {
@@ -65,6 +66,8 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
 
   const vs = settings.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
   const setVs = (patch: Partial<typeof vs>) => onChange({ ...settings, videoScreen: { ...vs, ...patch } });
+  // Entrada con el encuadre abierto
+  const [cropId, setCropId] = useState("");
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [ndi, setNdi] = useState<NdiProbe | null>(null);
   const [ndiBusy, setNdiBusy] = useState(false);
@@ -227,7 +230,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
               value={screenValue}
               onChange={(e) => {
                 const value = e.target.value;
-                if (value === "program") setVs({ source: "program", captureInputId: "" });
+                if (value === "program") setVs({ source: "program", captureInputId: "", autoTalk: false });
                 else setVs({ source: "capture", captureInputId: value.slice("capture:".length) });
               }}
             >
@@ -265,6 +268,12 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
           Pared del ratón: que no se escape a este monitor (mantén Ctrl+Mayús para cruzar)
         </label>
         {vs.source === "capture" && (
+          <label className="check-field">
+            <input type="checkbox" checked={!!vs.autoTalk} onChange={(e) => setVs({ autoTalk: e.target.checked })} />
+            Automático con Habla (botón AUTO): la cámara sale al abrirlo y se quita al cerrarlo
+          </label>
+        )}
+        {vs.source === "capture" && (
           <label className="field">
             <span className="field-label">Respaldo si la capturadora no tiene señal</span>
             <select
@@ -277,7 +286,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             <Help>
               Si la capturadora se desconecta, deja de mandar imagen o da negro más de 3 s, se pasa solo a lo que suena y
               vuelve en cuanto llega imagen. Las salidas de Streaming que emiten «la pantalla de emisión» llevan este mismo
-              respaldo.
+              respaldo. Con un programa en directo que tenga su imagen de pantalla (Ajustes › Programas), sale esa imagen.
             </Help>
           </label>
         )}
@@ -390,7 +399,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                       value={ch.source}
                       onChange={(e) => {
                         const device = videoCaptureDevices.find((item) => item.id === e.target.value);
-                        updateInput(ch.id, { source: e.target.value, deviceId: device?.deviceId ?? "" });
+                        updateInput(ch.id, { source: e.target.value, deviceId: device?.deviceId ?? "", crop: undefined });
                       }}
                     >
                       <option value="">
@@ -444,6 +453,23 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
                   onChange={(e) => updateInput(ch.id, { source: e.target.value })}
                 />
               </label>
+            )}
+            {(ch.kind === "capture" || ch.kind === "ndi") && ch.source && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm crop-toggle"
+                  aria-expanded={cropId === ch.id}
+                  onClick={() => setCropId(cropId === ch.id ? "" : ch.id)}
+                >
+                  {cropId === ch.id
+                    ? "Cerrar encuadre"
+                    : (ch.crop?.zoom ?? 1) > 1.001
+                      ? `Encuadre · ${Math.round((ch.crop?.zoom ?? 1) * 100)} %`
+                      : "Encuadre (recortar la imagen)"}
+                </button>
+                {cropId === ch.id && <CropEditor input={ch} onChange={(crop) => updateInput(ch.id, { crop })} />}
+              </>
             )}
           </div>
         ))}
