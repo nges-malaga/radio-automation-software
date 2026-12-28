@@ -1,3 +1,6 @@
+import { callMain } from "../bridge";
+import { SceneBar } from "./SceneBar";
+import { currentScene, withDuck } from "../talkScenes";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MobileSettings, Settings, TalkSettings } from "../types";
@@ -149,6 +152,12 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
   const toggle = (list: string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
   const active = !!settings.talkActive;
   const ready = t.mics.length > 0 && t.music.length > 0;
+  const scene = currentScene(settings);
+  const strips = [
+    ...chans.map((c) => ({ key: `ch:${c.id}`, name: c.name || "Canal" })),
+    ...buses.map((b) => ({ key: `bus:${b.id}`, name: `Bus ${b.name}` })),
+  ];
+  const base0 = [...t.mics.map((id) => `ch:${id}`), ...t.music];
   const pin = settings.mobile?.pin || "TU-PIN";
   const [test, setTest] = useState<Record<string, string>>({});
   const [shelly, setShelly] = useState("");
@@ -180,7 +189,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
       <section className="talk-card">
         <h4>
           1 · Canales de micro{" "}
-          <Help>Se les quita el silencio (MUTE) al pulsar HABLAR, y se les vuelve a poner al cerrar. Los que ya estaban abiertos se quedan como estaban.</Help>
+          <Help>Se les quita el silencio (MUTE) al pulsar HABLAR. Al cerrar vuelven a como estaban en la escena HABLAR OFF.</Help>
         </h4>
         <div className="talk-chips">
           {chans.length === 0 && <span className="hint">No hay canales en la consola.</span>}
@@ -195,7 +204,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
       <section className="talk-card">
         <h4>
           2 · Ducking de la música{" "}
-          <Help>El canal del reproductor o, si la música va por un bus, ese bus. Baja con el fundido y vuelve exactamente a su nivel.</Help>
+          <Help>El canal del reproductor o, si la música va por un bus, ese bus. Baja con el fundido y vuelve al nivel de la escena HABLAR OFF.</Help>
         </h4>
         <div className="talk-chips">
           {chans.map((c) => (
@@ -213,13 +222,13 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
           <label>
             <span>
               Atenuación <b>{t.duckDb} dB</b>{" "}
-              <Help>Habitual para locución sobre música: de −12 a −20 dB. A −40 dB queda prácticamente en silencio.</Help>
+              <Help>Cuánto baja la música en la escena HABLAR ON. Habitual: de −12 a −20 dB. Si después mueves el fader con HABLAR abierto, se guarda ese nivel; al tocar este control se vuelve a calcular.</Help>
             </span>
-            <input type="range" min={-40} max={-6} step={1} value={t.duckDb} onChange={(e) => set({ duckDb: Number(e.target.value) })} />
+            <input type="range" min={-40} max={-6} step={1} value={t.duckDb} onChange={(e) => onChange(withDuck({ ...settings, talk: t }, Number(e.target.value)))} />
           </label>
           <label>
             <span>
-              Ataque / recuperación <b>{t.fadeMs} ms</b> <Help>Rampa de bajada y de recuperación de la música.</Help>
+              Ataque / recuperación <b>{t.fadeMs} ms</b> <Help>Lo que tarda la música en bajar y en volver al cambiar de escena.</Help>
             </span>
             <input type="range" min={100} max={2000} step={50} value={t.fadeMs} onChange={(e) => set({ fadeMs: Number(e.target.value) })} />
           </label>
@@ -228,7 +237,60 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          3 · Tally ON AIR{" "}
+          3 · Escenas{" "}
+          <Help>
+            {[
+              "Como en una mesa digital: cada escena recuerda el volumen (fader) y el MUTE. Lo que muevas en la consola se guarda solo en la escena activa y vuelve la próxima vez.",
+              "HABLAR OFF: con el botón cerrado. HABLAR ON: con el botón abierto. MANUAL: para llevar la mezcla a mano, sin usar el botón.",
+              "Puedes cambiar de escena aquí, en la consola o con el botón MANUAL del panel.",
+            ]}
+          </Help>
+        </h4>
+        {ready ? (
+          <SceneBar scene={scene} onRecall={(k) => void callMain("mandoDo", "scene", [k]).catch(() => undefined)} />
+        ) : (
+          <span className="hint">Elige antes al menos un micro y un canal de música.</span>
+        )}
+        <p className="talk-sub">
+          Recall Scope{" "}
+          <Help>Qué más canales cambian con la escena. Los micros y la música de arriba van siempre; los que no estén marcados se quedan como los dejes, en cualquier escena.</Help>
+        </p>
+        <div className="talk-chips">
+          {strips.map(({ key, name }) => {
+            const fixed = base0.includes(key);
+            const on = fixed || (t.scope ?? []).includes(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`talk-chip ${on ? "on" : ""}`}
+                aria-pressed={on}
+                disabled={fixed}
+                title={fixed ? "Siempre incluido: es micro o música de HABLAR" : undefined}
+                onClick={() => set({ scope: toggle(t.scope ?? [], key) })}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+        {ready && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ marginTop: 10 }}
+            disabled={scene === "on" || !t.scenes?.on}
+            title="HABLAR ON vuelve a la atenuación del paso 2 y a los niveles actuales de los micros"
+            onClick={() => set({ scenes: { ...t.scenes, on: undefined } })}
+          >
+            Restablecer HABLAR ON
+          </button>
+        )}
+      </section>
+
+      <section className="talk-card">
+        <h4>
+          4 · Tally ON AIR{" "}
           <Help>Señalización de micros al aire: en el monitor de locutorio, en un rótulo a pantalla completa o con una luz testigo.</Help>
         </h4>
         <div className="talk-seg" role="radiogroup" aria-label="Disparo del tally">
@@ -242,7 +304,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         <p className="hint">
           {t.lightMode === "mics"
             ? "Se enciende siempre que alguno de los micrófonos del paso 1 esté abierto, también si se abre a mano desde la consola."
-            : "Se enciende al pulsar HABLAR y se apaga al cerrarlo."}
+            : "Se enciende al pulsar HABLAR y se apaga al cerrarlo. En la escena MANUAL, con los micros abiertos."}
         </p>
         <label className="check-field">
           <input type="checkbox" checked={t.screenFrame !== false} onChange={(e) => set({ screenFrame: e.target.checked })} />
@@ -305,7 +367,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          4 · Pulsador externo (GPI) <span className="talk-opt">opcional</span>
+          5 · Pulsador externo (GPI) <span className="talk-opt">opcional</span>
         </h4>
         <p className="hint">Un pulsador o un interruptor conectado a la entrada de la Shelly (borne SW) también acciona HABLAR:</p>
         <ol className="talk-steps">

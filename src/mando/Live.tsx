@@ -2,6 +2,8 @@ import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
 import { TalkButton } from "../components/TalkButton";
+import { ManualSceneButton } from "../components/SceneBar";
+import type { TalkScene } from "../types";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
@@ -53,6 +55,7 @@ type LiveSnap = {
   autoEventLabel: string | null;
   talkReady?: boolean;
   talkOn?: boolean;
+  talkScene?: TalkScene;
   liveCheck?: { deadline: number; total: number } | null;
 };
 
@@ -249,7 +252,12 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         onAutoPreview={() => undefined}
         cuePfl={cueKeys.length ? cueOn : null}
         onCuePfl={() => void toggleCuePfl()}
-        extra={<TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />}
+        extra={
+          <>
+            <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
+            {snap.talkReady && snap.talkScene && <ManualSceneButton scene={snap.talkScene} onRecall={(k) => run("scene", k)} />}
+          </>
+        }
       />
       {audience && <AudienceModal onClose={() => setAudience(false)} />}
     </div>

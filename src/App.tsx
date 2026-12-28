@@ -136,6 +136,10 @@ import { invoke } from "@tauri-apps/api/core";
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
 const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_input_status", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
 import { TalkButton } from "./components/TalkButton";
+import { ManualSceneButton } from "./components/SceneBar";
+import { currentScene, markScene, recallNow, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
+import { applyPatch, type SettingsPatch } from "./settingsPatch";
+import type { TalkScene } from "./types";
 import { DeckZoneLive, LiveBarLive, PlayerBarLive, cueTicker, posTicker, recTicker, useEndsAt, useTicker } from "./ticker";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -577,6 +581,7 @@ function stationName(name: string | undefined): string {
 function talkRestored(s: Settings): Settings {
   const st = s.talkActive;
   if (!st) return s;
+  if (s.talk?.scenes?.off) return recallNow(s, "off");
   return {
     ...s,
     talkActive: null,
@@ -2817,6 +2822,8 @@ export default function App() {
   }, []);
 
   const updateSettings = useCallback((s: Settings) => {
+    // Al momento: dos cambios seguidos de la consola se suman, no se pisan.
+    settingsRef.current = s;
     setSettings(s);
     void saveSettings(s).catch(() => undefined);
   }, []);
@@ -2826,7 +2833,8 @@ export default function App() {
   const onAir = (() => {
     const t = settings.talk;
     if (!t) return false;
-    if (t.lightMode === "mics") return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
+    // En MANUAL no hay botón: la señal sigue a los micros abiertos.
+    if (t.lightMode === "mics" || currentScene(settings) === "manual") return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
     return !!settings.talkActive;
   })();
   const lightWant = settings.talk && (settings.talk.lightOn || settings.talk.lightOff) ? onAir : null;
@@ -2870,69 +2878,61 @@ export default function App() {
     if (url) void invoke("http_ping", { url }).catch((e) => showToast(`Luz ON AIR: ${String(e)}`));
   }, [lightWant]);
 
-  // ---- Botón HABLAR (mando): abre los micros y baja la música con fundido.
+  // ---- Escenas de la consola (HABLAR OFF, HABLAR ON y MANUAL): al cambiar se
+  // guarda la que se deja y se recupera la otra, con fundido en los faders.
   const talkBusyRef = useRef(false);
-  const setTalk = useCallback(
-    async (on: boolean) => {
+  const recallScene = useCallback(
+    async (scene: TalkScene) => {
       const s0 = settingsRef.current;
       const t = s0.talk;
-      if (!t || t.mics.length === 0 || t.music.length === 0) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control desde el móvil.");
-      if (talkBusyRef.current || on === !!s0.talkActive) return;
+      if (!t || !talkReady(s0)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
+      if (talkBusyRef.current || scene === currentScene(s0)) return;
       talkBusyRef.current = true;
-      const gainOf = (s: Settings, key: string) =>
-        key.startsWith("ch:")
-          ? s.mixerChannels.find((c) => `ch:${c.id}` === key)?.gainDb
-          : s.mixerBuses.find((b) => `bus:${b.id}` === key)?.gainDb;
-      // Fundido con la ganancia en vivo (sin guardar) y al final se guarda.
-      const fade = async (from: Record<string, number>, to: Record<string, number>) => {
-        const steps = Math.max(1, Math.round(t.fadeMs / 30));
+      try {
+        const stored = storeCurrent(s0);
+        const target = sceneTarget(stored, scene);
+        const jump: typeof target = {};
+        const from: Record<string, number> = {};
+        for (const [key, to] of Object.entries(target)) {
+          const now = stripOf(s0, key);
+          if (!now) continue;
+          // Lo que se abre o se cierra, al momento y ya a su nivel; lo que sigue
+          // sonando llega a su nivel con el fundido.
+          if (now.muted || to.muted || Math.abs(now.gainDb - to.gainDb) < 0.05) jump[key] = to;
+          else from[key] = now.gainDb;
+        }
+        updateSettings(markScene(withStrips(stored, jump), scene));
+        // Fundido con la ganancia en vivo (sin guardar) y al final se guarda.
+        // Si el operador toca un fader mientras tanto, manda él.
+        const alive = () => {
+          for (const key of Object.keys(from)) if (stripOf(settingsRef.current, key)?.gainDb !== from[key]) delete from[key];
+          return Object.keys(from);
+        };
+        const steps = Object.keys(from).length ? Math.max(1, Math.round(t.fadeMs / 30)) : 0;
+        await new Promise((r) => window.setTimeout(r, 0));
         for (let i = 1; i <= steps; i++) {
-          const k = i / steps;
-          for (const key of Object.keys(from)) {
-            const db = from[key] + (to[key] - from[key]) * k;
+          for (const key of alive()) {
+            const db = from[key] + (target[key].gainDb - from[key]) * (i / steps);
             mixerRef.current?.setLiveGain(key, db);
             const p = playerRef.current;
             if (p instanceof NativePlayer) p.liveGain(key, db);
           }
           await new Promise((r) => window.setTimeout(r, 30));
         }
-      };
-      const withGains = (s: Settings, g: Record<string, number>): Settings => ({
-        ...s,
-        mixerChannels: s.mixerChannels.map((c) => (`ch:${c.id}` in g ? { ...c, gainDb: g[`ch:${c.id}`] } : c)),
-        mixerBuses: s.mixerBuses.map((b) => (`bus:${b.id}` in g ? { ...b, gainDb: g[`bus:${b.id}`] } : b)),
-      });
-      try {
-        if (on) {
-          const music: Record<string, number> = {};
-          for (const key of t.music) {
-            const g = gainOf(s0, key);
-            if (g !== undefined) music[key] = g;
-          }
-          const low = Object.fromEntries(Object.entries(music).map(([k, g]) => [k, Math.max(-60, g + t.duckDb)]));
-          const opened = t.mics.filter((id) => s0.mixerChannels.find((c) => c.id === id)?.muted);
-          // Micros abiertos al momento; la música baja con el fundido.
-          updateSettings({
-            ...s0,
-            talkActive: { opened, music },
-            mixerChannels: s0.mixerChannels.map((c) => (opened.includes(c.id) ? { ...c, muted: false } : c)),
-          });
-          await fade(music, low);
-          updateSettings(withGains(settingsRef.current, low));
-        } else {
-          const st = s0.talkActive!;
-          const now: Record<string, number> = {};
-          for (const key of Object.keys(st.music)) now[key] = gainOf(s0, key) ?? st.music[key];
-          // Micros cerrados al momento; la música sube con el fundido.
-          updateSettings({ ...s0, mixerChannels: s0.mixerChannels.map((c) => (st.opened.includes(c.id) ? { ...c, muted: true } : c)) });
-          await fade(now, st.music);
-          updateSettings({ ...withGains(settingsRef.current, st.music), talkActive: null });
-        }
+        const left = alive();
+        if (left.length) updateSettings(withStrips(settingsRef.current, Object.fromEntries(left.map((k) => [k, { gainDb: target[k].gainDb }]))));
       } finally {
         talkBusyRef.current = false;
       }
     },
     [updateSettings],
+  );
+  const setTalk = useCallback(
+    async (on: boolean) => {
+      if (on === !!settingsRef.current.talkActive) return;
+      await recallScene(on ? "on" : "off");
+    },
+    [recallScene],
   );
   // HABLAR desde un pulsador o interruptor (Shelly): /api/talk del servidor del móvil.
   useEffect(() => {
@@ -4485,6 +4485,7 @@ export default function App() {
     restartStreaming: () => void restartStreaming(),
     streamGroup: (group: "audio" | "video", on: boolean) => void setStreamGroup(group, on),
     updateSettings: (s: Settings) => updateSettings(s),
+    patchSettings: (p: SettingsPatch) => updateSettings(applyPatch(settingsRef.current, p)),
     chooseMusicFolder: () => chooseMusicFolder(),
     chooseLogo: () => chooseLogo(),
     chooseNowPlayingFile: () => chooseNowPlayingFile(),
@@ -4606,6 +4607,10 @@ export default function App() {
         case "remove-list": return confirmed(removeActivePlaylist);
         case "toggle-block": return toggleRowBlock(String(a[0] ?? ""), String(a[1] ?? ""));
         case "talk": return setTalk(!!a[0]);
+        case "scene": {
+          const k = String(a[0] ?? "");
+          return k === "off" || k === "on" || k === "manual" ? recallScene(k) : undefined;
+        }
         // Desde la Librería: abrir el editor de metadatos en la ventana principal.
         case "edit-meta": {
           setPendingEdit({ id: String(a[0] ?? ""), n: Date.now() });
@@ -5118,7 +5123,8 @@ export default function App() {
     rotationValue,
     autoEventLabel: activeAutoEvent ? activeAutoEvent.name || eventSourceLabel(activeAutoEvent, blocks) : null,
     recording,
-    talkReady: !!settings.talk && settings.talk.mics.length > 0 && settings.talk.music.length > 0,
+    talkReady: talkReady(settings),
+    talkScene: currentScene(settings),
     talkOn: !!settings.talkActive,
     liveCheck: liveCheck && settings.liveMode ? liveCheck : null,
   };
@@ -6445,10 +6451,18 @@ export default function App() {
           )
         }
         extra={
-          <TalkButton
-            on={!!settings.talkActive}
-            onToggle={(v) => void setTalk(v).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
-          />
+          <>
+            <TalkButton
+              on={!!settings.talkActive}
+              onToggle={(v) => void setTalk(v).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
+            />
+            {talkReady(settings) && (
+              <ManualSceneButton
+                scene={currentScene(settings)}
+                onRecall={(k) => void recallScene(k).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
+              />
+            )}
+          </>
         }
       />
 

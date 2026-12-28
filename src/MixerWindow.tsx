@@ -18,6 +18,9 @@ import { IS_LINUX, NDI_LICENSE, confirmAsk, vstCopyState, vstEditor, vstLatencie
 import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState, toolKind } from "./bridge";
 import { TalkButton } from "./components/TalkButton";
+import { SceneBar } from "./components/SceneBar";
+import { currentScene, talkReady } from "./talkScenes";
+import { diffSettings } from "./settingsPatch";
 import { MandoTabsCtx } from "./platform";
 import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
@@ -905,6 +908,7 @@ export function MixerWindow() {
   const mandoTabs = useContext(MandoTabsCtx);
   const [shared, setShared] = useState<SharedState | null>(null);
   const lastLocalEdit = useRef(0);
+  const resync = useRef(0);
   const meters = useRef<MeterMap>(new Map());
   const settingsRef = useRef<Settings | null>(null);
   settingsRef.current = shared?.settings ?? null;
@@ -948,8 +952,14 @@ export function MixerWindow() {
 
   const commit = useCallback((next: Settings) => {
     lastLocalEdit.current = Date.now();
-    setShared((prev) => (prev ? { ...prev, settings: next } : prev));
-    void callMain("updateSettings", next).catch(() => undefined);
+    const prev = settingsRef.current;
+    settingsRef.current = next;
+    setShared((cur) => (cur ? { ...cur, settings: next } : cur));
+    // Solo lo que ha cambiado: el resto puede haberlo tocado ya otra ventana.
+    void (prev ? callMain("patchSettings", diffSettings(prev, next)) : callMain("updateSettings", next)).catch(() => undefined);
+    // Lo que llegara mientras se movía un control no se aplicó: se pide después.
+    window.clearTimeout(resync.current);
+    resync.current = window.setTimeout(() => void callMain<SharedState>("getState").then(setShared).catch(() => undefined), 900);
   }, []);
 
   const s = shared?.settings;
@@ -1408,6 +1418,12 @@ function MixerBoard({
       {matching && <MatchMics s={s} commit={commit} onClose={() => setMatching(false)} />}
       <div className="mx-bar">
         {lead}
+        {talkReady(s) && (
+          <SceneBar
+            scene={currentScene(s)}
+            onRecall={(k) => void callMain("mandoDo", "scene", [k]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)))}
+          />
+        )}
         {IS_MANDO && (
           <>
             <span className="mx-bar-fill" />

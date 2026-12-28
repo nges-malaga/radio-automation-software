@@ -1122,6 +1122,14 @@ export interface MobileSettings {
   pin: string;
 }
 
+/** Escenas de la consola: HABLAR cerrado, HABLAR abierto y sin usar el botón */
+export type TalkScene = "off" | "on" | "manual";
+/** Lo que guarda una escena de cada tira */
+export interface SceneStrip {
+  gainDb: number;
+  muted: boolean;
+}
+
 /** Botón HABLAR (mando): abre los micros y baja la música. */
 export interface TalkSettings {
   /** Canales de micro que se abren (se quita el silencio) */
@@ -1140,9 +1148,15 @@ export interface TalkSettings {
   lightMode?: "talk" | "mics";
   /** Marco rojo y cartel ON AIR en la pantalla de Studio y de los mandos (por defecto, sí) */
   screenFrame?: boolean;
+  /** Escena activa ("on" va también en talkActive) */
+  scene?: TalkScene;
+  /** Escenas guardadas, por tira (claves "ch:id" o "bus:id") */
+  scenes?: Partial<Record<TalkScene, Record<string, SceneStrip>>>;
+  /** Recall Scope: más tiras que cambian con las escenas, además de micros y música */
+  scope?: string[];
 }
 
-/** HABLAR activo: lo que había antes, para dejarlo igual al cerrar (sobrevive a un reinicio). */
+/** HABLAR activo (escena «on»). `opened` y `music` son de versiones sin escenas: lo que había antes. */
 export interface TalkState {
   /** Micros que estaban en silencio y se abrieron */
   opened: string[];

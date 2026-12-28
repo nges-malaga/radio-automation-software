@@ -34,8 +34,8 @@ export function Help({ children }: { children: ReactNode }) {
 
   // ¿Hay un título de recuadro donde poner el (i)?
   useLayoutEffect(() => {
-    // Dentro de una opción (etiqueta), el (i) va junto a ella.
-    if (anchor.current?.closest("label")) return;
+    // Dentro de una opción o de un subtítulo, el (i) va junto a su texto.
+    if (anchor.current?.closest("label, h4, .field-label, .talk-sub, .scene-label")) return;
     const fs = anchor.current?.closest("fieldset");
     const lg = fs ? Array.from(fs.children).find((c) => c.tagName === "LEGEND") : null;
     if (!lg) return;
