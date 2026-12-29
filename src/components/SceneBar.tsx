@@ -6,7 +6,7 @@ const HELP = [
   "Una escena recuerda el volumen (fader) y el MUTE de los canales del Recall Scope. Puedes crear las que quieras.",
   "Elige una en la lista y pulsa RECALL para llamarla: la consola pasa a esos niveles con fundido.",
   "Lo que muevas se guarda solo en la escena activa, salvo que esté protegida.",
-  "HABLAR OFF y HABLAR ON son las del botón HABLAR: al pulsarlo se pasa de una a otra. HABLAR ON siempre abre sus micros.",
+  "HABLAR OFF y HABLAR ON son las del botón HABLAR: al pulsarlo se pasa de una a otra. HABLAR ON siempre abre sus micros. MANUAL deshabilita el botón: la mezcla se lleva a mano.",
 ];
 
 /** Lista de escenas de la consola y botón de llamada (RECALL). */
@@ -15,14 +15,12 @@ export function SceneBar({
   scene,
   onRecall,
   onNew,
-  compact,
 }: {
   scenes: ConsoleScene[];
   scene: TalkScene;
   onRecall: (id: TalkScene) => void;
   /** Guardar la mezcla actual como escena nueva */
   onNew?: (name: string) => void;
-  compact?: boolean;
 }) {
   const [sel, setSel] = useState(scene);
   const [name, setName] = useState<string | null>(null);
@@ -36,12 +34,10 @@ export function SceneBar({
     setName(null);
   };
   return (
-    <span className={`scene-bar ${compact ? "scene-compact" : ""}`} role="group" aria-label="Escenas de la consola">
-      {!compact && (
-        <span className="scene-label">
-          ESCENA <Help>{HELP}</Help>
-        </span>
-      )}
+    <span className="scene-bar" role="group" aria-label="Escenas de la consola">
+      <span className="scene-label">
+        ESCENA <Help>{HELP}</Help>
+      </span>
       {name === null ? (
         <>
           <select
@@ -136,9 +132,9 @@ export function SceneManager({ scenes, scene, act }: { scenes: ConsoleScene[]; s
             <button
               type="button"
               className="scene-new"
-              disabled={fixed || on}
+              disabled={fixed || on || x.id === "manual"}
               aria-label={`Borrar ${x.name}`}
-              title={fixed ? "Es del botón HABLAR: no se puede borrar" : on ? "Es la activa: llama antes a otra" : "Borrar la escena"}
+              title={fixed || x.id === "manual" ? "Es del botón HABLAR: no se puede borrar" : on ? "Es la activa: llama antes a otra" : "Borrar la escena"}
               onClick={() => act("scene-delete", x.id)}
             >
               ✕

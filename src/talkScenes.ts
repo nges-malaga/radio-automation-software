@@ -9,12 +9,18 @@ import type { ConsoleScene, Settings, SceneStrip, TalkScene, TalkSettings } from
  */
 const DEFAULT_LIST: ConsoleScene[] = [{ id: "manual", name: "MANUAL" }];
 
+/** MANUAL está siempre: es la de «HABLAR deshabilitado». */
+const listOf = (t: TalkSettings | undefined): ConsoleScene[] => {
+  const l = t?.sceneList ?? DEFAULT_LIST;
+  return l.some((x) => x.id === "manual") ? l : [...DEFAULT_LIST, ...l];
+};
+
 export function scenesOf(t: TalkSettings | undefined): ConsoleScene[] {
   const p = (id: string) => (t?.protect?.includes(id) ? { protect: true } : {});
   return [
     { id: "off", name: "HABLAR OFF", ...p("off") },
     { id: "on", name: "HABLAR ON", ...p("on") },
-    ...(t?.sceneList ?? DEFAULT_LIST).map((x) => ({ id: x.id, name: x.name, ...p(x.id) })),
+    ...listOf(t).map((x) => ({ id: x.id, name: x.name, ...p(x.id) })),
   ];
 }
 export const sceneName = (s: Settings, id: TalkScene) => scenesOf(s.talk).find((x) => x.id === id)?.name ?? "escena borrada";
@@ -131,22 +137,22 @@ export function addScene(s: Settings, name: string): Settings {
   if (!t) return s;
   const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const st = storeCurrent(s);
-  const list = [...(t.sceneList ?? DEFAULT_LIST), { id, name: name.trim().slice(0, 40) || "Escena" }];
+  const list = [...listOf(t), { id, name: name.trim().slice(0, 40) || "Escena" }];
   return storeCurrent(markScene({ ...st, talk: { ...st.talk!, sceneList: list } }, id));
 }
 
 export function renameScene(s: Settings, id: string, name: string): Settings {
   const n = name.trim().slice(0, 40);
   if (!s.talk || !n) return s;
-  return { ...s, talk: { ...s.talk, sceneList: (s.talk.sceneList ?? DEFAULT_LIST).map((x) => (x.id === id ? { ...x, name: n } : x)) } };
+  return { ...s, talk: { ...s.talk, sceneList: listOf(s.talk).map((x) => (x.id === id ? { ...x, name: n } : x)) } };
 }
 
 export function deleteScene(s: Settings, id: string): Settings {
   const t = s.talk;
-  if (!t || id === "off" || id === "on" || id === currentScene(s)) return s;
+  if (!t || id === "off" || id === "on" || id === "manual" || id === currentScene(s)) return s;
   const scenes = { ...(t.scenes ?? {}) };
   delete scenes[id];
-  return { ...s, talk: { ...t, scenes, sceneList: (t.sceneList ?? DEFAULT_LIST).filter((x) => x.id !== id), protect: (t.protect ?? []).filter((x) => x !== id) } };
+  return { ...s, talk: { ...t, scenes, sceneList: listOf(t).filter((x) => x.id !== id), protect: (t.protect ?? []).filter((x) => x !== id) } };
 }
 
 /** Proteger guarda antes lo que hay si es la activa: eso es lo que se protege. */

@@ -1,3 +1,4 @@
+import { ActionsTab } from "./Actions";
 import { CloudTab } from "./CloudTab";
 import { fold } from "../fold";
 import { ApiTab } from "./ApiTab";
@@ -243,6 +244,7 @@ const NAV_GROUPS: { title: string; items: { id: SettingsTab; label: string; sub:
       { id: "mediatypes", label: "Tipos de medio", sub: "Música, jingles, programas, cuñas" },
       { id: "events", label: "Eventos", sub: "Franjas y emisiones programadas" },
       { id: "campaigns", label: "Campañas", sub: "Cuñas y jingles por pases" },
+      { id: "actions", label: "Acciones", sub: "Secuencias de órdenes con un botón" },
     ],
   },
   {
@@ -285,6 +287,7 @@ export type SettingsTab =
   | "autodj"
   | "mediatypes"
   | "campaigns"
+  | "actions"
   | "events"
   | "programs"
   | "sound"
@@ -480,6 +483,7 @@ export function SettingsPanel({
                 onToggleStreamGroup={onToggleStreamGroup}
               />
             )}
+            {tab === "actions" && <ActionsTab settings={s} onChange={onChange} />}
             {tab === "mobile" && <MobileTab settings={s} onChange={onChange} />}
             {tab === "cloud" && <CloudTab showToast={showToast} settings={s} onChange={onChange} />}
             {tab === "remote" && <RemoteTab settings={s} onChange={onChange} showToast={showToast} />}

@@ -836,11 +836,12 @@ function BackToPanel() {
 }
 
 /** HABLAR en la consola: abajo a la derecha, junto al botón de volver al panel (como en el panel). */
-function ConsoleTalk({ on }: { on: boolean }) {
+function ConsoleTalk({ on, disabled }: { on: boolean; disabled: boolean }) {
   return (
     <div className="mx-talk">
       <TalkButton
         on={on}
+        disabled={disabled}
         onToggle={(v) => void callMain("mandoDo", "talk", [v]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)))}
       />
     </div>
@@ -1008,7 +1009,7 @@ export function MixerWindow() {
       <div className="tool-window mx-window">
         {!IS_MANDO && <MixerTitle />}
         {!IS_MANDO && <BackToPanel />}
-        {!IS_MANDO && toolKind() === "mixer" && <ConsoleTalk on={!!shared?.settings?.talkActive} />}
+        {!IS_MANDO && toolKind() === "mixer" && <ConsoleTalk on={!!shared?.settings?.talkActive} disabled={currentScene(shared?.settings) === "manual"} />}
         <MixerBoard
           lead={IS_MANDO ? <>{mandoTabs}{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
           s={s}

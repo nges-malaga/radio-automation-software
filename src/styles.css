@@ -5585,9 +5585,16 @@ label .help-inline { margin-left: 6px; }
 .scene-new { width: 34px; font-size: 15px; }
 .scene-recall:disabled, .scene-new:disabled { opacity: .45; cursor: default; }
 .scene-name { height: 34px; width: 180px; }
-.playerbar > .scene-compact { flex: 0 0 auto; flex-wrap: nowrap; }
-.playerbar > .scene-compact .scene-sel { height: 48px; width: 156px; min-width: 0; }
-.playerbar > .scene-compact .scene-recall { height: 48px; padding: 0 10px; }
+.mando-talk:disabled { opacity: .35; box-shadow: none; cursor: default; }
+.talk-enable { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: transparent; color: var(--text-faint); font-size: 10px; font-weight: 700; letter-spacing: .05em; cursor: pointer; }
+.talk-enable.switch-on { color: var(--text-dim); }
+.talk-enable:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+.talk-enable:disabled { opacity: .5; cursor: default; }
+.talk-enable .switch-track { width: 28px; height: 16px; }
+.talk-enable .switch-knob { width: 12px; height: 12px; }
+.talk-enable.switch-on .switch-knob { left: 14px; }
+.playerbar > .talk-enable { flex: 0 0 auto; width: 104px; height: 48px; margin-left: -4px; }
 .scene-list { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .scene-row { display: flex; align-items: center; gap: 8px; width: 100%; }
 .scene-row .scene-recall { width: 82px; padding: 0; flex: 0 0 auto; }
@@ -5651,6 +5658,49 @@ label .help-inline { margin-left: 6px; }
   min-height: 32px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel, #151a21); color: var(--text); font-family: inherit; }
 .scene-sel.active { border-color: var(--accent); }
 .scene-sel.active.talk { border-color: var(--live-red, #ef4444); }
+
+/* Imagen de los botones de acción */
+.acx-btn.img { justify-content: flex-end; background: #0b0e12; color: #fff; text-shadow: 0 1px 3px #000; }
+.acx-btn > :not(.acx-img) { position: relative; }
+.acx-btn > .acx-prog { position: absolute; }
+.acx-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.acx-btn.img::before { content: ""; position: absolute; inset: 0; z-index: 0; background: linear-gradient(to top, rgba(0,0,0,.82), rgba(0,0,0,.1) 70%); }
+.acx-btn.img .acx-img { z-index: 0; }
+.acx-btn.img::before { z-index: 1; }
+.acx-btn.img > :not(.acx-img) { z-index: 2; }
+.acx-btn.img.on { background: #0b0e12; box-shadow: inset 0 0 0 3px var(--act); }
+.acx-btn.img.on::before { background: rgba(0,0,0,.6); }
+.acx-thumb { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line-strong); }
+.acx-mini-img { flex: 0 0 auto; width: 34px; height: 24px; object-fit: cover; border-radius: 4px; }
+.acx-file { position: relative; overflow: hidden; cursor: pointer; display: inline-flex; align-items: center; }
+.acx-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.acx-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.acx-file.busy { opacity: .6; }
+.acx-err { color: var(--live-red, #ef4444); font-size: 12px; }
+
+/* Panel lateral derecho (acciones y prompter) */
+.work-row { flex: 1; min-height: 0; display: flex; }
+.work-row > .workspace { min-width: 0; }
+.side { position: relative; flex: 0 0 auto; margin: 10px 10px 10px 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.side-grip { position: absolute; left: -9px; top: 0; bottom: 0; width: 8px; cursor: col-resize; border-radius: 4px; touch-action: none; }
+.side-grip:hover { background: var(--line-strong); }
+.side-sec { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.side-sec[data-side="actions"]:not(.folded) { flex: 1 1 0; min-height: 140px; }
+.side-sec[data-side="prompter"]:not(.folded) { flex: 0 1 auto; }
+.side-sec.folded { flex: 0 0 auto; }
+.side-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px; min-height: 40px; }
+.side-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; min-height: 28px; }
+.side-body { min-height: 0; overflow-y: auto; padding: 4px 10px 10px; }
+.side-arrow { flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--text-dim); font-size: 17px; line-height: 1; cursor: pointer; }
+.side-arrow:hover, .side-tab:hover { color: var(--text); border-color: var(--accent); }
+.side-live { width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; flex: 0 0 auto; }
+.side-closed { width: 34px; align-items: center; }
+.side-tab { width: 30px; padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.side-tab > span:last-child { writing-mode: vertical-rl; transform: rotate(180deg); }
+.side .acx-pad { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); grid-auto-rows: minmax(84px, auto); gap: 8px; }
+.side .acx-name { font-size: 14px; }
+.side .pmt { padding: 0; }
+.side .pmt-head { display: none; }
 
 /* ---------- Ajustes › Botón HABLAR ---------- */
 .talk .talk-intro { margin: 0 0 12px; color: var(--text-dim); line-height: 1.5; }

@@ -46,6 +46,7 @@ import {
   stopStreaming,
   syncStreamMonitors,
   fetchMonitorDiag,
+  saveActionImage,
 } from "./api";
 import { mergeTracks as mergeTracksApi } from "./api";
 import { ContextMenu } from "./components/ContextMenu";
@@ -135,9 +136,10 @@ import { invoke } from "@tauri-apps/api/core";
 
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
 const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_input_status", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
-import { TalkButton } from "./components/TalkButton";
-import { SceneBar } from "./components/SceneBar";
-import { actionProblem, runSteps, stepText } from "./actions";
+import { TalkButton, TalkEnable } from "./components/TalkButton";
+import { SidePanel } from "./components/SidePanel";
+import { ActionPad } from "./components/Actions";
+import { actionProblem, padActions, runSteps, stepText } from "./actions";
 import { addScene, currentScene, deleteScene, markScene, protectScene, recallNow, renameScene, scenesOf, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
 import { applyPatch, type SettingsPatch } from "./settingsPatch";
 import type { ActionRun, StudioAction, TalkScene } from "./types";
@@ -2870,7 +2872,7 @@ export default function App() {
     }
     return next;
   }, []);
-  const [prompterOpen, setPrompterOpen] = useState(false);
+  const [sideReveal, setSideReveal] = useState({ id: "", n: 0 });
   const lightSentRef = useRef<boolean | null>(null);
   useEffect(() => {
     if (lightWant === null || !dataLoadedRef.current || lightSentRef.current === lightWant) return;
@@ -2933,6 +2935,7 @@ export default function App() {
   const setTalk = useCallback(
     async (on: boolean) => {
       if (on === !!settingsRef.current.talkActive) return;
+      if (on && currentScene(settingsRef.current) === "manual") throw new Error("HABLAR está deshabilitado: habilítalo con el interruptor de al lado");
       await recallScene(on ? "on" : "off");
     },
     [recallScene],
@@ -4598,6 +4601,7 @@ export default function App() {
     .map((c) => `ch:${c.id}`);
   const bridgeRef = useRef<Record<string, (...args: never[]) => unknown>>({});
   bridgeRef.current = {
+    actionImage: (data: string) => saveActionImage(String(data)),
     prompterGet: () => ({ ...prompterRef.current, now: Date.now() }),
     prompterDo: (a: PrompterAction) => ({ ...prompterDo(a), now: Date.now() }),
     getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl }),
@@ -5257,8 +5261,7 @@ export default function App() {
     recording,
     talkReady: talkReady(settings),
     talkScene: currentScene(settings),
-    scenes: scenesOf(settings.talk),
-    actions: (settings.actions ?? []).map((a) => ({ id: a.id, name: a.name, color: a.color })),
+    actions: padActions(settings),
     actionRun,
     talkOn: !!settings.talkActive,
     liveCheck: liveCheck && settings.liveMode ? liveCheck : null,
@@ -5349,7 +5352,7 @@ export default function App() {
       lists: playlists.map((p) => ({ id: p.id, name: p.name, current: p.id === active?.id })),
       station: settings.radioName || "OmniCaster",
       listName: active?.name ?? "",
-      actions: (settings.actions ?? []).map((a) => ({ id: a.id, name: a.name, color: a.color })),
+      actions: padActions(settings),
       actionRun,
       now,
       next: nextRow ? { title: nextRow.title, artist: nextRow.artist } : null,
@@ -5480,7 +5483,7 @@ export default function App() {
       const snap = mobileSnapRef.current;
       if (!snap) return;
       const full = { ...snap, now: { ...snap.now, pos: posTicker.get().cur } };
-      const covers = snap.now.cover ? [snap.now.cover] : [];
+      const covers = [snap.now.cover, ...snap.actions.map((a) => a.image)].filter(Boolean);
       void invoke("mobile_publish", { snapshot: JSON.stringify(full), covers }).catch(() => undefined);
     };
     publish();
@@ -6311,6 +6314,7 @@ export default function App() {
         <WindowControls />
       </header>
 
+      <div className="work-row">
       <WorkspaceLayout
         panels={[
           {
@@ -6422,13 +6426,6 @@ export default function App() {
                   recording={recording}
                 />
                 {audienceOpen && <AudienceModal onClose={() => setAudienceOpen(false)} />}
-                {prompterOpen && (
-                  <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && setPrompterOpen(false)}>
-                    <div className="modal prompter-modal" role="dialog" aria-modal="true" aria-label="Prompter">
-                      <PrompterControl state={prompter} act={(a) => void prompterDo(a)} onClose={() => setPrompterOpen(false)} />
-                    </div>
-                  </div>
-                )}
                 {liveCheck && settings.liveMode && !liveCheckInWindow && (
                   <LiveCheckModal
                     deadline={liveCheck.deadline}
@@ -6440,7 +6437,7 @@ export default function App() {
                 )}
                 <VideoSwitcher
                   prompterOn={prompter.mode !== "off"}
-                  onPrompter={() => setPrompterOpen(true)}
+                  onPrompter={() => setSideReveal((v) => ({ id: "prompter", n: v.n + 1 }))}
                   settings={settings}
                   onChange={(patch) =>
                     updateSettings({
@@ -6557,6 +6554,51 @@ export default function App() {
           },
         ]}
       />
+      <SidePanel
+        reveal={sideReveal}
+        sections={[
+          {
+            id: "actions",
+            title: "Acciones",
+            live: !!actionRun?.running,
+            tools: (
+              <button
+                type="button"
+                className="btn btn-sm"
+                title="Crear y editar acciones (Ajustes › Acciones)"
+                onClick={() => {
+                  setSettingsTab("actions");
+                  setSettingsMounted(true);
+                  setSettingsOpen(true);
+                }}
+              >
+                Editar
+              </button>
+            ),
+            content: (
+              <ActionPad
+                actions={padActions(settings)}
+                run={actionRun}
+                onRun={(id) => {
+                  try {
+                    runActionRef.current(id);
+                  } catch (e) {
+                    showToast(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+                onStop={stopAction}
+              />
+            ),
+          },
+          {
+            id: "prompter",
+            title: "Prompter",
+            live: prompter.mode !== "off",
+            content: <PrompterControl state={prompter} act={(a) => void prompterDo(a)} />,
+          },
+        ]}
+      />
+      </div>
 
       <PlayerBarLive
         onOpenMixer={() => void openToolWindow("mixer")}
@@ -6600,13 +6642,12 @@ export default function App() {
         extra={
           <>
             <TalkButton
+              disabled={currentScene(settings) === "manual"}
               on={!!settings.talkActive}
               onToggle={(v) => void setTalk(v).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
             />
             {talkReady(settings) && (
-              <SceneBar
-                compact
-                scenes={scenesOf(settings.talk)}
+              <TalkEnable
                 scene={currentScene(settings)}
                 onRecall={(k) => void recallScene(k).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
               />

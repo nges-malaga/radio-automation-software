@@ -23,6 +23,39 @@ const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toStri
 export const newAction = (n: number): StudioAction => ({ id: uid("a"), name: `Acción ${n}`, color: ACTION_COLORS[(n - 1) % ACTION_COLORS.length], steps: [] });
 export const copyAction = (a: StudioAction): StudioAction => ({ ...a, id: uid("a"), name: `${a.name} (copia)`, steps: a.steps.map((s) => ({ ...s })) });
 
+/** Reduce la imagen elegida a tamaño de botón, en el propio navegador. */
+export async function buttonImage(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((ok, ko) => {
+      img.onload = () => ok();
+      img.onerror = () => ko(new Error("No se pudo abrir la imagen (usa JPG, PNG o WebP)"));
+      img.src = url;
+    });
+    const k = Math.min(1, 640 / Math.max(img.naturalWidth || 640, img.naturalHeight || 640));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round((img.naturalWidth || 640) * k));
+    c.height = Math.max(1, Math.round((img.naturalHeight || 640) * k));
+    const g = c.getContext("2d");
+    if (!g) throw new Error("No se pudo preparar la imagen");
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const webp = c.toDataURL("image/webp", 0.86);
+    if (webp.startsWith("data:image/webp")) return webp;
+    // Safari no guarda WebP: JPG, con el fondo del panel donde era transparente.
+    g.globalCompositeOperation = "destination-over";
+    g.fillStyle = "#151a21";
+    g.fillRect(0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.86);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Lo que necesita la botonera de cada acción. */
+export const padActions = (s: Settings) => (s.actions ?? []).map((a) => ({ id: a.id, name: a.name, color: a.color, image: a.image ?? "" }));
+export type PadAction = ReturnType<typeof padActions>[number];
+
 export function newStep(kind: ActionStep["kind"]): ActionStep {
   switch (kind) {
     case "scene": return { kind, sceneId: "off" };

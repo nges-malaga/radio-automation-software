@@ -1496,6 +1496,48 @@ pub fn import_program_cover(state: State<'_, AppState>, path: String) -> Result<
     Ok(dest.to_string_lossy().into_owned())
 }
 
+/// Imagen de un botón de acción. Llega ya reducida («data:image/…;base64,…»),
+/// también desde el control remoto, y se guarda junto a las de los programas.
+#[tauri::command(async)]
+pub fn save_action_image(state: State<'_, AppState>, data: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let (head, body) = data.split_once(";base64,").ok_or("Imagen no válida")?;
+    let ext = match head {
+        "data:image/webp" => "webp",
+        "data:image/jpeg" => "jpg",
+        "data:image/png" => "png",
+        _ => return Err("Formato de imagen no soportado".to_string()),
+    };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(body.trim()).map_err(|_| "Imagen no válida".to_string())?;
+    let ok = match ext {
+        "webp" => bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        "jpg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        _ => bytes.starts_with(b"\x89PNG"),
+    };
+    if !ok || bytes.len() > 3 * 1024 * 1024 {
+        return Err("Imagen no válida o demasiado grande".to_string());
+    }
+    let dir = state.data_dir.join("programs");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo preparar la carpeta: {e}"))?;
+    // Las que ya no usa ninguna acción se borran al cabo de un día.
+    let used: Vec<String> = read_settings_public(&state.data_dir)
+        .actions
+        .iter()
+        .filter_map(|a| a.get("image").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+        if old && e.file_name().to_string_lossy().starts_with("accion-") && !used.iter().any(|u| std::path::Path::new(u) == p) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let dest = dir.join(format!("accion-{stamp}.{ext}"));
+    std::fs::write(&dest, bytes).map_err(|e| format!("No se pudo guardar la imagen: {e}"))?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
 /// Imagen de pantalla de un programa: se guarda a 1920×1080. La que ya mide eso
 /// se copia tal cual; si no, se encaja entera sobre su propio fondo difuminado.
 /// Devuelve la ruta y el tamaño que traía.

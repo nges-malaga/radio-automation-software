@@ -386,6 +386,11 @@ export function importProgramImage(path: string): Promise<{ path: string; width:
   return invoke("import_program_image", { path });
 }
 
+/** Guarda la imagen de un botón de acción (ya reducida, en data URL). */
+export function saveActionImage(data: string): Promise<string> {
+  return invoke("save_action_image", { data });
+}
+
 export function deleteProgramCover(path: string): Promise<void> {
   return invoke("delete_program_cover", { path });
 }

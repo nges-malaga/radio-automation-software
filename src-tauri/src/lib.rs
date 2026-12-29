@@ -338,6 +338,7 @@ pub fn run() {
             settings::set_branding_logo,
             settings::import_program_cover,
             settings::import_program_image,
+            settings::save_action_image,
             settings::delete_program_cover,
             settings::report_started,
             settings::list_history,

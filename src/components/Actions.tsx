@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { ACTION_COLORS, copyAction, newAction, newStep, STEP_NAMES, stepText } from "../actions";
+import { useEffect, useRef, useState } from "react";
+import { trackUrl } from "../api";
+import { ACTION_COLORS, buttonImage, copyAction, newAction, newStep, STEP_NAMES, stepText, type PadAction } from "../actions";
 import { callMain } from "../bridge";
 import { scenesOf } from "../talkScenes";
 import type { ActionRun, ActionStep, Settings, StudioAction } from "../types";
@@ -12,7 +13,7 @@ export function ActionPad({
   onRun,
   onStop,
 }: {
-  actions: { id: string; name: string; color: string }[];
+  actions: PadAction[];
   run: ActionRun | null;
   onRun: (id: string) => void;
   onStop: () => void;
@@ -28,12 +29,13 @@ export function ActionPad({
           <button
             key={a.id}
             type="button"
-            className={`acx-btn ${on ? "on" : ""} ${failed ? "fail" : ""}`}
+            className={`acx-btn ${on ? "on" : ""} ${failed ? "fail" : ""} ${a.image ? "img" : ""}`}
             style={{ "--act": a.color } as React.CSSProperties}
             disabled={busy && !on}
             aria-label={on ? `Detener ${a.name}` : a.name}
             onClick={() => (on ? onStop() : onRun(a.id))}
           >
+            {a.image && <img className="acx-img" src={trackUrl({ file: a.image })} alt="" draggable={false} onError={(e) => (e.currentTarget.style.display = "none")} />}
             <span className="acx-name">{a.name}</span>
             {on && run && (
               <>
@@ -186,12 +188,55 @@ function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings;
   }
 }
 
+/** Imagen del botón: elegir, cambiar o quitar. */
+function ImagePick({ image, onChange }: { image?: string; onChange: (path: string | undefined) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return (
+    <div className="acx-line">
+      {image && <img className="acx-thumb" src={trackUrl({ file: image })} alt="Imagen del botón" />}
+      <label className={`btn btn-sm acx-file ${busy ? "busy" : ""}`}>
+        {busy ? "Guardando…" : image ? "Cambiar imagen" : "Poner imagen"}
+        <input
+          type="file"
+          accept="image/*"
+          disabled={busy}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            setBusy(true);
+            setErr("");
+            void buttonImage(f)
+              .then((data) => callMain<string>("actionImage", data))
+              .then((path) => {
+                if (!path) throw new Error("No se pudo guardar la imagen");
+                onChange(path);
+              })
+              .catch((x) => setErr(x instanceof Error ? x.message : String(x)))
+              .finally(() => setBusy(false));
+          }}
+        />
+      </label>
+      {image && (
+        <button type="button" className="btn btn-sm" onClick={() => onChange(undefined)}>
+          Quitar
+        </button>
+      )}
+      {err && <span className="acx-err">{err}</span>}
+    </div>
+  );
+}
+
 /** Crear y editar acciones: en Ajustes › Control remoto y en el propio control remoto. */
 export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave: (list: StudioAction[]) => void }) {
   const list = settings.actions ?? [];
   const [openId, setOpenId] = useState("");
   const [del, setDel] = useState("");
-  const patch = (id: string, p: Partial<StudioAction>) => onSave(list.map((a) => (a.id === id ? { ...a, ...p } : a)));
+  // Guardar una imagen tarda un poco: se aplica sobre la lista de ese momento.
+  const listRef = useRef(list);
+  listRef.current = list;
+  const patch = (id: string, p: Partial<StudioAction>) => onSave(listRef.current.map((a) => (a.id === id ? { ...a, ...p } : a)));
   const swap = <T,>(xs: T[], i: number, j: number): T[] => {
     if (j < 0 || j >= xs.length) return xs;
     const out = [...xs];
@@ -207,7 +252,7 @@ export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave
           <section key={a.id} className={`acx-card ${open ? "open" : ""}`} style={{ "--act": a.color } as React.CSSProperties}>
             <div className="acx-head">
               <button type="button" className="acx-toggle" aria-expanded={open} onClick={() => setOpenId(open ? "" : a.id)}>
-                <span className="acx-dot" />
+                {a.image ? <img className="acx-mini-img" src={trackUrl({ file: a.image })} alt="" /> : <span className="acx-dot" />}
                 <b>{a.name}</b>
                 <small>{a.steps.length === 1 ? "1 orden" : `${a.steps.length} órdenes`}</small>
                 <span aria-hidden="true">{open ? "▴" : "▾"}</span>
@@ -242,6 +287,7 @@ export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave
                     ))}
                   </span>
                 </div>
+                <ImagePick image={a.image} onChange={(image) => patch(a.id, { image })} />
                 <ol className="acx-steps">
                   {a.steps.map((st, i) => (
                     <li key={i}>
@@ -320,5 +366,20 @@ export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave
         + Nueva acción
       </button>
     </div>
+  );
+}
+
+/** Ajustes › Acciones. */
+export function ActionsTab({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  return (
+    <fieldset className="fieldset">
+      <legend>Acciones</legend>
+      <Help>
+        Una acción es una secuencia de órdenes con un solo botón: por ejemplo, llamar a una escena, parar la música, lanzar una
+        cuña, seguir con la música y abrir HABLAR. Cada botón puede llevar su imagen.
+      </Help>
+      <p className="hint">Se lanzan desde el panel lateral de Studio y desde el control remoto (móvil y iPad), donde también se pueden editar.</p>
+      <ActionsEditor settings={settings} onSave={(actions) => onChange({ ...settings, actions })} />
+    </fieldset>
   );
 }

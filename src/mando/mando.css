@@ -300,6 +300,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .mph-tabs .mando-tabs, .mando .mx-bar > .mando-tabs, .mando-prompter > .mando-tabs { grid-template-columns: repeat(3, 1fr); }
   .mph-tabs .mando-tabs .mando-fs, .mando .mx-bar > .mando-tabs .mando-fs, .mando-prompter > .mando-tabs .mando-fs { width: 100%; }
 }
-.mando .playerbar > .scene-compact .scene-sel { width: 134px; font-size: 13px; padding-left: 6px; }
-.mando .playerbar > .scene-compact .scene-recall { padding: 0 7px; }
-.mando .playerbar > .scene-compact { gap: 4px; }
+.mando-actions > .talk-enable { flex: 0 0 auto; flex-direction: row; gap: 10px; height: 44px; font-size: 13px; }
+/* La lista de acciones y su editor se desplazan; pestañas, «Hecho» y HABLAR se quedan a la vista. */
+.acx-top { flex: 0 0 auto; }
+.acx-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: 12px; }
+@media (max-width: 700px) { .mando-actions .acx-hits { max-height: 230px; } }

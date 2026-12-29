@@ -1,10 +1,10 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
-import { TalkButton } from "../components/TalkButton";
-import { SceneBar } from "../components/SceneBar";
+import { TalkButton, TalkEnable } from "../components/TalkButton";
 import { ActionPad, ActionsEditor } from "../components/Actions";
-import type { ActionRun, ConsoleScene, TalkScene } from "../types";
+import type { PadAction } from "../actions";
+import type { ActionRun, TalkScene } from "../types";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
@@ -57,8 +57,7 @@ type LiveSnap = {
   talkReady?: boolean;
   talkOn?: boolean;
   talkScene?: TalkScene;
-  scenes?: ConsoleScene[];
-  actions?: { id: string; name: string; color: string }[];
+  actions?: PadAction[];
   actionRun?: ActionRun | null;
   liveCheck?: { deadline: number; total: number } | null;
 };
@@ -259,8 +258,8 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         onCuePfl={() => void toggleCuePfl()}
         extra={
           <>
-            <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
-            {snap.talkReady && snap.talkScene && <SceneBar compact scenes={snap.scenes ?? []} scene={snap.talkScene} onRecall={(k) => run("scene", k)} />}
+            <TalkButton disabled={snap.talkScene === "manual"} on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
+            {snap.talkReady && snap.talkScene && <TalkEnable scene={snap.talkScene} onRecall={(k) => run("scene", k)} />}
           </>
         }
       />
@@ -285,18 +284,21 @@ function MandoActions({ tabs, snap, settings }: { tabs: React.ReactNode; snap: L
           {edit ? "Hecho" : "Editar"}
         </button>
       </div>
-      {edit ? (
-        <ActionsEditor
-          settings={local ? { ...settings, actions: local } : settings}
-          onSave={(list) => {
-            setLocal(list);
-            run("actions-save", list);
-          }}
-        />
-      ) : (
-        <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
-      )}
-      {!edit && <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />}
+      <div className="acx-scroll">
+        {edit ? (
+          <ActionsEditor
+            settings={local ? { ...settings, actions: local } : settings}
+            onSave={(list) => {
+              setLocal(list);
+              run("actions-save", list);
+            }}
+          />
+        ) : (
+          <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
+        )}
+      </div>
+      {!edit && snap.talkReady && snap.talkScene && <TalkEnable scene={snap.talkScene} onRecall={(k) => run("scene", k)} />}
+      {!edit && <TalkButton disabled={snap.talkScene === "manual"} on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />}
     </div>
   );
 }
@@ -382,7 +384,7 @@ function PhoneLive({
             </button>
           ))}
         </div>
-        <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
+        <TalkButton disabled={snap.talkScene === "manual"} on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
       </div>
     );
   }
@@ -480,7 +482,7 @@ function PhoneLive({
           </select>
         </label>
       </section>
-      <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
+      <TalkButton disabled={snap.talkScene === "manual"} on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
     </div>
   );
 }

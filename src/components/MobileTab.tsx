@@ -1,6 +1,5 @@
 import { callMain } from "../bridge";
 import { SceneManager } from "./SceneBar";
-import { ActionsEditor } from "./Actions";
 import { currentScene, scenesOf, withDuck } from "../talkScenes";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -114,14 +113,6 @@ export function MobileTab({ settings, onChange }: Props) {
             </Help>
           </div>
         )}
-      </fieldset>
-      <fieldset className="fieldset">
-        <legend>Acciones</legend>
-        <Help>
-          Una acción es una secuencia de órdenes con un solo botón: por ejemplo, llamar a una escena, parar la música, lanzar una
-          cuña, seguir con la música y abrir HABLAR. Se lanzan desde la pestaña Acciones del control remoto.
-        </Help>
-        <ActionsEditor settings={settings} onSave={(actions) => onChange({ ...settings, actions })} />
       </fieldset>
       <TalkFields settings={settings} onChange={onChange} base={st?.urls?.[0] ?? `http://IP-de-este-equipo:${m.port}`} />
     </>
@@ -250,9 +241,9 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
           <Help>
             {[
               "Como en una mesa digital: cada escena recuerda el volumen (fader) y el MUTE. Lo que muevas en la consola se guarda solo en la escena activa y vuelve la próxima vez.",
-              "HABLAR OFF y HABLAR ON son las del botón: al pulsarlo se pasa de una a otra. Las demás las creas tú, tantas como quieras, y se llaman con RECALL.",
+              "HABLAR OFF y HABLAR ON son las del botón: al pulsarlo se pasa de una a otra. MANUAL deshabilita el botón y deja la mezcla a mano. Las demás las creas tú, tantas como quieras, y se llaman con RECALL.",
               "Protegida: lo que muevas no se guarda, y al llamarla vuelve siempre a los mismos niveles. Útil para las que usan las acciones.",
-              "Se llaman aquí, en la consola, junto al botón HABLAR del panel y desde una acción.",
+              "Se llaman aquí, en la consola y desde una acción. En el panel, el interruptor junto a HABLAR lo habilita o deshabilita.",
             ]}
           </Help>
         </h4>

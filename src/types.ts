@@ -1148,6 +1148,8 @@ export interface StudioAction {
   id: string;
   name: string;
   color: string;
+  /** Imagen del botón (ruta en el equipo de Studio) */
+  image?: string;
   steps: ActionStep[];
 }
 
