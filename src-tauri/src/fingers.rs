@@ -39,14 +39,6 @@ pub enum Finger {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Do {
-    Pass,
-    Eat,
-    /// Se quita, y el puntero se deja aquí
-    Put(i32, i32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Btn {
     LeftDown,
     LeftUp,
@@ -72,6 +64,7 @@ pub struct Brain {
     raw_btns: VecDeque<(Btn, bool)>,
     pressed: bool,
     pos: (i32, i32),
+    cur: (i32, i32),
     home: (i32, i32),
 }
 
@@ -80,31 +73,33 @@ impl Brain {
         self.cfg.wall.is_some_and(|r| !inside(&r, x, y)) || self.cfg.touch.is_some_and(|r| inside(&r, x, y)) && (self.cfg.block || self.panel_known || far)
     }
 
-    /// Algo quiere llevar el puntero a (x, y); ahora está en `cur`. `open`: Ctrl+Mayús.
-    pub fn on_move(&mut self, (x, y): (i32, i32), cur: (i32, i32), open: bool) -> Do {
+    /// Algo quiere llevar el puntero a (x, y); ahora está en `cur`. `open`:
+    /// Ctrl+Mayús. Devuelve si se quita.
+    pub fn on_move(&mut self, (x, y): (i32, i32), cur: (i32, i32), open: bool) -> bool {
         let far = (x - cur.0).abs().max((y - cur.1).abs()) > JUMP;
         if open || !self.blocked(x, y, far) {
             self.cand = None;
             self.home = (x, y);
-            return Do::Pass;
+            return false;
         }
         self.cand = Some((x, y));
-        if far || self.pressed {
-            return Do::Eat;
+        self.cur = cur;
+        true
+    }
+
+    /// El ratón (ya se sabe que era él) empuja fuera: dónde se deja el puntero.
+    fn edge(&self, (x, y): (i32, i32)) -> Option<(i32, i32)> {
+        // Estaba ya fuera (un toque de verdad lo arrastra): vuelve a donde lo dejó el ratón.
+        if self.blocked(self.cur.0, self.cur.1, true) {
+            return Some(self.home);
         }
-        // El puntero estaba ya fuera (un toque de verdad lo arrastra): vuelve a donde lo dejó el ratón.
-        if self.blocked(cur.0, cur.1, true) {
-            return Do::Put(self.home.0, self.home.1);
-        }
-        // El ratón empuja el borde: se queda pegado a él.
-        match self.cfg.wall {
-            Some(r) => Do::Put(x.clamp(r[0], r[2] - 1), y.clamp(r[1], r[3] - 1)),
-            None => Do::Eat,
-        }
+        // Se queda pegado al borde.
+        self.cfg.wall.map(|r| (x.clamp(r[0], r[2] - 1), y.clamp(r[1], r[3] - 1)))
     }
 
     /// Lo mismo, visto en crudo: `abs` = posición absoluta de un aparato de verdad.
-    pub fn on_raw(&mut self, abs: bool, btns: &[Btn]) -> Option<Finger> {
+    /// Devuelve el toque que hay que entregar y dónde poner el puntero.
+    pub fn on_raw(&mut self, abs: bool, btns: &[Btn]) -> (Option<Finger>, Option<(i32, i32)>) {
         let panel = abs && self.cand.is_some();
         if panel && self.cand.is_some_and(|(x, y)| self.cfg.touch.is_some_and(|r| inside(&r, x, y))) {
             self.panel_known = true;
@@ -118,11 +113,10 @@ impl Brain {
         if let (true, Some(p)) = (panel, self.cand) {
             let moved = p != self.pos;
             self.pos = p;
-            if self.pressed && moved {
-                return Some(self.at(true));
-            }
+            return ((self.pressed && moved).then(|| self.at(true)), None);
         }
-        None
+        // Una sola vez por movimiento quitado; el botón que venga detrás es del ratón.
+        (None, (!abs).then(|| self.cand.take()).flatten().and_then(|p| self.edge(p)))
     }
 
     fn at(&self, moving: bool) -> Finger {
@@ -443,12 +437,15 @@ mod win {
                 n += 1;
             }
         }
-        let (f, cfg, new) = BRAIN.with_borrow_mut(|b| {
+        let (f, put, cfg, new) = BRAIN.with_borrow_mut(|b| {
             let known = b.panel_known;
-            let f = b.on_raw(abs, &btns[..n]);
-            (f, b.cfg, b.panel_known && !known)
+            let (f, put) = b.on_raw(abs, &btns[..n]);
+            (f, put, b.cfg, b.panel_known && !known)
         });
         send(f, cfg);
+        if let Some((x, y)) = put {
+            unsafe { SetCursorPos(x, y) };
+        }
         if new {
             note("Monitor táctil: Windows lo ve como un ratón; sus toques van directos al mando");
         }
@@ -486,12 +483,9 @@ mod win {
                 let mut c = Point::default();
                 GetCursorPos(&mut c);
                 let open = GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x10) < 0;
-                let what = BRAIN.with_borrow_mut(|b| b.on_move((m.pt.x, m.pt.y), (c.x, c.y), open));
-                EATEN.set((what != Do::Pass).then(Instant::now));
-                if let Do::Put(x, y) = what {
-                    SetCursorPos(x, y);
-                }
-                what != Do::Pass
+                let eat = BRAIN.with_borrow_mut(|b| b.on_move((m.pt.x, m.pt.y), (c.x, c.y), open));
+                EATEN.set(eat.then(Instant::now));
+                eat
             }
             msg @ (0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 | 0x020B | 0x020C) => {
                 let b = match msg {
@@ -529,10 +523,12 @@ mod tests {
     }
 
     /// Un paquete del panel tal como llega: movimiento, crudo y, si hay, botón.
-    fn panel(b: &mut Brain, p: (i32, i32), btn: Option<Btn>, cur: (i32, i32)) -> (Do, bool, Vec<Finger>) {
+    fn panel(b: &mut Brain, p: (i32, i32), btn: Option<Btn>, cur: (i32, i32)) -> (bool, bool, Vec<Finger>) {
         let mut out = Vec::new();
         let mv = b.on_move(p, cur, false);
-        out.extend(b.on_raw(true, btn.as_slice()));
+        let (f, put) = b.on_raw(true, btn.as_slice());
+        assert_eq!(put, None, "el panel no mueve el puntero");
+        out.extend(f);
         let mut eat = true;
         if let Some(k) = btn {
             let (e, f) = b.on_button(k, true);
@@ -547,13 +543,13 @@ mod tests {
         for (wall, block) in [(true, true), (false, true), (false, false)] {
             let mut b = brain(wall, block);
             let cur = (1900, 10); // al lado de la X
-            assert_eq!(panel(&mut b, (2500, 400), Some(Btn::LeftDown), cur), (Do::Eat, true, vec![Finger::Down(2500, 400)]), "{wall} {block}");
+            assert_eq!(panel(&mut b, (2500, 400), Some(Btn::LeftDown), cur), (true, true, vec![Finger::Down(2500, 400)]), "{wall} {block}");
             assert_eq!(panel(&mut b, (2510, 420), None, cur).2, vec![Finger::Move(2510, 420)]);
             // Mientras, el ratón arrastra y hace clic en Studio: todo pasa.
-            assert_eq!(b.on_move((1800, 20), cur, false), Do::Pass);
+            assert_eq!(b.on_move((1800, 20), cur, false), false);
             b.on_raw(false, &[Btn::LeftDown]);
             assert_eq!(b.on_button(Btn::LeftDown, false), (false, None));
-            assert_eq!(panel(&mut b, (2510, 420), Some(Btn::LeftUp), cur), (Do::Eat, true, vec![Finger::Up]));
+            assert_eq!(panel(&mut b, (2510, 420), Some(Btn::LeftUp), cur), (true, true, vec![Finger::Up]));
             b.on_raw(false, &[Btn::LeftUp]);
             assert_eq!(b.on_button(Btn::LeftUp, false), (false, None));
             assert!(b.panel_known);
@@ -563,34 +559,35 @@ mod tests {
     #[test]
     fn el_raton_se_queda_en_su_pantalla() {
         let mut b = brain(true, true);
-        assert_eq!(b.on_move((1910, 500), (1900, 500), false), Do::Pass);
-        assert_eq!(b.on_move((1935, 505), (1910, 500), false), Do::Put(1919, 505));
-        b.on_raw(false, &[]);
+        assert_eq!(b.on_move((1910, 500), (1900, 500), false), false);
+        assert!(b.on_move((1935, 505), (1910, 500), false));
+        assert_eq!(b.on_raw(false, &[]), (None, Some((1919, 505))));
         assert!(!b.panel_known);
         // Clic en el borde con el ratón: es suyo.
         b.on_raw(false, &[Btn::LeftDown]);
         assert_eq!(b.on_button(Btn::LeftDown, true), (false, None));
         // Ctrl+Mayús abre
-        assert_eq!(b.on_move((1935, 505), (1919, 505), true), Do::Pass);
+        assert_eq!(b.on_move((1935, 505), (1919, 505), true), false);
         // Sin barrera ni panel visto, cruza libremente
         let mut b = brain(false, false);
-        assert_eq!(b.on_move((1935, 505), (1910, 500), false), Do::Pass);
+        assert_eq!(b.on_move((1935, 505), (1910, 500), false), false);
     }
 
     /// Un táctil de verdad arrastra el puntero: al mover el ratón, vuelve.
     #[test]
     fn el_puntero_vuelve_a_donde_estaba() {
         let mut b = brain(true, true);
-        assert_eq!(b.on_move((700, 300), (690, 300), false), Do::Pass);
-        assert_eq!(b.on_move((2503, 402), (2500, 400), false), Do::Put(700, 300));
+        assert_eq!(b.on_move((700, 300), (690, 300), false), false);
+        assert!(b.on_move((2503, 402), (2500, 400), false));
+        assert_eq!(b.on_raw(false, &[]), (None, Some((700, 300))));
     }
 
     /// Solo el bloqueo del monitor de locutorio, sin mando táctil: el toque se pierde, pero no pulsa nada.
     #[test]
     fn sin_mando_tactil_el_toque_no_pulsa_studio() {
         let mut b = Brain { cfg: Cfg { wall: Some(STUDIO), ..Default::default() }, ..Default::default() };
-        assert_eq!(panel(&mut b, (2500, 400), Some(Btn::LeftDown), (100, 100)), (Do::Eat, true, vec![]));
-        assert_eq!(panel(&mut b, (2500, 400), Some(Btn::LeftUp), (100, 100)), (Do::Eat, true, vec![]));
+        assert_eq!(panel(&mut b, (2500, 400), Some(Btn::LeftDown), (100, 100)), (true, true, vec![]));
+        assert_eq!(panel(&mut b, (2500, 400), Some(Btn::LeftUp), (100, 100)), (true, true, vec![]));
     }
 
     #[test]
