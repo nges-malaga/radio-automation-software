@@ -112,10 +112,32 @@ export function DeckZone({
   const remaining = total > 0 ? Math.max(0, total - shown) : 0;
   const nextSub = [nextAlbum, nextDuration > 0 ? fmtTime(nextDuration) : ""].filter(Boolean).join(" · ");
 
+  // La vista previa de vídeo está siempre: el retorno de la salida si se está
+  // emitiendo y monitorizando; si no, lo que hay en PGM. En el mando no hay
+  // vídeo: ahí va «A continuación».
+  const preview = !!monitorId || !!videoSource;
+  const upNext = (
+    <>
+      <span className="deck-next-label">A CONTINUACIÓN</span>
+      {next ? (
+        <div className="deck-next-body">
+          <Cover src={nextCover} className="deck-next-cover" />
+          <div className="deck-next-meta">
+            <span className="deck-next-val" title={next}>{next}</span>
+            <span className="deck-next-artist">{nextArtist || "Artista desconocido"}</span>
+            {nextSub && <span className="deck-next-sub">{nextSub}</span>}
+          </div>
+        </div>
+      ) : (
+        <span className="deck-next-empty">—</span>
+      )}
+    </>
+  );
+
   return (
-    <section className="panel deck" aria-label="Emisión">
+    <section className={`panel deck ${preview ? "deck-with-preview" : ""}`} aria-label="Emisión">
       <div className="deck-now">
-        {isVideo && videoSource ? (
+        {isVideo && videoSource && !preview ? (
           <div className="deck-cover deck-video" title="Vídeo en el aire">
             <VideoSurface source={videoSource} output={false} />
           </div>
@@ -123,15 +145,20 @@ export function DeckZone({
           <Cover src={cover} className="deck-cover" />
         )}
         <div className="deck-main">
-          <div className="deck-label-row">
-            <span className={`live-dot ${spinning ? "live-on" : ""}`} aria-hidden="true" />
-            <span className="deck-label">{spinning ? "AL AIRE" : "EN PAUSA"}</span>
+          <div className="deck-head">
+            <div className="deck-what">
+              <div className="deck-label-row">
+                <span className={`live-dot ${spinning ? "live-on" : ""}`} aria-hidden="true" />
+                <span className="deck-label">{spinning ? "AL AIRE" : "EN PAUSA"}</span>
+              </div>
+              <span className="deck-title" title={hasTrack ? title : ""}>
+                {hasTrack ? title : "Sin emisión"}
+              </span>
+              {hasTrack && <span className="deck-artist">{artist || "Artista desconocido"}</span>}
+              {hasTrack && album && <span className="deck-album">{album}</span>}
+            </div>
+            {preview && <div className="deck-up">{upNext}</div>}
           </div>
-          <span className="deck-title" title={hasTrack ? title : ""}>
-            {hasTrack ? title : "Sin emisión"}
-          </span>
-          {hasTrack && <span className="deck-artist">{artist || "Artista desconocido"}</span>}
-          {hasTrack && album && <span className="deck-album">{album}</span>}
           {hasTrack && (
             <div className="progress-block">
               <input
@@ -160,40 +187,19 @@ export function DeckZone({
         </div>
       </div>
 
-      <div className={`deck-next ${monitorId || onAir ? "has-monitor" : ""}`}>
+      <div className={`deck-next ${preview ? "has-monitor" : ""}`}>
         {monitorId ? (
           <div className="deck-monitor-only">
             <span className="deck-next-label">RETORNO · STREAMING</span>
-            <MonitorThumb
-              id={monitorId}
-              active
-              className="deck-monitor-big"
-              title="Retorno de la salida"
-              live={monitorLive}
-              diag={diag}
-            />
+            <MonitorThumb id={monitorId} active className="deck-monitor-big" title="Retorno de la salida" live={monitorLive} diag={diag} />
           </div>
-        ) : onAir && videoSource ? (
+        ) : videoSource ? (
           <div className="deck-monitor-only">
-            <span className="deck-next-label">PGM · EN DIRECTO</span>
+            <span className="deck-next-label">{onAir ? "PGM · EN DIRECTO" : "PGM · VISTA PREVIA"}</span>
             <OnAirPreview source={videoSource} />
           </div>
         ) : (
-          <>
-            <span className="deck-next-label">A CONTINUACIÓN</span>
-            {next ? (
-              <div className="deck-next-body">
-                <Cover src={nextCover} className="deck-next-cover" />
-                <div className="deck-next-meta">
-                  <span className="deck-next-val" title={next}>{next}</span>
-                  <span className="deck-next-artist">{nextArtist || "Artista desconocido"}</span>
-                  {nextSub && <span className="deck-next-sub">{nextSub}</span>}
-                </div>
-              </div>
-            ) : (
-              <span className="deck-next-empty">—</span>
-            )}
-          </>
+          upNext
         )}
       </div>
     </section>

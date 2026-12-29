@@ -6059,3 +6059,10 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 .pb-touch { margin-left: auto; }
 .pb-touch + .pb-mixer { margin-left: 0; }
 .pb-touch.on { border-color: var(--accent); color: var(--accent); }
+
+/* Panel: la vista previa de vídeo, siempre a la derecha; «A continuación», junto al título. */
+.deck-head { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.deck-what { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.deck-up { flex: 0 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.deck-with-preview { container-type: inline-size; }
+@container (max-width: 640px) { .deck-up { display: none; } }
