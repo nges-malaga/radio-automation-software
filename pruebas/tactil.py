@@ -38,27 +38,12 @@ def prueba(n,x=half+half//2,y=sh//2,drag=0):
     print(f'{n:34s} cursor durante {a} despues {pos()}  pagina {log[:9]}')
 prueba('1 toque'); prueba('1b arrastre',drag=120)
 r=W.RECT(0,0,half-20,sh); u.ClipCursor(C.byref(r)); prueba('2 con pared ClipCursor'); prueba('2b pared arrastre',drag=120); u.ClipCursor(None)
-# gancho de bajo nivel
-class MS(C.Structure): _fields_=[('pt',W.POINT),('data',W.DWORD),('flags',W.DWORD),('time',W.DWORD),('extra',C.c_size_t)]
-PROC=C.WINFUNCTYPE(C.c_ssize_t,C.c_int,C.c_size_t,C.POINTER(MS))
-u.CallNextHookEx.argtypes=[C.c_void_p,C.c_int,C.c_size_t,C.c_void_p]; u.CallNextHookEx.restype=C.c_ssize_t
-u.SetWindowsHookExW.argtypes=[C.c_int,PROC,C.c_void_p,W.DWORD]; u.SetWindowsHookExW.restype=C.c_void_p
-seen=[]; wall=[0]
-def cb(n,w,l):
-    m=l.contents
-    if n>=0:
-        touch=(m.extra&0xFFFFFF00)==0xFF515700
-        if len(seen)<12: seen.append((hex(w),m.pt.x,m.pt.y,hex(m.extra),m.flags))
-        if touch: return 1
-        if wall[0] and w==0x200 and m.pt.x>=half-20: u.SetCursorPos(half-21,m.pt.y); return 1
-    return u.CallNextHookEx(None,n,w,C.cast(l,C.c_void_p))
-P=PROC(cb)
-def hook():
-    print('gancho',bool(u.SetWindowsHookExW(14,P,None,0))); m=W.MSG()
-    while u.GetMessageW(C.byref(m),None,0,0)>0: pass
-threading.Thread(target=hook,daemon=True).start(); time.sleep(.5)
-prueba('3 con gancho'); print('  visto',seen); seen.clear()
-prueba('3b gancho arrastre',drag=120)
-wall[0]=1; prueba('4 gancho + pared propia'); u.SetCursorPos(100,100); u.mouse_event(1,2000,0,0,0); time.sleep(.3); print('  raton empujado fuera:',pos())
-wall[0]=0; u.ClipCursor(C.byref(r)); prueba('5 gancho + ClipCursor'); u.ClipCursor(None)
-subprocess.run(['powershell','-c',"Add-Type -A System.Windows.Forms,System.Drawing;$b=New-Object Drawing.Bitmap(%d,%d);[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save('a.png')"%(sw,sh)])
+# panel que se presenta como raton (posicion absoluta)
+class MI(C.Structure): _fields_=[('dx',W.LONG),('dy',W.LONG),('d',W.DWORD),('f',W.DWORD),('t',W.DWORD),('e',C.c_size_t)]
+class IN(C.Structure): _fields_=[('type',W.DWORD),('mi',MI)]
+def abs_(x,y,f):
+    i=IN(0,MI(int(x*65535/(sw-1)),int(y*65535/(sh-1)),0,0x8000|f,0,0)); u.SendInput(1,C.byref(i),C.sizeof(IN))
+def panel(n):
+    u.SetCursorPos(100,100); time.sleep(.3); log.clear(); x,y=half+half//2,sh//2
+    abs_(x,y,1); time.sleep(.03); abs_(x,y,3); time.sleep(.08); abs_(x,y,5); time.sleep(.8); print(f'{n:34s} cursor {pos()} pagina {log[:6]}')
+panel('6 panel-raton'); u.ClipCursor(C.byref(r)); panel('7 panel-raton con pared'); u.ClipCursor(None)
