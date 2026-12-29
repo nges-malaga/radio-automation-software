@@ -45,6 +45,21 @@ impl PlayCore {
     }
 }
 
+/// Cuña sin Segue: la siguiente orden sale este tiempo antes de su final.
+const CART_LEAD: f64 = 0.12;
+
+/// Una cuña de una acción que está sonando.
+struct CartOn {
+    voice: u64,
+    id: String,
+    /// Instante en que ya puede entrar lo siguiente (Segue)
+    mix_at: u64,
+    mixed: bool,
+    /// Instante en que empieza su Fade Out, y su final
+    fade_at: Option<u64>,
+    end_at: u64,
+}
+
 /// Datos de una pista que el motor necesita (el resto de la ficha se ignora).
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -219,7 +234,7 @@ pub struct Player {
     ovl_done: Vec<String>,
     /// Cuñas de las acciones cargadas (id → ficha y audio) y las que suenan
     carts: std::collections::HashMap<String, (TrackInfo, Arc<Pcm>)>,
-    carts_on: Vec<(u64, String)>,
+    carts_on: Vec<CartOn>,
 }
 
 const SILENCE_SECONDS: f64 = 3.0;
@@ -695,17 +710,32 @@ impl Player {
         };
         let end = trim_end_of(&t, pcm.duration());
         let rate = core.rate as f64;
+        let from = trim_start_of(&t).min((end - 0.2).max(0.0));
+        // Como en la lista: manda el Segue; si no tiene, la transición de su
+        // tipo; y si es seca, un pelo antes del final (lo que tarda la orden).
+        let auto = t.markers_auto && crate::library::no_auto_fades(&t.media_type);
+        let rule = crate::settings::media_rule(&t.media_type);
+        let mix = if !auto && t.mix_point > from + (end - from) / 2.0 && t.mix_point < end {
+            t.mix_point
+        } else if rule.transition == "constant" && rule.crossfade >= 0.1 {
+            end - rule.crossfade.min(5.0)
+        } else {
+            end - CART_LEAD
+        };
+        let at = |secs: f64| core.now + core.frames((secs - from).max(0.0));
+        let (mix_at, end_at) = (at(mix.max(from + (end - from) / 2.0)), at(end));
+        let fade_at = (!auto && t.fade_out_start > from && t.fade_out_start < end).then(|| at(t.fade_out_start));
         let voice = core.carts.add(Voice {
             id: 0,
             pcm,
             start_at: core.now,
-            from: (trim_start_of(&t).min((end - 0.2).max(0.0)) * rate) as usize,
+            from: (from * rate) as usize,
             end: (end * rate) as usize,
             stop_at: None,
             gain: Env::constant(1.0),
             norm: norm_gain_of(&t),
         });
-        self.carts_on.push((voice, id.to_string()));
+        self.carts_on.push(CartOn { voice, id: id.to_string(), mix_at, mixed: false, fade_at, end_at });
         self.events.push(Event::Cart { id: id.into(), state: "start", message: String::new() });
     }
 
@@ -715,10 +745,22 @@ impl Player {
         self.carts.clear();
     }
 
-    fn cart_tick(&mut self, core: &PlayCore) {
+    fn cart_tick(&mut self, core: &mut PlayCore) {
         let (events, loaded) = (&mut self.events, &mut self.carts);
-        self.carts_on.retain(|(v, id)| {
-            let on = core.carts.alive(*v);
+        self.carts_on.retain_mut(|c| {
+            let id = &c.id;
+            let on = core.carts.alive(c.voice);
+            if on && c.fade_at.is_some_and(|f| core.now >= f) {
+                c.fade_at = None;
+                if let Some(v) = core.carts.get_mut(c.voice).filter(|v| v.stop_at.is_none()) {
+                    let cur = v.gain.value_at(core.now);
+                    v.gain.schedule(core.now, cur, c.end_at.max(core.now + 1), 0.0);
+                }
+            }
+            if on && !c.mixed && core.now >= c.mix_at {
+                c.mixed = true;
+                events.push(Event::Cart { id: id.clone(), state: "mix", message: String::new() });
+            }
             if !on {
                 loaded.remove(id); // ya sonó: su audio no se queda en memoria
                 events.push(Event::Cart { id: id.clone(), state: "end", message: String::new() });

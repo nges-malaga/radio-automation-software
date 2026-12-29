@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message, open as nativeOpen, save as nativeSave } from "@tauri-apps/plugin-dialog";
 import { pickOpen, pickSave, type PickOptions } from "./filePicker";
 import { IS_WEB } from "./platform";
+import { applyTracksDelta, type TracksDelta } from "./tracksDelta";
 import type {
   Block,
   Playlist,
@@ -59,8 +60,24 @@ export const AUDIO_EXTENSIONS = [
   "mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac", "aif", "aiff", "wma", "webm",
 ];
 
+let tracksRev = 0;
+let tracksLast: Track[] = [];
+let tracksQueue: Promise<unknown> = Promise.resolve();
+
+/** La biblioteca. Solo se pide lo que ha cambiado desde la última vez: las
+ *  canciones iguales son el mismo objeto y, si no cambió nada, la misma lista
+ *  (así la pantalla no se rehace entera por una canción). */
 export function listTracks(): Promise<Track[]> {
-  return invoke<Track[]>("list_tracks");
+  if (IS_WEB) return invoke<Track[]>("list_tracks");
+  const run = async () => {
+    const d = await invoke<TracksDelta>("list_tracks_since", { since: tracksRev });
+    tracksLast = applyTracksDelta(tracksLast, d);
+    tracksRev = d.rev;
+    return tracksLast;
+  };
+  const p = tracksQueue.then(run, run);
+  tracksQueue = p.catch(() => undefined);
+  return p;
 }
 
 export function importFiles(paths: string[], library: "a" | "b" = "a"): Promise<Track[]> {
@@ -293,8 +310,18 @@ export function mergeTracks(
   return invoke("merge_tracks", { keep, drop, picks });
 }
 
-export function listBlocks(): Promise<Block[]> {
-  return invoke<Block[]>("list_blocks");
+let blocksLast: Block[] = [];
+let blocksJson = "";
+
+/** Las listas. Si no han cambiado, la misma de antes. */
+export async function listBlocks(): Promise<Block[]> {
+  const b = await invoke<Block[]>("list_blocks");
+  const json = JSON.stringify(b);
+  if (json !== blocksJson) {
+    blocksJson = json;
+    blocksLast = b;
+  }
+  return blocksLast;
 }
 
 export function createBlock(name: string): Promise<Block> {

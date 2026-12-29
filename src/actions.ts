@@ -12,6 +12,7 @@ export const STEP_NAMES: Record<ActionStep["kind"], string> = {
   cart: "Reproducir cuña",
   play: "Play música",
   wait: "Espera",
+  program: "Programa a CUE",
   live: "LIVE",
   autodj: "AutoDJ",
   video: "Conmutar vídeo (PGM)",
@@ -63,6 +64,7 @@ export function newStep(kind: ActionStep["kind"]): ActionStep {
     case "cart": return { kind, trackId: "", label: "", wait: true };
     case "play": return { kind, mode: "resume" };
     case "wait": return { kind, secs: 3 };
+    case "program": return { kind, programId: "" };
     case "live": return { kind, on: true };
     case "autodj": return { kind, on: true };
     case "video": return { kind, source: "program" };
@@ -82,6 +84,7 @@ export function stepText(st: ActionStep, s: Settings): string {
     case "cart": return `Cuña: ${st.label || "sin elegir"}`;
     case "play": return st.mode === "next" ? "Play: siguiente canción" : "Play música";
     case "wait": return `Espera ${st.secs} s`;
+    case "program": return `Programa a CUE: ${(s.programs ?? []).find((x) => x.id === st.programId)?.name || "sin elegir"}`;
     case "live": return `LIVE ${st.on ? "ON" : "OFF"}`;
     case "autodj": return `AutoDJ ${st.on ? "ON" : "OFF"}`;
     case "video": return `Vídeo: ${videoSourceName(s, st.source)}`;
@@ -96,6 +99,8 @@ export function actionProblem(a: StudioAction, s: Settings, hasTrack: (id: strin
     if (st.kind === "scene" && !scenesOf(s.talk).some((x) => x.id === st.sceneId)) return `${at}: la escena ya no existe`;
     if (st.kind === "cart" && !st.trackId) return `${at}: falta elegir la cuña`;
     if (st.kind === "cart" && !hasTrack(st.trackId)) return `${at}: la cuña «${st.label}» no está en la biblioteca`;
+    if (st.kind === "program" && !st.programId) return `${at}: falta elegir el programa`;
+    if (st.kind === "program" && !(s.programs ?? []).some((x) => x.id === st.programId)) return `${at}: el programa ya no existe`;
     if (st.kind === "video" && st.source !== "program" && !(s.video?.inputs ?? []).some((x) => x.enabled && `capture:${x.id}` === st.source))
       return `${at}: la fuente de vídeo no está disponible`;
   }
@@ -107,11 +112,12 @@ export interface ActionApi {
   load(carts: { index: number; trackId: string }[]): void;
   /** Espera a que esa cuña esté cargada */
   ready(index: number): Promise<void>;
-  /** Lanza la cuña; termina cuando deja de sonar (o al empezar si no se espera) */
+  /** Lanza la cuña; termina en su Segue o, si no tiene, al acabar (o al empezar si no se espera) */
   cart(index: number, wait: boolean): Promise<void>;
   scene(id: string): Promise<void>;
   stop(fadeSecs: number): Promise<void>;
   play(mode: "resume" | "next"): Promise<void>;
+  program(id: string): Promise<void> | void;
   live(on: boolean): Promise<void> | void;
   autodj(on: boolean): Promise<void> | void;
   video(source: string): Promise<void> | void;
@@ -142,6 +148,7 @@ export async function runSteps(steps: ActionStep[], api: ActionApi): Promise<voi
           break;
         case "play": await api.play(s.mode); break;
         case "wait": await api.sleep(Math.max(0, s.secs) * 1000); break;
+        case "program": await api.program(s.programId); break;
         case "live": await api.live(s.on); break;
         case "autodj": await api.autodj(s.on); break;
         case "video": await api.video(s.source); break;

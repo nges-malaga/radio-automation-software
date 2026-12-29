@@ -268,7 +268,7 @@ pub fn run() {
             deezer::deezer_search,
             deezer::deezer_track,
             deezer::artist_image,
-            library::list_tracks,
+            library::list_tracks_since,
             library::scan_music_folder,
             library::update_track,
             library::set_track_cover,

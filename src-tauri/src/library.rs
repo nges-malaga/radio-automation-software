@@ -1026,22 +1026,35 @@ fn lib_stamp(file: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
 }
 
 pub fn read_library_internal(data_dir: &Path) -> Vec<Track> {
+    (*read_library_arc(data_dir)).clone()
+}
+
+/// La biblioteca, solo para leerla: sin copiar las miles de fichas. El cerrojo
+/// de la copia en memoria se suelta enseguida (nadie espera a que otro copie).
+pub fn read_library_arc(data_dir: &Path) -> std::sync::Arc<Vec<Track>> {
     let file = data_dir.join(LIBRARY_FILE);
     let stamp = lib_stamp(&file);
     if let Some((len, mtime)) = stamp {
         if let Some((p, l, m, v)) = LIB_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             if *p == file && *l == len && *m == mtime && mtime.is_some() {
-                return (**v).clone();
+                return v.clone();
             }
         }
     }
     let t0 = std::time::Instant::now();
-    let out = read_library_uncached(data_dir, &file);
+    let out = std::sync::Arc::new(read_library_uncached(data_dir, &file));
     crate::perflog::count_ms("leer biblioteca (disco)", t0.elapsed());
     if let Some((len, mtime)) = stamp {
-        *LIB_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((file, len, mtime, std::sync::Arc::new(out.clone())));
+        set_lib_cache(Some((file, len, mtime, out.clone())));
     }
     out
+}
+
+/// La copia anterior se libera fuera del cerrojo (son miles de fichas).
+fn set_lib_cache(c: Option<LibCache>) {
+    let _fg = crate::perflog::Foreground::enter();
+    let old = std::mem::replace(&mut *LIB_CACHE.lock().unwrap_or_else(|e| e.into_inner()), c);
+    drop(old);
 }
 
 fn read_library_uncached(data_dir: &Path, file: &Path) -> Vec<Track> {
@@ -1084,8 +1097,17 @@ pub fn read_library_public(data_dir: &Path) -> Vec<Track> {
 
 static LIBRARY_LOCK: Mutex<()> = Mutex::new(());
 
-pub(crate) fn lock_library() -> MutexGuard<'static, ()> {
-    LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+/// Cerrojo de la biblioteca. Quien lo tiene trabaja a prioridad normal aunque
+/// sea un hilo de segundo plano: así no hace esperar a la pantalla.
+pub(crate) struct LibraryGuard {
+    // En este orden: primero se suelta el cerrojo y luego se baja la prioridad.
+    _lock: MutexGuard<'static, ()>,
+    _fg: crate::perflog::Foreground,
+}
+
+pub(crate) fn lock_library() -> LibraryGuard {
+    let fg = crate::perflog::Foreground::enter();
+    LibraryGuard { _lock: LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner()), _fg: fg }
 }
 
 pub(crate) fn write_library(data_dir: &Path, tracks: &[Track]) -> Result<(), String> {
@@ -1097,8 +1119,8 @@ pub(crate) fn write_library(data_dir: &Path, tracks: &[Track]) -> Result<(), Str
     let file = data_dir.join(LIBRARY_FILE);
     fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
     // Lo recién escrito es lo que se leerá después.
-    let mut c = LIB_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    *c = lib_stamp(&file).map(|(len, mtime)| (file, len, mtime, std::sync::Arc::new(tracks.to_vec())));
+    let copy = std::sync::Arc::new(tracks.to_vec());
+    set_lib_cache(lib_stamp(&file).map(|(len, mtime)| (file, len, mtime, copy)));
     crate::perflog::count_ms("guardar biblioteca", t0.elapsed());
     Ok(())
 }
@@ -1302,7 +1324,7 @@ pub fn add_recorded(
 /// toma los metadatos del propio archivo y crea el registro. El
 /// registro es la cancion: si manana el archivo se mueve, la cancion
 /// sigue en la biblioteca y solo se relinkará.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_files(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -1530,7 +1552,7 @@ fn walk_audio(root: &Path) -> Vec<PathBuf> {
 /// predefinida y no estan en la biblioteca (sin copiar nada):
 /// estilo RadioDJ. Utiles tras mover la carpeta o poner canciones
 /// a mano. Devuelve cuantas canciones nuevas se catalogaron.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_music_folder(state: State<'_, AppState>) -> Result<usize, String> {
     let _guard = lock_library();
     let dir = music_dir(&state);
@@ -1647,12 +1669,87 @@ fn normalize_path(p: &str) -> String {
     s
 }
 
-#[tauri::command]
-pub fn list_tracks(state: State<'_, AppState>) -> Result<Vec<TrackResolved>, String> {
-    Ok(resolve_all(
-        read_library_internal(&state.data_dir),
-        &state.data_dir,
-    ))
+/// Lo que ha cambiado en la biblioteca desde la revisión que tiene la ventana.
+#[derive(Serialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TracksDelta {
+    pub rev: u64,
+    /// Canciones nuevas o cambiadas
+    pub changed: Vec<TrackResolved>,
+    /// Todas las canciones, en su orden (solo si se añadió, quitó o movió alguna)
+    pub order: Option<Vec<String>>,
+}
+
+/// Revisión de cada canción: solo sube cuando cambia lo que ve la pantalla.
+#[derive(Default)]
+struct TrackRevs {
+    rev: u64,
+    order_rev: u64,
+    order: Vec<String>,
+    items: std::collections::HashMap<String, (u64, u64)>,
+}
+
+static TRACK_REVS: Mutex<Option<TrackRevs>> = Mutex::new(None);
+
+impl TrackRevs {
+    /// Empieza por la hora: una ventana que venía de antes de reiniciar tiene
+    /// una revisión menor y lo recibe todo.
+    fn new() -> Self {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1);
+        TrackRevs { rev: ms, ..Default::default() }
+    }
+
+    fn delta(&mut self, now: Vec<TrackResolved>, since: u64) -> TracksDelta {
+        use std::hash::{Hash, Hasher};
+        let next = self.rev + 1;
+        let mut moved = false;
+        let mut hashes = Vec::with_capacity(now.len());
+        for t in &now {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            serde_json::to_vec(t).unwrap_or_default().hash(&mut h);
+            hashes.push(h.finish());
+        }
+        for (t, h) in now.iter().zip(hashes) {
+            match self.items.get_mut(&t.id) {
+                Some(x) if x.0 == h => {}
+                Some(x) => {
+                    *x = (h, next);
+                    self.rev = next;
+                }
+                None => {
+                    self.items.insert(t.id.clone(), (h, next));
+                    self.rev = next;
+                }
+            }
+        }
+        if self.order.len() != now.len() || self.order.iter().zip(&now).any(|(a, b)| *a != b.id) {
+            moved = true;
+        }
+        if moved {
+            self.order = now.iter().map(|t| t.id.clone()).collect();
+            let keep: std::collections::HashSet<&String> = self.order.iter().collect();
+            self.items.retain(|k, _| keep.contains(k));
+            self.rev = next;
+            self.order_rev = next;
+        }
+        // Una revisión que no es de esta sesión: todo.
+        let since = if since > self.rev { 0 } else { since };
+        TracksDelta {
+            rev: self.rev,
+            order: (self.order_rev > since || since == 0).then(|| self.order.clone()),
+            changed: now.into_iter().filter(|t| self.items.get(&t.id).map_or(true, |x| x.1 > since)).collect(),
+        }
+    }
+}
+
+/// Fuera del hilo de la ventana y solo con lo que ha cambiado: con miles de
+/// canciones, mandarlas todas por cada cambio dejaba la pantalla parada.
+#[tauri::command(async)]
+pub fn list_tracks_since(state: State<'_, AppState>, since: u64) -> Result<TracksDelta, String> {
+    // Las lecturas van de una en una: la última en entrar ve lo último escrito.
+    let mut g = TRACK_REVS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = resolve_all(read_library_internal(&state.data_dir), &state.data_dir);
+    Ok(g.get_or_insert_with(TrackRevs::new).delta(now, since))
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1696,7 +1793,7 @@ pub struct TrackPatch {
 /// Edita los metadatos de una cancion. Las etiquetas del archivo no se
 /// tocan (mandan las de la biblioteca); si está activado, el archivo se
 /// renombra a «Artista - Título». Devuelve un aviso si no se pudo renombrar.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_track(
     state: State<'_, AppState>,
     id: String,
@@ -1945,7 +2042,7 @@ pub async fn set_track_cover(
 }
 
 /// Quita la portada de una cancion (y de su album).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_track_cover(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let _guard = lock_library();
     let mut tracks = read_library_internal(&state.data_dir);
@@ -1975,7 +2072,7 @@ pub fn clean_language(lang: &str) -> String {
 
 /// Cambios de varias canciones a la vez (selección múltiple de la
 /// biblioteca): añadir o quitar una lista, tipo de medio, inhabilitar.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tracks_bulk(
     state: State<'_, AppState>,
     ids: Vec<String>,
@@ -2018,7 +2115,7 @@ pub fn tracks_bulk(
 }
 
 /// Idioma de varias canciones a la vez (vacio = sin especificar).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_tracks_language(state: State<'_, AppState>, ids: Vec<String>, language: String) -> Result<usize, String> {
     let lang = clean_language(&language);
     let wanted: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
@@ -2095,7 +2192,7 @@ pub struct TrackDetails {
     pub cover: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn track_details(state: State<'_, AppState>, id: String) -> Result<TrackDetails, String> {
     let tracks = read_library_internal(&state.data_dir);
     let t = tracks
@@ -2190,7 +2287,7 @@ pub fn track_details(state: State<'_, AppState>, id: String) -> Result<TrackDeta
 }
 
 /// Relinkar: apunta la cancion a un nuevo archivo.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relink_track(state: State<'_, AppState>, id: String, new_path: String) -> Result<(), String> {
     let p = PathBuf::from(&new_path);
     if !p.is_file() || !is_allowed(&p) {
@@ -2248,7 +2345,7 @@ pub async fn backfill_covers(state: State<'_, AppState>) -> Result<usize, String
 }
 
 /// Borra el registro (el archivo fisico no se toca).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_track(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let _guard = lock_library();
     let tracks = read_library_internal(&state.data_dir);
@@ -2361,7 +2458,7 @@ pub struct MergeDone {
 /// Fusiona duplicados: deja una ficha con lo mejor de cada una y pasa a ella
 /// las listas de reproducción, el historial y la sesión. Los archivos de audio
 /// no se tocan (las fichas descartadas solo salen de la biblioteca).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn merge_tracks(
     state: State<'_, AppState>,
     keep: String,
@@ -2433,7 +2530,7 @@ mod merge_tests {
 
 /// Mueve fichas entre la biblioteca A y la B. No toca los archivos:
 /// solo cambia a que coleccion pertenece el registro.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_track_library(
     state: State<'_, AppState>,
     ids: Vec<String>,
@@ -2455,7 +2552,7 @@ pub fn set_track_library(
 }
 
 /// Guarda un recorte manual (segundos). El archivo no se modifica.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_track_trim(
     state: State<'_, AppState>,
     id: String,
@@ -2487,7 +2584,7 @@ pub fn save_track_trim(
 }
 
 /// Guarda los puntos de mezcla y de fade out de una pista.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_track_markers(
     state: State<'_, AppState>,
     id: String,
@@ -2524,7 +2621,7 @@ pub fn save_track_markers(
 }
 
 /// Vuelve al recorte automático del último análisis.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn auto_track_trim(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let _guard = lock_library();
     let mut tracks = read_library_internal(&state.data_dir);
@@ -2604,10 +2701,10 @@ pub(crate) fn write_blocks(data_dir: &Path, b: &[Block]) -> Result<(), String> {
     fs::write(data_dir.join(BLOCKS_FILE), json).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_blocks(state: State<'_, AppState>) -> Result<Vec<BlockInfo>, String> {
     let blocks = read_blocks(&state.data_dir);
-    let tracks = read_library_internal(&state.data_dir);
+    let tracks = read_library_arc(&state.data_dir);
     Ok(blocks
         .into_iter()
         .map(|b| BlockInfo {
@@ -2619,7 +2716,7 @@ pub fn list_blocks(state: State<'_, AppState>) -> Result<Vec<BlockInfo>, String>
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_block(state: State<'_, AppState>, name: String) -> Result<BlockInfo, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -2646,7 +2743,7 @@ pub fn create_block(state: State<'_, AppState>, name: String) -> Result<BlockInf
 
 /// Pone (o quita, con `file` vacío) la portada de una lista con una imagen
 /// de este equipo. Se copia a la carpeta de datos y la sincronización la sube.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn block_set_cover(state: State<'_, AppState>, id: String, file: Option<String>) -> Result<String, String> {
     let dir = &state.data_dir;
     let _g = lock_library();
@@ -2681,7 +2778,7 @@ pub fn block_set_cover(state: State<'_, AppState>, id: String, file: Option<Stri
     Ok(block_cover_abs(dir, &new_rel))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_block(state: State<'_, AppState>, id: String, name: String) -> Result<(), String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -2696,7 +2793,7 @@ pub fn rename_block(state: State<'_, AppState>, id: String, name: String) -> Res
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_block(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let _guard = lock_library();
     let blocks: Vec<Block> = read_blocks(&state.data_dir)
@@ -2712,7 +2809,7 @@ pub fn delete_block(state: State<'_, AppState>, id: String) -> Result<(), String
 }
 
 /// Sustituye los bloques de una cancion.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_track_blocks(
     state: State<'_, AppState>,
     id: String,
@@ -2760,7 +2857,7 @@ fn find_existing<'a>(tracks: &'a [Track], wav_sizes: &HashMap<String, u64>, src:
 /// Importa archivos sin duplicar: los que ya estan en el catalogo no se
 /// copian otra vez. Si se indica `block_id`, todas (nuevas y existentes) se
 /// anaden a ese bloque sin quitarles los que ya tenian.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_files_dedup(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -2827,7 +2924,7 @@ pub fn import_files_dedup(
 
 /// Pasa canciones de un bloque a otro (o las copia): añade `add_block` y,
 /// si se indica, quita `remove_block`. Devuelve cuantas cambiaron.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn move_tracks_block(
     state: State<'_, AppState>,
     ids: Vec<String>,
@@ -2950,7 +3047,7 @@ pub struct PlaylistImportReport {
 /// las que no estan se catalogan (copiando a la carpeta de musica o
 /// enlazando el archivo en su sitio). Las rutas inexistentes se informan
 /// en `missing` sin abortar la importacion.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_playlist(
     state: State<'_, AppState>,
     path: String,
@@ -3466,5 +3563,109 @@ mod isrc_year_tests {
 
     fn which_ffmpeg() -> Result<String, ()> {
         std::process::Command::new("ffmpeg").arg("-version").output().map(|_| "ffmpeg".to_string()).map_err(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod delta_tests {
+    use super::*;
+
+    fn big(dir: &Path, n: usize) -> Vec<Track> {
+        let _ = fs::remove_dir_all(dir);
+        fs::create_dir_all(dir.join("m")).unwrap();
+        let lib: Vec<Track> = (0..n)
+            .map(|i| {
+                let f = dir.join("m").join(format!("Artista {} - Canción número {i}.flac", i % 900));
+                fs::write(&f, b"x").unwrap();
+                Track {
+                    id: format!("{i:032x}"),
+                    title: format!("Canción número {i} con un título largo"),
+                    artist: format!("Artista {}", i % 900),
+                    album: format!("Álbum {}", i % 1200),
+                    file: f.to_string_lossy().into_owned(),
+                    original_name: format!("Artista - Canción {i}.flac"),
+                    blocks: vec!["a".repeat(32), "b".repeat(32)],
+                    tags: vec!["pop".into(), "adoración".into()],
+                    themes: vec!["esperanza".into(), "fe".into(), "familia".into()],
+                    lufs: Some(-9.3),
+                    duration_secs: 241.0,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        write_library(dir, &lib).unwrap();
+        lib
+    }
+
+    /// La pantalla solo recibe lo que ha cambiado.
+    #[test]
+    fn solo_lo_que_cambia() {
+        let dir = std::env::temp_dir().join(format!("oc-delta-{}", std::process::id()));
+        let mut lib = big(&dir, 5);
+        let mut r = TrackRevs::default();
+        let a = r.delta(resolve_all(lib.clone(), &dir), 0);
+        assert_eq!((a.changed.len(), a.order.as_ref().map(|o| o.len())), (5, Some(5)));
+        // Nada nuevo
+        let b = r.delta(resolve_all(lib.clone(), &dir), a.rev);
+        assert_eq!((b.rev, b.changed.len(), b.order.is_none()), (a.rev, 0, true));
+        // Cambia una (el WAV que pasó a FLAC)
+        lib[2].file = "/otra/cuña.flac".into();
+        let c = r.delta(resolve_all(lib.clone(), &dir), a.rev);
+        assert_eq!((c.changed.len(), c.changed[0].id.clone(), c.order.is_none()), (1, lib[2].id.clone(), true));
+        // Otra ventana que iba por detrás la recibe también
+        assert_eq!(r.delta(resolve_all(lib.clone(), &dir), a.rev).changed.len(), 1);
+        // Se quita una y entra otra
+        lib.remove(0);
+        lib.push(Track { id: "nueva".into(), ..Default::default() });
+        let d = r.delta(resolve_all(lib.clone(), &dir), c.rev);
+        assert_eq!((d.changed.len(), d.order.as_ref().unwrap().last().unwrap().as_str()), (1, "nueva"));
+        // Una revisión de otra sesión: todo
+        let e = r.delta(resolve_all(lib.clone(), &dir), 999);
+        assert_eq!((e.changed.len(), e.order.is_some()), (5, true));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore]
+    fn espera_de_la_ventana() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let dir = std::env::temp_dir().join("oc-bench-lib");
+        let mut lib = big(&dir, 8000);
+        let mut r = TrackRevs::default();
+        let first = r.delta(resolve_all(read_library_internal(&dir), &dir), 0);
+        lib[7].title = "Otra".into();
+        write_library(&dir, &lib).unwrap();
+        let t = std::time::Instant::now();
+        let d = r.delta(resolve_all(read_library_internal(&dir), &dir), first.rev);
+        println!("cambio de una canción: {:?}, se mandan {} bytes (todas: {} KB)", t.elapsed(), serde_json::to_vec(&d).unwrap().len(), serde_json::to_vec(&first).unwrap().len() / 1024);
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut hs = Vec::new();
+        for _ in 0..6 {
+            let s = stop.clone();
+            hs.push(std::thread::spawn(move || { let mut x = 0u64; while !s.load(Ordering::Relaxed) { x = x.wrapping_mul(31).wrapping_add(7); } std::hint::black_box(x); }));
+        }
+        let (s, d) = (stop.clone(), dir.clone());
+        hs.push(std::thread::spawn(move || {
+            crate::perflog::background_thread();
+            while !s.load(Ordering::Relaxed) {
+                std::hint::black_box(read_library_internal(&d));
+                let _ = write_library(&d, &lib);
+            }
+        }));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let mut us: Vec<u128> = (0..40)
+            .map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                let t = std::time::Instant::now();
+                std::hint::black_box(read_library_arc(&dir).len());
+                t.elapsed().as_micros()
+            })
+            .collect();
+        stop.store(true, Ordering::Relaxed);
+        hs.into_iter().for_each(|h| { let _ = h.join(); });
+        us.sort();
+        println!("leer con el equipo cargado: mediana {} us, peor {} us", us[20], us[39]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

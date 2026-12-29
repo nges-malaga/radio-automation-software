@@ -155,7 +155,7 @@ function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings;
         <>
           <CartPick label={st.label} onPick={(h) => set({ ...st, trackId: h.id, label: hitText(h) })} />
           <label className="acx-wait">
-            <input type="checkbox" checked={st.wait} onChange={(e) => set({ ...st, wait: e.target.checked })} /> Esperar al final
+            <input type="checkbox" checked={st.wait} onChange={(e) => set({ ...st, wait: e.target.checked })} /> Esperar al Segue o final
           </label>
         </>
       );
@@ -168,6 +168,19 @@ function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings;
       );
     case "wait":
       return <Secs label="Espera, en segundos" value={st.secs} max={3600} onChange={(secs) => set({ ...st, secs })} />;
+    case "program": {
+      const list = settings.programs ?? [];
+      return (
+        <select aria-label="Programa" value={st.programId} onChange={(e) => set({ ...st, programId: e.target.value })}>
+          {!list.some((x) => x.id === st.programId) && <option value={st.programId}>{st.programId ? "Programa borrado" : "Elige un programa…"}</option>}
+          {list.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name || "Sin nombre"}
+            </option>
+          ))}
+        </select>
+      );
+    }
     case "live":
     case "autodj":
       return <OnOff on={st.on} onChange={(on) => set({ ...st, on })} />;
@@ -323,7 +336,8 @@ export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave
                     {[
                       "Las órdenes se hacen de arriba abajo, cada una cuando termina la anterior.",
                       "Recall de escena: pone la consola en esa escena. Stop música: para la canción con fundido. Play música: la sigue donde se paró o pasa a la siguiente.",
-                      "Reproducir cuña: suena por el canal de Música, aunque la lista esté parada. Con «Esperar al final», la orden siguiente espera a que acabe.",
+                      "Reproducir cuña: suena por el canal de Música, aunque la lista esté parada. Con «Esperar al Segue o final», la orden siguiente entra en el Segue de la cuña o, si no tiene, en su final.",
+                      "Programa a CUE: deja preparado ese programa. Si LIVE ya está encendido, pasa a ser el programa en antena.",
                       "Espera: segundos antes de la orden siguiente. LIVE, AutoDJ y Conmutar vídeo: lo mismo que sus botones.",
                       "Si una orden falla, Studio avisa y sigue con la siguiente.",
                     ]}

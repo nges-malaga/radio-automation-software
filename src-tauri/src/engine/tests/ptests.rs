@@ -341,6 +341,33 @@ fn repeated_spot_keeps_its_own_position() {
     assert_eq!(s.indexes().last(), Some(&3), "{:?}", s.indexes());
 }
 
+/// La acción sigue en el Segue de la cuña, que termina sonando por debajo.
+#[test]
+fn cart_segue_lets_next_step_in() {
+    // (segue, segundo en que deja entrar lo siguiente)
+    for (mix, expected) in [(3.0, 3.0), (0.0, 3.88), (1.0, 3.88)] {
+        let mut s = Sim::new(vec![(track("a", 60.0), tone(60.0, 0.5))]);
+        let mut c = track("cuña", 4.0);
+        c.media_type = "prueba-seca".into();
+        c.mix_point = mix;
+        s.p.cart_loaded(c, Ok(tone(4.0, 0.25)));
+        s.p.cart_play("cuña", &mut s.core);
+        let (mut at, mut end) = (None, None);
+        for i in 0..500 {
+            let mut b = vec![0f32; 160];
+            s.core.carts.render(s.core.now, &mut b);
+            s.run(0.01);
+            let has = |w: &str| s.ev.iter().any(|e| matches!(e, Event::Cart { state, .. } if *state == w));
+            let t = (i + 1) as f64 / 100.0;
+            if at.is_none() && has("mix") { at = Some(t); }
+            if end.is_none() && has("end") { end = Some(t); }
+        }
+        let (at, end) = (at.unwrap(), end.unwrap());
+        assert!((at - expected).abs() < 0.08, "segue {mix}: entra en {at}");
+        assert!((end - 4.0).abs() < 0.08, "segue {mix}: termina en {end}");
+    }
+}
+
 #[test]
 fn cart_plays_with_music_stopped_and_music_resumes() {
     let mut s = Sim::new(vec![(track("a", 60.0), tone(60.0, 0.5))]);
@@ -364,7 +391,7 @@ fn cart_plays_with_music_stopped_and_music_resumes() {
     assert!((298..=302).contains(&heard), "suena 3 s (4 menos 1 de recorte): {heard}");
     s.run(0.02);
     let st: Vec<&str> = s.ev.iter().filter_map(|e| if let Event::Cart { state, .. } = e { Some(*state) } else { None }).collect();
-    assert_eq!(st, ["ready", "start", "end"]);
+    assert_eq!(st, ["ready", "start", "mix", "end"]);
     assert!(s.p.is_paused());
     s.p.toggle(&mut s.core, &mut s.ld);
     s.run(0.5);

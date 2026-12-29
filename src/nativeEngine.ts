@@ -12,7 +12,7 @@ type OutEvent =
   | { type: "index"; index: number }
   | { type: "ended" }
   | { type: "diag"; message: string }
-  | { type: "cart"; id: string; state: "ready" | "start" | "end" | "error"; message: string };
+  | { type: "cart"; id: string; state: "ready" | "start" | "mix" | "end" | "error"; message: string };
 
 export interface EngineSnapshot {
   id: string;
@@ -226,7 +226,7 @@ export class NativePlayer {
 
   // ------------------------------------------------------------ cuñas de las acciones
 
-  onCart: ((e: { id: string; state: "ready" | "start" | "end" | "error"; message: string }) => void) | null = null;
+  onCart: ((e: { id: string; state: "ready" | "start" | "mix" | "end" | "error"; message: string }) => void) | null = null;
 
   /** Carga una cuña para lanzarla después sin espera (`id` es de la acción, no de la pista). */
   cartLoad(id: string, track: Track) {

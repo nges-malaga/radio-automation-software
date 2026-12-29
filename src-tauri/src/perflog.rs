@@ -316,10 +316,44 @@ pub async fn logs_tail(state: tauri::State<'_, crate::AppState>) -> Result<Strin
 }
 
 
+thread_local! {
+    static IN_BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Mientras dure, el hilo sale del modo «segundo plano» (si estaba en él).
+/// Para cuando tiene cogido un cerrojo que la pantalla puede necesitar: con el
+/// procesador ocupado, un hilo de prioridad mínima tarda segundos en soltarlo
+/// y la ventana se queda congelada esperándolo.
+pub struct Foreground(bool);
+
+impl Foreground {
+    pub fn enter() -> Foreground {
+        // En Linux no se puede volver a subir sin permisos: solo Windows.
+        let was = cfg!(windows) && IN_BACKGROUND.with(|b| b.replace(false));
+        #[cfg(windows)]
+        if was {
+            unsafe {
+                use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+                SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+            }
+        }
+        Foreground(was)
+    }
+}
+
+impl Drop for Foreground {
+    fn drop(&mut self) {
+        if self.0 {
+            background_thread();
+        }
+    }
+}
+
 /// Baja la prioridad del hilo actual (sincronización, descargas, análisis,
 /// IA…): el procesador y el disco van primero para el audio y la pantalla.
 /// En Windows usa el modo «segundo plano» (CPU, disco y memoria).
 pub fn background_thread() {
+    IN_BACKGROUND.with(|b| b.set(true));
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
@@ -347,6 +381,7 @@ impl Background {
 
 impl Drop for Background {
     fn drop(&mut self) {
+        IN_BACKGROUND.with(|b| b.set(false));
         #[cfg(windows)]
         unsafe {
             use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};

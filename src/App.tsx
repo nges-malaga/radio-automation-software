@@ -1,7 +1,7 @@
 import { WindowControls } from "./components/WindowControls";
 import { fold } from "./fold";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listTracks,
   listPlaylists,
@@ -1823,8 +1823,11 @@ export default function App() {
   const refreshTracksAndBlocks = useCallback(
     async () => {
       const [t, bs] = await Promise.all([listTracks(), listBlocks()]);
-      setTracks(t);
-      setBlocks(bs);
+      // Sin prisa: lo que haga el operador mientras se repinta va por delante.
+      startTransition(() => {
+        setTracks(t);
+        setBlocks(bs);
+      });
     },
     [],
   );
@@ -2996,7 +2999,8 @@ export default function App() {
             ready, end, trackId, secs: effectiveDuration(t) || 600,
             fire: (state, message) => {
               if (state === "ready") okReady();
-              else if (state === "end") okEnd();
+              // «mix»: el Segue de la cuña (o casi su final si no tiene).
+              else if (state === "mix" || state === "end") okEnd();
               else if (state === "error") (koReady(new Error(message || "no se pudo leer la cuña")), okEnd());
             },
           });
@@ -3032,6 +3036,7 @@ export default function App() {
         if (mode === "next") return next();
         if (!p.isPlaying) await togglePlay();
       },
+      program: (pid) => updateSettings({ ...settingsRef.current, liveProgramId: pid }),
       live: (on) => updateSettings({ ...settingsRef.current, liveMode: on }),
       autodj: (on) => updateSettings({ ...settingsRef.current, autopilotEnabled: on }),
       video: (source) => {

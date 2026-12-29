@@ -1139,6 +1139,7 @@ export type ActionStep =
   | { kind: "cart"; trackId: string; label: string; wait: boolean }
   | { kind: "play"; mode: "resume" | "next" }
   | { kind: "wait"; secs: number }
+  | { kind: "program"; programId: string }
   | { kind: "live"; on: boolean }
   | { kind: "autodj"; on: boolean }
   | { kind: "video"; source: string };

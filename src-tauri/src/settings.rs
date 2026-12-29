@@ -1631,7 +1631,7 @@ pub fn report_started(state: State<'_, AppState>, track_id: String) -> Result<()
 
 /// Canciones ya emitidas, de la mas reciente a la mas antigua. Se guarda en
 /// history.json, asi que sobrevive a los reinicios de la app.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
     let mut entries = read_history(&state.data_dir);
     entries.reverse();
@@ -1674,7 +1674,7 @@ struct Candidate {
 
 /// Motor de rotacion estilo RadioDJ/RadioBOSS: elige `count` pistas
 /// de la biblioteca para anadir a la lista respetando las reglas.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn auto_pick(
     state: State<'_, AppState>,
     playlist_track_ids: Vec<String>,

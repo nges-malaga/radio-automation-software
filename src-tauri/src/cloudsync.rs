@@ -230,6 +230,12 @@ fn worker(sh: Arc<Shared>) {
             start_downloads(&sh, &join);
         }
         nap(&sh, PASS_SECS);
+        // Un cambio en la nube llega en varios avisos seguidos (ficha, audio,
+        // carátula…): se espera un momento y se hace una sola pasada.
+        std::thread::sleep(Duration::from_secs(2));
+        if let Ok(mut w) = sh.wake.lock() {
+            *w = false;
+        }
     }
 }
 
@@ -553,16 +559,31 @@ struct Local {
     h: String,
 }
 
-fn collect_local(sh: &Shared, need: &mut HashMap<String, PathBuf>) -> HashMap<String, Local> {
+/// Marca rápida de cada canción y la huella que le salió la última vez.
+static TRACK_PRINTS: std::sync::LazyLock<Mutex<HashMap<String, (u64, String)>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Todo lo que entra en `track_value`, en un número (mucho más barato que
+/// montar la ficha y calcular su huella).
+fn track_print(t: &Track, mdir: &Path, hashes: &HashMap<String, (u64, u64, String)>, img: &mut dyn FnMut(&str) -> Option<String>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_vec(t).unwrap_or_default().hash(&mut h);
+    media_of(&t.file, mdir, hashes).hash(&mut h);
+    let cover = t.cover.trim();
+    if !cover.is_empty() && !cover.starts_with("media:") {
+        img(cover).hash(&mut h);
+    }
+    if !t.media_type.is_empty() {
+        crate::settings::media_rule(&t.media_type).in_music.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// `known`: huella que ya tiene cada elemento en la nube. De las canciones que
+/// no han cambiado no se rehace la ficha (`data` va vacía: no hay que mandarla).
+fn collect_local(sh: &Shared, known: &HashMap<String, Shadow>, need: &mut HashMap<String, PathBuf>) -> HashMap<String, Local> {
     let dir = sh.dir.as_path();
     let mut out = HashMap::new();
-    let mut add = |kind: &'static str, id: String, data: Value| {
-        if id.is_empty() {
-            return;
-        }
-        let h = digest(&data);
-        out.insert(key(kind, &id), Local { kind, id, data, h });
-    };
     let mdir = media_dir(dir);
     let hashes = crate::cloudmedia::known_hashes(dir);
     // Canciones añadidas aquí hace poco que la nube aún no tiene: se suben ya.
@@ -570,7 +591,9 @@ fn collect_local(sh: &Shared, need: &mut HashMap<String, PathBuf>) -> HashMap<St
     let mut fresh_files: Vec<PathBuf> = Vec::new();
     // Los WAV que van a pasar a FLAC se suben ya convertidos.
     let converting = crate::wavflac::pending_ids(dir);
-    for t in crate::library::read_library_internal(dir) {
+    let mut prints = TRACK_PRINTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen: HashMap<String, (u64, String)> = HashMap::new();
+    for t in crate::library::read_library_arc(dir).iter() {
         if t.added_at >= recent && !converting.contains(&t.id) && !t.file.trim().is_empty() && media_of(&t.file, &mdir, &hashes).is_empty() {
             let p = PathBuf::from(t.file.trim());
             if p.is_file() {
@@ -578,12 +601,32 @@ fn collect_local(sh: &Shared, need: &mut HashMap<String, PathBuf>) -> HashMap<St
             }
         }
         // La carátula se guarda como nombre dentro de «covers»: se busca allí.
-        let v = track_value(&t, &mdir, &hashes, &mut |p| {
+        let mut img = |p: &str| {
             let abs = crate::library::cover_abs(dir, p);
             image_ref(sh, if abs.is_empty() { p } else { &abs }, need)
-        });
-        add("track", t.id.clone(), v);
+        };
+        let print = track_print(t, &mdir, &hashes, &mut img);
+        if let Some((_, h)) = prints.get(&t.id).filter(|(p, h)| *p == print && known.get(&key("track", &t.id)).is_some_and(|s| s.h == *h)) {
+            seen.insert(t.id.clone(), (print, h.clone()));
+            out.insert(key("track", &t.id), Local { kind: "track", id: t.id.clone(), data: Value::Null, h: h.clone() });
+            continue;
+        }
+        let v = track_value(t, &mdir, &hashes, &mut img);
+        let h = digest(&v);
+        seen.insert(t.id.clone(), (print, h.clone()));
+        if !t.id.is_empty() {
+            out.insert(key("track", &t.id), Local { kind: "track", id: t.id.clone(), data: v, h });
+        }
     }
+    *prints = seen;
+    drop(prints);
+    let mut add = |kind: &'static str, id: String, data: Value| {
+        if id.is_empty() {
+            return;
+        }
+        let h = digest(&data);
+        out.insert(key(kind, &id), Local { kind, id, data, h });
+    };
     crate::cloudmedia::upload_new(dir, fresh_files);
     for b in crate::library::read_blocks(dir) {
         let mut v = serde_json::to_value(&b).unwrap_or(Value::Null);
@@ -661,10 +704,11 @@ fn apply(sh: &Shared, join: &crate::cloud::JoinFile, mut incoming: Vec<Incoming>
     }
     let mut lib_changed = false;
     if !tracks.is_empty() || !blocks.is_empty() {
+        // Lo que se lee del disco, antes de coger el cerrojo.
+        let hashes = if tracks.is_empty() { HashMap::new() } else { crate::cloudmedia::known_hashes(dir) };
+        let rename = !tracks.is_empty() && crate::settings::read_settings_public(&dir.to_path_buf()).rename_files;
         let _g = crate::library::lock_library();
         if !tracks.is_empty() {
-            let hashes = crate::cloudmedia::known_hashes(dir);
-            let rename = crate::settings::read_settings_public(&dir.to_path_buf()).rename_files;
             let mut lib = crate::library::read_library_internal(dir);
             let mut pos: HashMap<String, usize> = lib.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
             let mut remove: HashSet<String> = HashSet::new();
@@ -724,8 +768,10 @@ fn apply(sh: &Shared, join: &crate::cloud::JoinFile, mut incoming: Vec<Incoming>
             if !remove.is_empty() {
                 lib.retain(|t| !remove.contains(&t.id));
             }
-            crate::library::write_library(dir, &lib)?;
-            lib_changed = true;
+            if *crate::library::read_library_arc(dir) != lib {
+                crate::library::write_library(dir, &lib)?;
+                lib_changed = true;
+            }
         }
         if !blocks.is_empty() {
             let mut bs = crate::library::read_blocks(dir);
@@ -808,8 +854,11 @@ fn pass(sh: &Shared, join: &crate::cloud::JoinFile, last_sig: &mut String) -> Re
         }
         received += incoming.len() as u64;
         apply(sh, join, incoming)?;
-        st.cursor = v.get("next").and_then(|x| x.as_u64()).unwrap_or(st.cursor);
-        save_state(dir, &st)?;
+        let next = v.get("next").and_then(|x| x.as_u64()).unwrap_or(st.cursor);
+        if !items.is_empty() || next != st.cursor {
+            st.cursor = next;
+            save_state(dir, &st)?;
+        }
         if !v.get("more").and_then(|x| x.as_bool()).unwrap_or(false) {
             break;
         }
@@ -825,7 +874,7 @@ fn pass(sh: &Shared, join: &crate::cloud::JoinFile, last_sig: &mut String) -> Re
         return Ok(());
     }
     let mut need_images: HashMap<String, PathBuf> = HashMap::new();
-    let locals = collect_local(sh, &mut need_images);
+    let locals = collect_local(sh, &st.items, &mut need_images);
     let adopt = first && role != "main";
     let mut push: Vec<(String, Value, String)> = Vec::new(); // (clave, elemento, huella)
     let mut reemit: Vec<Value> = Vec::new();
@@ -991,12 +1040,12 @@ fn start_downloads(sh: &Arc<Shared>, join: &crate::cloud::JoinFile) {
 fn download_missing(sh: &Shared, join: &crate::cloud::JoinFile) -> Result<(), String> {
     let mdir = media_dir(&sh.dir);
     let only = if sh.cfg.lock().map(|c| c.download == "all").unwrap_or(false) { None } else { Some(needed_ids(&sh.dir)) };
-    let want: Vec<(String, PathBuf)> = crate::library::read_library_internal(&sh.dir)
-        .into_iter()
+    let want: Vec<(String, PathBuf)> = crate::library::read_library_arc(&sh.dir)
+        .iter()
         .filter(|t| only.as_ref().map(|o| o.contains(&t.id)).unwrap_or(true))
         .filter_map(|t| {
             let p = PathBuf::from(&t.file);
-            (p.parent() == Some(mdir.as_path()) && !p.exists()).then_some((t.id, p))
+            (p.parent() == Some(mdir.as_path()) && !p.exists()).then(|| (t.id.clone(), p))
         })
         .collect();
     set_status(sh, |s| {
@@ -1065,9 +1114,9 @@ fn needed_ids(dir: &Path) -> HashSet<String> {
     // sus canciones también hacen falta aquí. Antes solo se bajaban las
     // referidas una a una, y el AutoDJ elegía canciones sin audio.
     refs.extend(crate::settings::pick_block_ids(&s));
-    for t in crate::library::read_library_internal(dir) {
+    for t in crate::library::read_library_arc(dir).iter() {
         if t.blocks.iter().any(|b| refs.contains(b)) {
-            ids.insert(t.id);
+            ids.insert(t.id.clone());
         }
     }
     ids.extend(refs);
@@ -1208,7 +1257,7 @@ pub struct LocalUsage {
     pub bytes: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cloud_local_usage(state: State<'_, AppState>) -> LocalUsage {
     let (files, bytes) = local_usage(&state.data_dir);
     LocalUsage { files, bytes }
@@ -1217,7 +1266,7 @@ pub fn cloud_local_usage(state: State<'_, AppState>) -> LocalUsage {
 /// Borra la música bajada de la nube (solo esa carpeta: nunca los archivos
 /// propios). Lo que se esté usando ahora se queda. Se vuelve a bajar sola
 /// cuando haga falta.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cloud_free_space(state: State<'_, AppState>) -> LocalUsage {
     let dir = media_dir(&state.data_dir);
     let mut files = 0;
@@ -1241,7 +1290,7 @@ pub fn cloud_free_space(state: State<'_, AppState>) -> LocalUsage {
 /// Cambia la carpeta de la música de la nube. Lo ya bajado se mueve allí en
 /// segundo plano y la biblioteca se actualiza al terminar («cloud://moved»).
 /// La interfaz guarda la carpeta en los ajustes (cloudMediaDir).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cloud_set_media_dir(state: State<'_, AppState>, path: String) -> Result<String, String> {
     let dir = state.data_dir.clone();
     let new = if path.trim().is_empty() { dir.join(MEDIA_DIR) } else { PathBuf::from(path.trim()) };
