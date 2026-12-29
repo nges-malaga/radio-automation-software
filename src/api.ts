@@ -632,6 +632,10 @@ export function trackUrl(track: { file: string }): string {
 }
 
 let mediaBase = "";
+/** Mando táctil: los vídeos los sirve Studio en este mismo equipo. */
+export async function openMediaServer(): Promise<void> {
+  mediaBase = await invoke<string>("media_server");
+}
 
 /**
  * Para reproductores (<audio>, <video>). En Linux no saben abrir los

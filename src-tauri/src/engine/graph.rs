@@ -171,12 +171,16 @@ pub struct MixConfig {
     pub monitor_bus_id: String,
     /// Salida de escucha (PFL) del estudio: tarjeta o cascos
     pub pfl_device_id: String,
+    /// Salida propia de la escucha del mando táctil ("" = la del estudio)
+    pub pfl_touch_device_id: String,
     /// Sin ningún PFL pulsado, la escucha del estudio lleva el Master
     pub pfl_master: bool,
 }
 
 /// Id de la escucha (PFL) del propio estudio; las demás son de los mandos.
 pub const PFL_STUDIO: &str = "studio";
+/// Id de la escucha del mando táctil cuando tiene su propia salida.
+pub const PFL_TOUCH: &str = "tactil";
 
 /// Una escucha PFL: lo que se oye antes del fader de las tiras elegidas o,
 /// si no hay ninguna, el Master (si `master`). Cada dispositivo (el estudio y
@@ -410,8 +414,8 @@ pub struct Plan {
     pub insert_sends: Vec<InsertSend>,
     /// Escuchas PFL (la del estudio y las de los mandos)
     pub pfl: Vec<Pfl>,
-    /// Salida de la escucha del estudio
-    pfl_out: Option<usize>,
+    /// Escuchas que salen por una tarjeta de este equipo, y por cuál
+    pfl_outs: Vec<(&'static str, usize)>,
 }
 
 /// Registra el insert de un canal o bus. Sin envio y retorno elegidos no hay
@@ -672,12 +676,18 @@ impl Plan {
         }
 
         // Escucha del estudio: nunca por la salida que va al aire.
-        let pfl_dev = norm_device(&cfg.pfl_device_id);
-        let pfl_out = if cfg.pfl_device_id.trim().is_empty() || [DEFAULT_DEVICE, STREAM_DEVICE, NONE_DEVICE, IA_DEVICE].contains(&pfl_dev.as_str()) {
-            None
-        } else {
-            Some(out_index(&pfl_dev, &mut outs))
-        };
+        let mut pfl_outs: Vec<(&'static str, usize)> = Vec::new();
+        for (id, dev) in [(PFL_STUDIO, &cfg.pfl_device_id), (PFL_TOUCH, &cfg.pfl_touch_device_id)] {
+            let d = norm_device(dev);
+            if dev.trim().is_empty() || [DEFAULT_DEVICE, STREAM_DEVICE, NONE_DEVICE, IA_DEVICE].contains(&d.as_str()) {
+                continue;
+            }
+            let i = out_index(&d, &mut outs);
+            // Por la misma tarjeta que el estudio no hay dos escuchas: es la suya.
+            if pfl_outs.iter().all(|(_, k)| *k != i) {
+                pfl_outs.push((id, i));
+            }
+        }
         // Las escuchas siguen igual al cambiar la mesa.
         let mut pfl: Vec<Pfl> = prev
             .map(|p| p.pfl.iter().map(|x| Pfl { id: x.id.clone(), keys: x.keys.clone(), master: x.master, buf: buf(), active: false }).collect())
@@ -685,9 +695,13 @@ impl Plan {
         // La escucha del estudio siempre lleva el Master cuando no hay ningún PFL pulsado (como una
         // mesa). Existe desde que se monta la mesa: antes no existía hasta que la interfaz mandaba el
         // primer PFL, y al arrancar no se oía nada hasta tocar la opción.
-        match pfl.iter_mut().find(|x| x.id == PFL_STUDIO) {
-            Some(st) => st.master = true,
-            None => pfl.push(Pfl { id: PFL_STUDIO.to_string(), keys: Vec::new(), master: true, buf: buf(), active: false }),
+        let own = pfl_outs.iter().any(|(id, _)| *id == PFL_TOUCH);
+        pfl.retain(|x| own || x.id != PFL_TOUCH);
+        for id in [PFL_STUDIO, PFL_TOUCH].into_iter().filter(|id| own || *id == PFL_STUDIO) {
+            match pfl.iter_mut().find(|x| x.id == id) {
+                Some(st) => st.master = true,
+                None => pfl.push(Pfl { id: id.to_string(), keys: Vec::new(), master: true, buf: buf(), active: false }),
+            }
         }
 
         // Volumen maestro: continua desde el anterior si lo habia.
@@ -729,7 +743,7 @@ impl Plan {
             inserts,
             insert_sends,
             pfl,
-            pfl_out,
+            pfl_outs,
         }
     }
 
@@ -1078,10 +1092,10 @@ impl Plan {
                 self.monitor[..n].copy_from_slice(&b.buf[..n]);
             }
         }
-        // Escucha del estudio: a su salida (con el volumen de esa salida).
-        if let Some(po) = self.pfl_out {
+        // Escuchas del estudio y del mando táctil: a su salida (con el volumen de esa salida).
+        for &(id, po) in &self.pfl_outs {
             let master = self.stream_out.unwrap_or(self.default_out);
-            if let Some(p) = self.pfl.iter_mut().find(|p| p.id == PFL_STUDIO) {
+            if let Some(p) = self.pfl.iter_mut().find(|p| p.id == id) {
                 if !p.active && p.master && master != po {
                     let (a, b) = if master < po { let (x, y) = self.outs.split_at_mut(po); (&x[master], &mut y[0]) } else { let (x, y) = self.outs.split_at_mut(master); (&y[0], &mut x[po]) };
                     for (d, v) in b.buf[..n].iter_mut().zip(a.buf[..n].iter()) {
@@ -1391,6 +1405,35 @@ mod pfl_tests {
     #[test]
     fn pfl_never_on_air_output() {
         let plan = Plan::build(&cfg("default", false), 1.0, None);
-        assert!(plan.pfl_out.is_none());
+        assert!(plan.pfl_outs.is_empty());
+    }
+
+    /// La táctil con su propia salida: cada técnico oye lo suyo.
+    #[test]
+    fn touch_has_its_own_pfl_output() {
+        let mk = |studio: &str, touch: &str, prev: Option<&Plan>| {
+            let mut c = cfg(studio, false);
+            c.pfl_touch_device_id = touch.into();
+            Plan::build(&c, 1.0, prev)
+        };
+        let mut plan = mk("Cascos", "Cascos 2", None);
+        plan.set_pfl(PFL_TOUCH, vec!["ch:cue".into()], true);
+        for _ in 0..40 {
+            plan.render(256, &block(0.1), &block(0.3), &block(0.0), &[]);
+        }
+        let at = |p: &Plan, d: &str| p.outs[p.out_index(d).unwrap()].buf[100];
+        assert!((at(&plan, "Cascos 2") - 0.3).abs() < 0.02, "táctil: el cue");
+        assert!((at(&plan, "Cascos") - 0.1).abs() < 0.02, "estudio: el Master");
+        assert!((at(&plan, "default") - 0.1).abs() < 0.02, "el aire no cambia");
+        // Al rehacer la mesa sigue igual; por la misma tarjeta es la del estudio.
+        let again = mk("Cascos", "Cascos 2", Some(&plan));
+        assert_eq!(again.pfl.iter().find(|p| p.id == PFL_TOUCH).unwrap().keys, vec!["ch:cue".to_string()]);
+        for same in ["Cascos", ""] {
+            let p = mk("Cascos", same, Some(&plan));
+            assert_eq!(p.pfl_outs.len(), 1);
+            assert!(p.pfl.iter().all(|x| x.id != PFL_TOUCH));
+        }
+        // El estudio sin escucha y la táctil con la suya.
+        assert_eq!(mk("", "Cascos 2", None).pfl_outs.len(), 1);
     }
 }

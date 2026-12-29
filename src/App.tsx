@@ -136,7 +136,7 @@ import { emit as emitEvent, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
-const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_input_status", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
+const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_input_status", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats", "ndi_server", "media_server", "monitor_server", "monitor_alive", "monitor_thumbnail"]);
 import { TalkButton, TalkEnable } from "./components/TalkButton";
 import { SidePanel } from "./components/SidePanel";
 import { ActionPad } from "./components/Actions";
@@ -1650,16 +1650,19 @@ export default function App() {
     settings.silenceThresholdDb,
   ]);
 
+  // Escucha propia del mando táctil: solo con la ventana abierta y por otra tarjeta que la de Studio.
+  const touchDev = settings.touch?.open && settings.mobile?.enabled ? settings.touch.pflDeviceId ?? "" : "";
+  const touchOwnPfl = touchDev && touchDev !== settings.pflDeviceId ? touchDev : "";
   // La consola se reconfigura en caliente.
   useEffect(() => {
     const p = playerRef.current;
     if (p instanceof NativePlayer) {
       mixerRef.current?.apply(webMixerSlice(settings));
-      p.applyMixer(settings);
+      p.applyMixer({ ...settings, pflTouchDeviceId: touchOwnPfl });
     } else {
       mixerRef.current?.apply(settings);
     }
-  }, [settings.mixerChannels, settings.mixerBuses, settings.monitorBusId, settings.pflDeviceId, settings.pflMaster, native]);
+  }, [settings.mixerChannels, settings.mixerBuses, settings.monitorBusId, settings.pflDeviceId, settings.pflMaster, touchOwnPfl, native]);
 
   // Llamadas al aire de NGRADIO: conexion con el worker y entrada a la consola.
   useEffect(() => {
@@ -4602,6 +4605,8 @@ export default function App() {
 
   // ---- ventanas de herramientas (Ajustes...) ----
   const [studioPfl, setStudioPfl] = useState<string[]>([]);
+  const [touchPfl, setTouchPfl] = useState<string[]>([]);
+  const touchKeys = touchOwnPfl ? touchPfl : studioPfl;
   // Canal(es) de la consola que reciben el cue: su PFL va también en la barra del cue.
   const cueKeys = (settings.mixerChannels ?? [])
     .filter((c) => c.input?.kind === "app" && c.input.app === "preview")
@@ -4611,7 +4616,7 @@ export default function App() {
     actionImage: (data: string) => saveActionImage(String(data)),
     prompterGet: () => ({ ...prompterRef.current, now: Date.now() }),
     prompterDo: (a: PrompterAction) => ({ ...prompterDo(a), now: Date.now() }),
-    getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl }),
+    getState: () => ({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl, touchPfl: touchKeys }),
     restartStreaming: () => void restartStreaming(),
     streamGroup: (group: "audio" | "video", on: boolean) => void setStreamGroup(group, on),
     updateSettings: (s: Settings) => updateSettings(s),
@@ -4678,6 +4683,8 @@ export default function App() {
     },
     // PFL del estudio (la escucha por los cascos o la tarjeta de preescucha).
     pfl: (keys: string[]) => setStudioPfl(Array.isArray(keys) ? keys.map(String) : []),
+    // El de la pantalla táctil: el suyo, o el del estudio si comparten escucha.
+    touchPfl: (keys: string[]) => (touchOwnPfl ? setTouchPfl : setStudioPfl)(Array.isArray(keys) ? keys.map(String) : []),
     // Medidores: los pide cada consola abierta (la ventana de la consola y
     // cada mando del iPad, que repite la petición cada pocos segundos).
     meters: (on: boolean, who = "local") => {
@@ -4835,6 +4842,7 @@ export default function App() {
         case "action-stop": return stopAction();
         // Mando táctil: la página no puede mover su ventana, lo pide aquí.
         case "touch-full": return touchFull(!!a[0]);
+        case "touch-pfl": return setTouch({ pflDeviceId: String(a[0] ?? "") });
         case "touch-wall": return setTouch({ cursorWall: !!a[0] });
         case "actions-save": return updateSettings({ ...settingsRef.current, actions: (Array.isArray(a[0]) ? a[0] : []) as StudioAction[] });
         // Desde la Librería: abrir el editor de metadatos en la ventana principal.
@@ -4897,7 +4905,7 @@ export default function App() {
     remoteInvoke: (cmd: string, args: Record<string, unknown>) => {
       if (!REMOTE_INVOKE.has(cmd)) throw new Error(`Orden no disponible en el mando: ${cmd}`);
       // La escucha del estudio solo la cambia el estudio.
-      if (cmd === "engine_pfl" && String(args?.id ?? "") === "studio") throw new Error("La escucha del estudio no se cambia desde el mando");
+      if (cmd === "engine_pfl" && ["studio", "tactil"].includes(String(args?.id ?? ""))) throw new Error("La escucha del estudio no se cambia desde el mando");
       return invoke(cmd, args);
     },
   };
@@ -4908,14 +4916,18 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    publishState({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl });
-  }, [settings, studio, callMuted, streamStatus, streamBusy, studioPfl]);
+    publishState({ settings, studio, callMuted, streaming: !!streamStatus?.running, streamStatus, streamBusy, pfl: studioPfl, touchPfl: touchKeys });
+  }, [settings, studio, callMuted, streamStatus, streamBusy, studioPfl, touchKeys]);
   // PFL del estudio al motor (también al arrancarlo de nuevo).
   useEffect(() => {
     const p = playerRef.current;
     // La escucha del estudio siempre lleva el Master si no hay PFL pulsado (sin opción).
     if (p instanceof NativePlayer) p.setPfl("studio", studioPfl, true);
   }, [studioPfl, native]);
+  useEffect(() => {
+    const p = playerRef.current;
+    if (touchOwnPfl && p instanceof NativePlayer) p.setPfl("tactil", touchPfl, true);
+  }, [touchPfl, touchOwnPfl, native]);
   // ---- chat de NGRADIO: acoplado aqui o en su ventana ----
   const chatCfg = settings.chat ?? DEFAULT_SETTINGS.chat;
   useEffect(() => {
@@ -5362,6 +5374,14 @@ export default function App() {
         : null;
 
   // ---- Mando (iPad): el directo tal como se ve en Studio ----
+  // PGM para la pantalla táctil (si se está emitiendo ya ve el retorno).
+  useEffect(() => {
+    if (!touchWanted || streamMonitorId) return;
+    const send = () => void emitEvent("mando://pgm", videoSource());
+    send();
+    const t = window.setInterval(send, 500);
+    return () => window.clearInterval(t);
+  }, [touchWanted, streamMonitorId, videoSource]);
   const mandoLive = {
     playlists: playlists.map((p) => ({ id: p.id, name: p.name })),
     viewId: view?.id ?? "",
@@ -5396,6 +5416,8 @@ export default function App() {
       leavingRow: removeAfter && removeAfter.listId === active?.id && playingRow >= 0 ? playingRow : -1,
       estStart,
     },
+    // Vista previa de vídeo de la pantalla táctil: el retorno de la salida o, si no se emite, PGM.
+    pgm: { monitorId: streamMonitorId ?? "", smooth: (settings.video?.returnFps ?? 25) > 1, onAir: !!liveProgram },
     deck: {
       live: !!liveRun,
       title: liveRun ? liveRun.meta.title : deckRow?.title ?? "",

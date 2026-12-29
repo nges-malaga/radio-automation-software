@@ -19,6 +19,8 @@ export interface SharedState {
   streamBusy?: boolean;
   /** Tiras con el PFL del estudio pulsado */
   pfl?: string[];
+  /** Las del mando táctil: las suyas o, si comparten escucha, las del estudio */
+  touchPfl?: string[];
 }
 
 /**

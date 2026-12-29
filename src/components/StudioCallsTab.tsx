@@ -35,22 +35,23 @@ export function StudioCallsTab({ settings, onChange, studio, callMuted, onCallMu
     <>
       <div className="camp-head">
         <div>
-          <h4>Llamadas al aire</h4>
-          <Help>
-            Recibe aquí las llamadas que el moderador pasa al aire desde NGRADIO. La voz del
-            oyente entra en la consola como el canal «Llamadas de oyentes» y él oye el programa sin
-            su propia voz. Las llamadas se atienden y se pasan al aire desde el panel de NGRADIO.
-          </Help>
+          <h4>
+            Llamadas al aire{" "}
+            <Help>
+              Recibe aquí las llamadas que el moderador pasa al aire desde NGRADIO. La voz del
+              oyente entra en la consola como el canal «Llamadas de oyentes» y él oye el programa sin
+              su propia voz. Las llamadas se atienden y se pasan al aire desde el panel de NGRADIO.
+            </Help>
+          </h4>
         </div>
       </div>
 
-      <fieldset className="fieldset" disabled={locked}>
+      <fieldset className="fieldset">
         <legend>
           Conexión{" "}
           <button
             type="button"
             className="ghost-btn"
-            style={{ pointerEvents: "auto" }}
             title={locked ? "Desbloquear" : "Bloquear"}
             aria-label={locked ? "Desbloquear los ajustes de conexión" : "Bloquear los ajustes de conexión"}
             aria-pressed={!locked}
@@ -63,7 +64,7 @@ export function StudioCallsTab({ settings, onChange, studio, callMuted, onCallMu
           </button>
         </legend>
         {warn && locked && (
-          <div className="form-error" role="alertdialog" style={{ pointerEvents: "auto" }}>
+          <div className="form-error" role="alertdialog">
             <p>
               <strong>Parámetro delicado.</strong> La dirección y el token de estudio son los que dan acceso a las
               llamadas de NGRADIO. Un valor incorrecto cortará las llamadas o expondrá el acceso. ¿Quieres editarlos?
@@ -85,6 +86,8 @@ export function StudioCallsTab({ settings, onChange, studio, callMuted, onCallMu
             </div>
           </div>
         )}
+        {/* Solo se bloquean los campos: el candado y su pregunta tienen que responder. */}
+        <fieldset className="fs-plain" disabled={locked}>
         <label className="check-row">
           <input
             type="checkbox"
@@ -114,6 +117,7 @@ export function StudioCallsTab({ settings, onChange, studio, callMuted, onCallMu
             onChange={(e) => set({ token: e.target.value })}
           />
         </label>
+        </fieldset>
         {cfg.enabled && (!urlOk || !tokenOk) && (
           <p className="form-error">
             {!urlOk ? "La dirección no es válida." : "El token debe tener al menos 24 caracteres."}

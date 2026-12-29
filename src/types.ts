@@ -1132,6 +1132,8 @@ export interface TouchSettings {
   full: boolean;
   /** A pantalla completa, el ratón no entra en ella */
   cursorWall: boolean;
+  /** Escucha (PFL): salida propia, o "" = la misma que Studio */
+  pflDeviceId?: string;
 }
 
 /** Escenas de la consola: HABLAR cerrado, HABLAR abierto y sin usar el botón */

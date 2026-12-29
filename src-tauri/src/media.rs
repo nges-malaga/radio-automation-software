@@ -113,8 +113,15 @@ pub fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
 /// Devuelve «http://127.0.0.1:<puerto>/<clave>/» ("" si no se pudo abrir).
 #[tauri::command]
 pub fn media_base() -> String {
+    if cfg!(target_os = "linux") { media_server() } else { String::new() }
+}
+
+/// La misma, en cualquier sistema: la ventana del mando táctil es una página
+/// web y no puede abrir los protocolos de la app.
+#[tauri::command]
+pub fn media_server() -> String {
     static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    BASE.get_or_init(|| if cfg!(target_os = "linux") { serve().unwrap_or_default() } else { String::new() }).clone()
+    BASE.get_or_init(|| serve().unwrap_or_default()).clone()
 }
 
 const AUDIO: [(&str, &str); 14] = [

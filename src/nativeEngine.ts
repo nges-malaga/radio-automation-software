@@ -40,7 +40,10 @@ interface StatePayload {
   streamDbR?: number;
 }
 
-type MixerSlice = Pick<Settings, "mixerChannels" | "mixerBuses" | "monitorBusId" | "pflDeviceId" | "pflMaster">;
+type MixerSlice = Pick<Settings, "mixerChannels" | "mixerBuses" | "monitorBusId" | "pflDeviceId" | "pflMaster"> & {
+  /** Salida propia de la escucha del mando táctil ("" = la del estudio) */
+  pflTouchDeviceId?: string;
+};
 
 /**
  * Arranque y parada del motor en orden estricto: al cambiar de motor (o al
@@ -308,6 +311,7 @@ export class NativePlayer {
         monitorBusId: cfg.monitorBusId ?? "",
         pflDeviceId: cfg.pflDeviceId ?? "",
         pflMaster: !!cfg.pflMaster,
+        pflTouchDeviceId: cfg.pflTouchDeviceId ?? "",
       },
     });
   }

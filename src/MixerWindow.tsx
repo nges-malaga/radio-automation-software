@@ -33,6 +33,7 @@ import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 import { MatchMics } from "./components/MatchMics";
 import { IS_MANDO } from "./platform";
+import { IS_TOUCH } from "./mando/touch";
 import { MandoListen } from "./mando/Listen";
 import { createPortal } from "react-dom";
 
@@ -861,6 +862,29 @@ function ResizeGrip() {
 
 // ------------------------------------------------------------ PFL
 
+/** Pantalla táctil: por dónde se oye su PFL, la escucha de Studio o una propia. */
+function TouchPflSelect({ s, outputs }: { s: Settings; outputs: { id: string; label: string }[] }) {
+  const cur = s.touch?.pflDeviceId ?? "";
+  const list = outputs.filter((d) => !["default", "streaming", "none", IA_SEND, s.pflDeviceId ?? ""].includes(d.id));
+  const studio = outputs.find((d) => d.id === s.pflDeviceId)?.label;
+  // La elegida no está conectada: se dice, en vez de aparentar «Como Studio».
+  const lost = !!cur && cur !== s.pflDeviceId && !list.some((d) => d.id === cur);
+  return (
+    <label className="mando-pfl" title="Por dónde se oye el PFL de esta pantalla">
+      PFL
+      <select aria-label="Salida de escucha (PFL) de esta pantalla" value={lost || list.some((d) => d.id === cur) ? cur : ""} onChange={(e) => void callMain("mandoDo", "touch-pfl", [e.target.value]).catch(() => undefined)}>
+        <option value="">Como Studio{studio ? ` (${studio})` : s.pflDeviceId ? "" : " (sin escucha elegida)"}</option>
+        {lost && <option value={cur}>Salida no conectada</option>}
+        {list.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** Escucha PFL de este dispositivo (Studio o cada mando): qué tiras se oyen. */
 type PflApi = { on: (key: string) => boolean; toggle: (key: string) => void; disabled?: string };
 const PflCtx = createContext<PflApi | null>(null);
@@ -975,7 +999,7 @@ export function MixerWindow() {
   const setMandoPfl = mandoPfl_.setKeys;
   const setListening = mandoPfl_.setListening;
   const studioPfl = shared?.pfl ?? [];
-  const pflKeys = IS_MANDO ? mandoPfl : studioPfl;
+  const pflKeys = IS_TOUCH ? shared?.touchPfl ?? [] : IS_MANDO ? mandoPfl : studioPfl;
   useEffect(() => {
     if (!IS_MANDO || !listening) return;
     void invoke("engine_pfl", { id: MANDO_ID, keys: mandoPfl, master: true }).catch(() => undefined);
@@ -984,13 +1008,18 @@ export function MixerWindow() {
     on: (k) => pflKeys.includes(k),
     toggle: (k) => {
       const next = pflKeys.includes(k) ? pflKeys.filter((x) => x !== k) : [...pflKeys, k];
-      if (IS_MANDO) setMandoPfl(next);
+      if (IS_TOUCH) {
+        setShared((prev) => (prev ? { ...prev, touchPfl: next } : prev));
+        void callMain("touchPfl", next).catch(() => undefined);
+      } else if (IS_MANDO) setMandoPfl(next);
       else {
         setShared((prev) => (prev ? { ...prev, pfl: next } : prev));
         void callMain("pfl", next).catch(() => undefined);
       }
     },
-    disabled: IS_MANDO
+    disabled: IS_TOUCH
+      ? s?.pflDeviceId || s?.touch?.pflDeviceId ? undefined : "Elige arriba por dónde se oye el PFL"
+      : IS_MANDO
       ? listening ? undefined : "Pulsa «Escuchar» (arriba) para oír el PFL en este dispositivo"
       : s?.pflDeviceId ? undefined : "Elige arriba la salida de escucha (cascos) para usar el PFL",
   };
@@ -1011,7 +1040,7 @@ export function MixerWindow() {
         {!IS_MANDO && <BackToPanel />}
         {!IS_MANDO && toolKind() === "mixer" && <ConsoleTalk on={!!shared?.settings?.talkActive} disabled={currentScene(shared?.settings) === "manual"} />}
         <MixerBoard
-          lead={IS_MANDO ? <>{mandoTabs}{isNative && <MandoListen listening={listening} onToggle={setListening} />}</> : undefined}
+          lead={IS_MANDO ? <>{mandoTabs}{isNative && (IS_TOUCH ? <TouchPflSelect s={s} outputs={outputs} /> : <MandoListen listening={listening} onToggle={setListening} />)}</> : undefined}
           s={s}
           commit={commit}
           meters={meters}

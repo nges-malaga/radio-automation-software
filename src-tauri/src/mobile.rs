@@ -35,7 +35,7 @@ const MAX_EMIT: usize = 16 * 1024 * 1024;
 
 /// Eventos que se pasan al mando: respuestas y estado de la principal, y los
 /// medidores y avisos del motor.
-const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event", "mando://live", "mando://pos", "prompter://state"];
+const RELAY: &[&str] = &["bridge://reply", "bridge://state", "engine://meters", "mixer://meters", "engine://netin", "engine://relay", "engine://state", "engine://track", "engine://ended", "mando://event", "mando://live", "mando://pos", "mando://pgm", "prompter://state"];
 /// Eventos que el mando puede mandar (solo llamadas a la principal).
 const EMIT_OK: &[&str] = &["bridge://call"];
 
@@ -481,7 +481,7 @@ fn serve(app: &AppHandle, shared: &Arc<(Mutex<Shared>, Condvar)>, stop: &AtomicB
         ("GET", "/api/bus") => bus(shared, stop, req, &token),
         ("GET", "/api/listen") => {
             let id = query(&url, "id").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>();
-            if id.is_empty() || id == crate::engine::graph::PFL_STUDIO {
+            if id.is_empty() || id == crate::engine::graph::PFL_STUDIO || id == crate::engine::graph::PFL_TOUCH {
                 return json(req, 400, serde_json::json!({"error": "falta id"}));
             }
             listen(app, shared, stop, req, &token, &id)

@@ -6066,3 +6066,9 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 .deck-up { flex: 0 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .deck-with-preview { container-type: inline-size; }
 @container (max-width: 640px) { .deck-up { display: none; } }
+
+/* Oyentes, LIVE y Programas: sueltos en la barra (la pantalla táctil los apila). */
+.livebar-ctl { display: contents; }
+
+/* Agrupa campos para bloquearlos a la vez, sin dibujar nada. */
+.fs-plain { display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }

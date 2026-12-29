@@ -31,6 +31,8 @@ pub struct TouchSettings {
     pub full: bool,
     /// A pantalla completa, el ratón no entra en ella
     pub cursor_wall: bool,
+    /// Escucha (PFL): salida propia, o vacío = la misma que Studio
+    pub pfl_device_id: String,
 }
 
 /// Ventana de video de la emision (pantalla completa en un monitor).

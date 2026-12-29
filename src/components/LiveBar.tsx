@@ -88,6 +88,7 @@ export function LiveBar({
         </span>
       )}
 
+      <div className="livebar-ctl">
       <ListenersBadge onOpen={onOpenAudience} />
 
       <button
@@ -103,6 +104,7 @@ export function LiveBar({
       <button type="button" className="ghost-btn" onClick={onOpenPrograms}>
         Programas
       </button>
+      </div>
     </div>
   );
 }

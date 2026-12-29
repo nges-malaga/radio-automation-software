@@ -69,6 +69,7 @@ function TouchCard({ settings, onChange }: Props) {
         El ratón no entra en la pantalla táctil{" "}
         <Help>Con el mando a pantalla completa, el ratón se queda en la pantalla de Studio. Para pasar un momento a otra, mantén pulsadas Ctrl y Mayús.</Help>
       </label>
+      <span className="hint">Por dónde se oye su PFL se elige en la propia pantalla táctil, arriba en Consola: la misma escucha que Studio o una salida propia.</span>
     </fieldset>
   );
 }

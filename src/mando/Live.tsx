@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { askHere, IS_TOUCH } from "./touch";
 import { MandoLibrary } from "./Library";
@@ -9,7 +9,8 @@ import type { PadAction } from "../actions";
 import type { ActionRun, TalkScene } from "../types";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
-import { trackUrl } from "../api";
+import { trackUrl, openMediaServer } from "../api";
+import type { VideoState } from "../videoSurface";
 import { IconBolt, IconNext, IconSearch, IconPause, IconPlay, IconPrev, IconX } from "../icons";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
@@ -37,6 +38,7 @@ type LiveSnap = {
   loopNote: string;
   leavingRow: number;
   blocks: Block[];
+  pgm?: { monitorId: string; smooth: boolean; onAir: boolean };
   /** Lista que suena; `rows` va vacío si es la misma que se ve */
   air?: Omit<AirList, "rows"> & { rows: PlaylistRow[] | null };
   deck: {
@@ -93,6 +95,8 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
     localStorage.setItem("omnicaster.mando.lib", lib ? "1" : "0");
   }, [lib]);
   const [find, setFind] = useState(false);
+  const pgm = useTouchPgm();
+  const [touchPfl, setTouchPfl] = useState<string[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
   const tabs = useContext(MandoTabsCtx);
@@ -110,8 +114,8 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           .then((s) => alive && s && ((gotSnap = true), setSnap(s)))
           .catch(() => undefined);
       if (!gotSettings)
-        void callMainTimeout<{ settings: Settings }>(4000, "getState")
-          .then((s) => alive && s?.settings && ((gotSettings = true), setSettings(s.settings)))
+        void callMainTimeout<{ settings: Settings; touchPfl?: string[] }>(4000, "getState")
+          .then((s) => alive && s?.settings && ((gotSettings = true), setSettings(s.settings), setTouchPfl(s.touchPfl ?? [])))
           .catch(() => undefined);
     };
     load();
@@ -119,7 +123,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
     const offs = [
       listen<LiveSnap>("mando://live", (e) => setSnap(e.payload)),
       listen<{ cur: number; total: number; spinning: boolean; recSecs?: number | null; preview?: Cue }>("mando://pos", (e) => setPos(e.payload)),
-      onMainState<{ settings: Settings }>((s) => s?.settings && setSettings(s.settings)),
+      onMainState<{ settings: Settings; touchPfl?: string[] }>((s) => s?.settings && (setSettings(s.settings), setTouchPfl(s.touchPfl ?? []))),
     ];
     return () => {
       alive = false;
@@ -158,8 +162,13 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   const pad = IS_TOUCH && !lib && (snap.actions ?? []).length > 0;
   // PFL del cue en este iPad: el canal (o canales) cuya entrada es el Cue.
   const cueKeys = (settings.mixerChannels ?? []).filter((c) => c.input?.kind === "app" && c.input.app === "preview").map((c) => `ch:${c.id}`);
-  const cueOn = pfl.listening && cueKeys.length > 0 && cueKeys.every((k) => pfl.keys.includes(k));
+  const cueOn = IS_TOUCH ? cueKeys.length > 0 && cueKeys.every((k) => touchPfl.includes(k)) : pfl.listening && cueKeys.length > 0 && cueKeys.every((k) => pfl.keys.includes(k));
   const toggleCuePfl = async () => {
+    if (IS_TOUCH) {
+      const next = cueOn ? touchPfl.filter((k) => !cueKeys.includes(k)) : [...touchPfl, ...cueKeys.filter((k) => !touchPfl.includes(k))];
+      setTouchPfl(next);
+      return void callMain("touchPfl", next).catch(() => undefined);
+    }
     const keys = mandoPfl.get().keys;
     if (cueOn) {
       mandoPfl.setKeys(keys.filter((k) => !cueKeys.includes(k)));
@@ -174,7 +183,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
     }
   };
   return (
-    <div className="mando-live">
+    <div className={`mando-live ${IS_TOUCH ? "touch" : ""}`}>
       <MandoLiveCheck snap={snap} />
       <div className="mando-live-top">
         <div className="mando-live-head">
@@ -208,6 +217,10 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           nextCover={d.nextCover}
           nextDuration={d.nextDuration}
           onSeek={(s) => run("seek", s)}
+          monitorId={(IS_TOUCH && snap.pgm?.monitorId) || null}
+          monitorLive={snap.pgm?.smooth}
+          onAir={snap.pgm?.onAir}
+          videoSource={IS_TOUCH && snap.pgm ? pgm : undefined}
         />
       </div>
       <div className={`mando-live-list ${lib || pad ? "with-lib" : ""}`}>
@@ -253,12 +266,12 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         {lib && <MandoLibrary onClose={() => setLib(false)} run={run} />}
         {pad && (
           <aside className="mside" aria-label="Acciones">
-            <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
+            <FitPad snap={snap} cols={(snap.actions ?? []).length > 16 ? 3 : 2} />
           </aside>
         )}
         {IS_TOUCH && !lib && !find && (
-          <button type="button" className={`mfind ${pad ? "by-pad" : ""}`} onClick={() => setFind(true)}>
-            <IconSearch size={20} /> Buscar canción
+          <button type="button" className={`mfind ${pad ? "by-pad" : ""}`} aria-label="Buscar canción" title="Buscar canción" onClick={() => setFind(true)}>
+            <IconSearch size={26} />
           </button>
         )}
         {find && (
@@ -303,6 +316,42 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   );
 }
 
+/** Lo que hay en PGM, para la vista previa de la pantalla táctil. */
+function useTouchPgm(): () => VideoState | null {
+  const last = useRef<{ st: VideoState | null; at: number }>({ st: null, at: 0 });
+  useEffect(() => {
+    if (!IS_TOUCH) return;
+    void openMediaServer().catch(() => undefined);
+    const off = listen<VideoState | null>("mando://pgm", (e) => (last.current = { st: e.payload, at: performance.now() }));
+    return () => void off.then((f) => f());
+  }, []);
+  return useCallback(() => {
+    const { st, at } = last.current;
+    if (!st) return null;
+    // Una cámara conectada al equipo ya la tiene abierta Studio: aquí no se abre otra vez.
+    const capture = st.capture?.ndi ? st.capture : null;
+    if (st.capture && !capture && !st.capture.standby) return { ...st, capture, isVideo: false, programImage: "", cover: "", title: "Cámara en PGM", artist: st.capture.source, pos: 0 };
+    return { ...st, capture, pos: st.pos + (st.playing ? (performance.now() - at) / 1000 : 0) };
+  }, []);
+}
+
+/** Botonera que cabe entera, sin desplazarse: los botones se encogen lo justo. */
+function FitPad({ snap, cols }: { snap: LiveSnap; cols?: number }) {
+  const n = (snap.actions ?? []).length;
+  // Sin columnas fijas: las que dejan los botones más parecidos a una tecla ancha.
+  let c = cols ?? 1;
+  if (!cols) {
+    const ratio = (k: number) => window.innerWidth / k / ((window.innerHeight - 260) / Math.ceil(n / k));
+    for (let k = 2; k <= Math.min(n, 6); k++) if (Math.abs(Math.log(ratio(k) / 1.8)) < Math.abs(Math.log(ratio(c) / 1.8))) c = k;
+  }
+  const rows = Math.max(1, Math.ceil(n / c));
+  return (
+    <div className={`fitpad ${cols && rows > 5 ? "tight" : ""}`} style={{ "--c": c, "--r": rows } as React.CSSProperties}>
+      <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
+    </div>
+  );
+}
+
 /** Botonera de acciones y su editor. */
 function MandoActions({ tabs, snap, settings }: { tabs: React.ReactNode; snap: LiveSnap; settings: Settings }) {
   const [edit, setEdit] = useState(false);
@@ -328,6 +377,8 @@ function MandoActions({ tabs, snap, settings }: { tabs: React.ReactNode; snap: L
               run("actions-save", list);
             }}
           />
+        ) : IS_TOUCH ? (
+          <FitPad snap={snap} />
         ) : (
           <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
         )}

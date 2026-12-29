@@ -367,6 +367,7 @@ pub fn run() {
             engine::engine_devices,
             engine::engine_inputs,
             media::media_base,
+            media::media_server,
             uiwatch::ui_pong,
             engine::engine_snapshot,
             engine::engine_input_status,
