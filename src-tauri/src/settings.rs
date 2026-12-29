@@ -21,6 +21,18 @@ pub struct ChatSettings {
     pub collapsed: bool,
 }
 
+/// Ventana «Mando táctil».
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TouchSettings {
+    pub open: bool,
+    /// Pantalla elegida («nombre|x,y»); vacío = donde esté la ventana
+    pub monitor: String,
+    pub full: bool,
+    /// A pantalla completa, el ratón no entra en ella
+    pub cursor_wall: bool,
+}
+
 /// Ventana de video de la emision (pantalla completa en un monitor).
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -209,6 +221,8 @@ pub struct Settings {
     pub remote: RemoteSettings,
     /// Control desde el móvil (página web en la red del estudio)
     pub mobile: crate::mobile::MobileConfig,
+    /// El mando en un monitor táctil de este equipo
+    pub touch: TouchSettings,
     pub fade_seconds: u32,
     /// Al cruzar, la siguiente entra con fundido (subiendo desde cero). Por
     /// defecto entra a volumen completo y solo baja la que sale: así no se
@@ -1291,6 +1305,7 @@ impl Default for Settings {
             vst: VstSettings::default(),
             remote: RemoteSettings::default(),
             mobile: crate::mobile::MobileConfig::default(),
+            touch: TouchSettings::default(),
             fade_seconds: 6,
             fade_in_next: false,
             audio_buffer_ms: 40,

@@ -3,7 +3,9 @@ import { SceneManager } from "./SceneBar";
 import { currentScene, scenesOf, withDuck } from "../talkScenes";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { MobileSettings, Settings, TalkSettings } from "../types";
+import type { MobileSettings, Settings, TalkSettings, TouchSettings } from "../types";
+import { availableMonitors } from "@tauri-apps/api/window";
+import { monitorKey } from "../touchWindow";
 import { Help } from "./Help";
 
 interface MobileStatus {
@@ -19,6 +21,57 @@ interface Props {
 }
 
 const DEFAULTS: MobileSettings = { enabled: false, port: 8080, pin: "" };
+
+/** El mando en un monitor táctil de este equipo, para un segundo técnico. */
+function TouchCard({ settings, onChange }: Props) {
+  const t: TouchSettings = { open: false, monitor: "", full: false, cursorWall: false, ...settings.touch };
+  const set = (p: Partial<TouchSettings>) => onChange({ ...settings, touch: { ...t, ...p } });
+  const [mons, setMons] = useState<{ key: string; name: string }[]>([]);
+  useEffect(() => {
+    void availableMonitors()
+      .then((ms) => setMons(ms.map((m, i) => ({ key: monitorKey(m), name: `${i + 1}: ${(m.name ?? "Pantalla").replace(/^[\\.]+/, "")} (${m.size.width}×${m.size.height})` }))))
+      .catch(() => undefined);
+  }, []);
+  const on = !!settings.mobile?.enabled;
+  return (
+    <fieldset className="fieldset">
+      <legend>Mando táctil</legend>
+      <Help>
+        {[
+          "Abre el mando en su propia ventana, para que un segundo técnico trabaje en un monitor táctil de este equipo mientras el otro usa el ratón. También se abre con el botón que hay junto al de la consola.",
+          "La ventana no coge el teclado: para escribir trae el suyo en pantalla.",
+        ]}
+      </Help>
+      <label className="check-field">
+        <input type="checkbox" checked={t.open} disabled={!on} onChange={(e) => set({ open: e.target.checked })} />
+        Mando táctil abierto <Help>Necesita el control remoto activado, porque usa el mismo mando que el iPad. Si lo dejas abierto, vuelve a abrirse al arrancar Studio.</Help>
+      </label>
+      {!on && <span className="hint">Activa antes el control remoto, aquí arriba.</span>}
+      <label className="field">
+        <span className="field-label">
+          Pantalla <Help>En qué monitor se pone. También puedes arrastrar la ventana hasta él y tocar el botón de pantalla completa: se queda guardado.</Help>
+        </span>
+        <select value={mons.some((m) => m.key === t.monitor) ? t.monitor : ""} onChange={(e) => set({ monitor: e.target.value })}>
+          <option value="">Donde esté la ventana</option>
+          {mons.map((m) => (
+            <option key={m.key} value={m.key}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check-field">
+        <input type="checkbox" checked={t.full} onChange={(e) => set({ full: e.target.checked })} />
+        Pantalla completa
+      </label>
+      <label className="check-field">
+        <input type="checkbox" checked={t.cursorWall} onChange={(e) => set({ cursorWall: e.target.checked })} />
+        El ratón no entra en la pantalla táctil{" "}
+        <Help>Con el mando a pantalla completa, el ratón se queda en la pantalla de Studio. Para pasar un momento a otra, mantén pulsadas Ctrl y Mayús.</Help>
+      </label>
+    </fieldset>
+  );
+}
 
 /** Ajustes › Control desde el móvil: activar, PIN, puerto y la dirección a abrir. */
 export function MobileTab({ settings, onChange }: Props) {
@@ -114,6 +167,7 @@ export function MobileTab({ settings, onChange }: Props) {
           </div>
         )}
       </fieldset>
+      <TouchCard settings={settings} onChange={onChange} />
       <TalkFields settings={settings} onChange={onChange} base={st?.urls?.[0] ?? `http://IP-de-este-equipo:${m.port}`} />
     </>
   );

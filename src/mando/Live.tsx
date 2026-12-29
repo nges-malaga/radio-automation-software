@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
+import { askHere } from "./touch";
 import { MandoLibrary } from "./Library";
 import { MandoPlaylist, type AirList } from "./Playlist";
 import { TalkButton, TalkEnable } from "../components/TalkButton";
@@ -229,11 +230,11 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           onNew={() => run("new")}
           onRemovePlaylist={() => {
             const name = snap.playlists.find((p) => p.id === snap.viewId)?.name ?? "";
-            if (window.confirm(`¿Eliminar la lista «${name}»?${snap.viewId === snap.airId ? " Es la que está sonando." : ""}`)) run("remove-list");
+            void askHere(`¿Eliminar la lista «${name}»?${snap.viewId === snap.airId ? " Es la que está sonando." : ""}`).then((ok) => ok && run("remove-list"));
           }}
           onClearPlaylist={() => {
             const name = snap.playlists.find((p) => p.id === snap.viewId)?.name ?? "";
-            if (window.confirm(`¿Vaciar la lista «${name}»?${snap.viewId === snap.airId && snap.playingRow >= 0 ? " La que está sonando termina con normalidad." : ""}`)) run("clear-list");
+            void askHere(`¿Vaciar la lista «${name}»?${snap.viewId === snap.airId && snap.playingRow >= 0 ? " La que está sonando termina con normalidad." : ""}`).then((ok) => ok && run("clear-list"));
           }}
           onRename={(name) => run("rename", name)}
           onPlayRow={(i) => run("play", i)}
@@ -425,8 +426,8 @@ function PhoneLive({
           onClick={(e) => {
             if (d.live || pos.total <= 0) return;
             const r = e.currentTarget.getBoundingClientRect();
-            if (window.confirm("¿Saltar a ese punto de la canción que está al aire?"))
-              run("seek", ((e.clientX - r.left) / r.width) * pos.total);
+            const at = ((e.clientX - r.left) / r.width) * pos.total;
+            void askHere("¿Saltar a ese punto de la canción que está al aire?").then((ok) => ok && run("seek", at));
           }}
         >
           <span style={{ width: `${pct}%` }} />

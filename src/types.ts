@@ -1124,6 +1124,16 @@ export interface MobileSettings {
   pin: string;
 }
 
+/** Ventana «Mando táctil»: el mando en un monitor táctil de este equipo */
+export interface TouchSettings {
+  open: boolean;
+  /** Pantalla elegida («nombre|x,y»); vacío = donde esté la ventana */
+  monitor: string;
+  full: boolean;
+  /** A pantalla completa, el ratón no entra en ella */
+  cursorWall: boolean;
+}
+
 /** Escenas de la consola: HABLAR cerrado, HABLAR abierto y sin usar el botón */
 export type TalkScene = string;
 /** Escena de la consola en la lista ("off" y "on" son las del botón HABLAR) */
@@ -1216,6 +1226,7 @@ export interface Settings {
   actions?: StudioAction[];
   remote?: RemoteSettings;
   mobile?: MobileSettings;
+  touch?: TouchSettings;
   fadeSeconds: number;
   /** Al cruzar, la siguiente entra con fundido (si no, a volumen completo y solo baja la que sale) */
   fadeInNext?: boolean;

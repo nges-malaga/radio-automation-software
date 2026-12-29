@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use tauri::{Emitter, Manager};
 
 pub mod ai;
+pub mod touch;
 pub mod platforms;
 pub mod aidj;
 pub mod aienrich;
@@ -334,6 +335,8 @@ pub fn run() {
             playlists::list_playlists,
             playlists::save_playlist,
             playlists::delete_playlist,
+            touch::touch_url,
+            touch::touch_ready,
             settings::get_settings,
             settings::save_settings,
             settings::set_branding_logo,

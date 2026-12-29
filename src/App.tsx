@@ -126,6 +126,7 @@ import {
   serveMain,
 } from "./bridge";
 import type { VideoState } from "./videoSurface";
+import { closeTouch, getTouch, monitorKey, openTouch, placeTouch, touchApart, touchMonitor } from "./touchWindow";
 import { checkForUpdate, installUpdate } from "./update";
 import { IS_LINUX, appVersion } from "./api";
 import { isDragging } from "./dnd";
@@ -142,7 +143,7 @@ import { ActionPad } from "./components/Actions";
 import { actionProblem, padActions, runSteps, stepText } from "./actions";
 import { addScene, currentScene, deleteScene, markScene, protectScene, recallNow, renameScene, scenesOf, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
 import { applyPatch, type SettingsPatch } from "./settingsPatch";
-import type { ActionRun, StudioAction, TalkScene } from "./types";
+import type { ActionRun, StudioAction, TalkScene, TouchSettings } from "./types";
 import { DeckZoneLive, LiveBarLive, PlayerBarLive, cueTicker, posTicker, recTicker, useEndsAt, useTicker } from "./ticker";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -151,6 +152,7 @@ import type { NormalizerApi, NormalizerStatus } from "./components/Normalizer";
 import { IconGear, IconList, IconWave, LogoRadio } from "./icons";
 import { isArchive, isLatest, isRandom, logPick, pickLatest, pickRandom, randomPool, relaxedText } from "./eventPick";
 
+const TOUCH_OFF: TouchSettings = { open: false, monitor: "", full: false, cursorWall: false };
 const CAMPAIGN_GRACE_MS = 15 * 60 * 1000;
 const EVENT_GRACE_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -4831,6 +4833,9 @@ export default function App() {
         case "scene-protect": return updateSettings(protectScene(settingsRef.current, String(a[0] ?? ""), !!a[1]));
         case "action": return runActionRef.current(String(a[0] ?? ""));
         case "action-stop": return stopAction();
+        // Mando táctil: la página no puede mover su ventana, lo pide aquí.
+        case "touch-full": return touchFull(!!a[0]);
+        case "touch-wall": return setTouch({ cursorWall: !!a[0] });
         case "actions-save": return updateSettings({ ...settingsRef.current, actions: (Array.isArray(a[0]) ? a[0] : []) as StudioAction[] });
         // Desde la Librería: abrir el editor de metadatos en la ventana principal.
         case "edit-meta": {
@@ -5126,19 +5131,78 @@ export default function App() {
     };
   }, [screenOn, parkedOut, videoScreen.monitor, videoSource, showToast, directVideo, localCam]);
 
-  // Pared del ratón: queda en el monitor de OmniCaster y no se pierde en la pantalla de emisión.
+  // ---- Mando táctil: el mando en su ventana, para un monitor táctil de este equipo ----
+  const touch: TouchSettings = { ...TOUCH_OFF, ...settings.touch };
+  const setTouch = useCallback((p: Partial<TouchSettings>) => updateSettings({ ...settingsRef.current, touch: { ...TOUCH_OFF, ...settingsRef.current.touch, ...p } }), [updateSettings]);
+  const remoteOn = !!settings.mobile?.enabled;
+  const touchWanted = touch.open && remoteOn && !workstation;
+  const touchPlace = useRef(touch);
+  touchPlace.current = touch;
   useEffect(() => {
-    if (!videoScreen.enabled || !videoScreen.cursorWall) {
+    if (!touchWanted) {
+      void closeTouch().catch(() => undefined);
+      return;
+    }
+    let alive = true;
+    let ready = false;
+    let tries = 0;
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        if (!ready) {
+          await openTouch();
+          if (!alive) return void closeTouch().catch(() => undefined);
+          ready = true;
+          const t = touchPlace.current;
+          await placeTouch(t.monitor, t.full);
+        } else if (!(await getTouch())) {
+          // La han cerrado con su ✕.
+          alive = false;
+          setTouch({ open: false });
+        }
+      } catch (e) {
+        // Al arrancar, el control remoto tarda un poco en estar en marcha.
+        if (alive && !ready && ++tries === 12) showToast(`No se pudo abrir el mando táctil: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        busy = false;
+      }
+    };
+    void tick();
+    const t = window.setInterval(() => alive && void tick(), 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+      void closeTouch().catch(() => undefined);
+    };
+    // Otro PIN u otro puerto: se vuelve a abrir con la llave nueva.
+  }, [touchWanted, settings.mobile?.port, settings.mobile?.pin, setTouch, showToast, workstation]);
+  useEffect(() => {
+    if (touchWanted) void placeTouch(touch.monitor, touch.full).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [touch.monitor, touch.full]);
+  const touchFull = async (full: boolean) => {
+    const m = full ? await touchMonitor().catch(() => null) : null;
+    setTouch(m ? { full, monitor: monitorKey(m) } : { full });
+  };
+
+  // Pared del ratón: queda en el monitor de OmniCaster y no se pierde en la
+  // pantalla de emisión ni se cruza con quien usa la táctil.
+  const screenWall = videoScreen.enabled && !!videoScreen.cursorWall;
+  const touchWall = touchWanted && touch.full && touch.cursorWall;
+  useEffect(() => {
+    if (!screenWall && !touchWall) {
       void cursorWall(null).catch(() => undefined);
       return;
     }
     let last = "";
     const tick = async () => {
       try {
-        const [ms, main] = await Promise.all([availableMonitors(), currentMonitor()]);
+        const [ms, main, apart] = await Promise.all([availableMonitors(), currentMonitor(), touchWall ? touchApart() : false]);
         const target = ms[videoScreen.monitor] ?? ms[0];
         const same = !!main && !!target && main.position.x === target.position.x && main.position.y === target.position.y;
-        if (!main || ms.length < 2 || same) {
+        if (!main || ms.length < 2 || !((screenWall && !same) || apart)) {
           if (last !== "off") void cursorWall(null).catch(() => undefined);
           last = "off";
           return;
@@ -5162,7 +5226,7 @@ export default function App() {
       window.clearInterval(t);
       void cursorWall(null).catch(() => undefined);
     };
-  }, [videoScreen.enabled, videoScreen.cursorWall, videoScreen.monitor]);
+  }, [screenWall, touchWall, videoScreen.monitor]);
 
   // Ventana «Lo que suena» (fuera de pantalla) para las salidas que la emiten.
   const npSize = useMemo(() => {
@@ -5358,6 +5422,7 @@ export default function App() {
     actions: padActions(settings),
     actionRun,
     talkOn: !!settings.talkActive,
+    touch: { full: touch.full, wall: touch.cursorWall },
     liveCheck: liveCheck && settings.liveMode ? liveCheck : null,
   };
   const mandoLiveKey = JSON.stringify(mandoLive);
@@ -6697,6 +6762,11 @@ export default function App() {
 
       <PlayerBarLive
         onOpenMixer={() => void openToolWindow("mixer")}
+        touchOn={touchWanted}
+        onTouch={() => {
+          if (!remoteOn) return showToast("Activa antes el control remoto en Ajustes › Control remoto: el mando táctil lo usa.");
+          setTouch({ open: !touch.open });
+        }}
         paused={paused}
         autopilot={autopilotOn}
         fadeSeconds={settings.fadeSeconds}

@@ -13,6 +13,13 @@ export function token(): string {
   }
 }
 
+// La ventana táctil de Studio trae la llave en la dirección: no pide el PIN.
+const given = /^#t=([\w-]+)$/.exec(window.location.hash)?.[1];
+if (given) {
+  setToken(given);
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
 export function setToken(t: string) {
   try {
     if (t) localStorage.setItem(TOKEN_KEY, t);

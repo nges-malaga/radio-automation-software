@@ -1,6 +1,6 @@
 import type React from "react";
 import { IS_MANDO } from "../platform";
-import { IconPlay, IconPause, IconNext, IconPrev, IconBolt, IconSliders, IconX } from "../icons";
+import { IconPlay, IconPause, IconNext, IconPrev, IconBolt, IconSliders, IconTouch, IconX } from "../icons";
 import type { Block } from "../types";
 
 interface PlayerBarProps {
@@ -36,6 +36,9 @@ interface PlayerBarProps {
   autoPreview: boolean;
   onAutoPreview: (on: boolean) => void;
   onOpenMixer: () => void;
+  /** Abrir o cerrar la ventana «Mando táctil» */
+  onTouch?: () => void;
+  touchOn?: boolean;
   /** PFL del canal de la consola que recibe el cue (null = no hay canal de cue) */
   cuePfl?: boolean | null;
   onCuePfl?: () => void;
@@ -67,6 +70,8 @@ export function PlayerBar({
   autoPreview,
   onAutoPreview,
   onOpenMixer,
+  onTouch,
+  touchOn = false,
   cuePfl = null,
   onCuePfl,
   extra,
@@ -241,6 +246,18 @@ export function PlayerBar({
       </div>
 
       {extra}
+      {!IS_MANDO && onTouch && (
+        <button
+          type="button"
+          className={`pb-mixer pb-touch ${touchOn ? "on" : ""}`}
+          onClick={onTouch}
+          aria-pressed={touchOn}
+          title={touchOn ? "Mando táctil abierto: pulsa para cerrarlo" : "Abrir el mando táctil (para un segundo técnico en un monitor táctil)"}
+          aria-label="Mando táctil"
+        >
+          <IconTouch size={26} />
+        </button>
+      )}
       {!IS_MANDO && <button
         type="button"
         className="pb-mixer"

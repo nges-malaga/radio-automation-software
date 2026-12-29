@@ -219,6 +219,14 @@ export const IconVinyl = ({ size = 150 }: IconProps) => (
   </svg>
 );
 
+/** Monitor táctil: pantalla con un dedo */
+export const IconTouch = ({ size = 16 }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M8 16.5H4.5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v7" opacity="0.55" />
+    <path d="M12 21.5l-2.6-3.6a1.3 1.3 0 0 1 2-1.6l1.1 1V10a1.3 1.3 0 0 1 2.6 0v4.2l3.3.7a1.8 1.8 0 0 1 1.4 2l-.5 4.6" />
+  </svg>
+);
+
 export const IconSliders = ({ size = 16 }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
     <rect x="2.5" y="2.5" width="19" height="19" rx="3" opacity="0.5" />

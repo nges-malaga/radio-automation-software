@@ -245,6 +245,16 @@ pub fn mobile_publish(state: State<'_, MobileState>, snapshot: String, covers: V
     cv.notify_all();
 }
 
+/// Puerto y llave del mando para la ventana táctil de este equipo.
+pub(crate) fn local_access(state: &MobileState) -> Option<(u16, String)> {
+    if state.running.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return None;
+    }
+    let port = state.config.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.port;
+    let token = state.shared.0.lock().unwrap_or_else(|e| e.into_inner()).token.clone();
+    Some((port, token))
+}
+
 fn start(app: AppHandle, shared: Arc<(Mutex<Shared>, Condvar)>, port: u16) -> Result<Running, String> {
     let server = Arc::new(tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| format!("No se pudo abrir el puerto {port}: {e}"))?);
     let stop = Arc::new(AtomicBool::new(false));

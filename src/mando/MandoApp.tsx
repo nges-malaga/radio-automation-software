@@ -6,6 +6,8 @@ import type { Settings } from "../types";
 import { connect, login, onConnection, token } from "./transport";
 import { MandoLive, useIsPhone } from "./Live";
 import { MandoTabsCtx } from "../platform";
+import { IS_TOUCH } from "./touch";
+import { TouchKit } from "./TouchKit";
 import { listen } from "@tauri-apps/api/event";
 import { PrompterControl } from "../components/PrompterControl";
 import { PROMPTER_DEFAULT, type PrompterState } from "../prompter";
@@ -59,7 +61,13 @@ export function MandoApp() {
     };
   }, [authed]);
 
-  if (!authed) return <Login brand={brand} onDone={() => setAuthed(true)} />;
+  if (!authed)
+    return (
+      <>
+        <Login brand={brand} onDone={() => setAuthed(true)} />
+        {IS_TOUCH && <TouchKit />}
+      </>
+    );
   const tabsNode = (
     <div className="mando-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
@@ -89,12 +97,13 @@ export function MandoApp() {
         >
           Prompter
         </button>
-        <FullscreenButton />
+        {IS_TOUCH ? <TouchWindowButtons /> : <FullscreenButton />}
       </div>
   );
   return (
     <MandoTabsCtx.Provider value={tabsNode}>
     <div className="mando">
+      {IS_TOUCH && <TouchKit />}
       {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
       <div className="mando-pane" hidden={tab === "mixer" || tab === "prompter"}>
         <MandoLive onOpenMixer={() => setTab("mixer")} view={tab === "programs" || tab === "actions" || tab === "playlist" ? tab : "live"} />
@@ -203,6 +212,39 @@ function Login({ brand, onDone }: { brand: string; onDone: () => void }) {
       </div>
       {err && <div className="mando-err">{err}</div>}
     </div>
+  );
+}
+
+/** Ventana táctil: pantalla completa y que el ratón de Studio no entre en ella. */
+function TouchWindowButtons() {
+  const [st, setSt] = useState({ full: false, wall: false });
+  useEffect(() => {
+    type S = { touch?: { full: boolean; wall: boolean } };
+    const take = (s: S | null) => s?.touch && setSt(s.touch);
+    void callMain<S>("mandoLive").then(take).catch(() => undefined);
+    const off = listen<S>("mando://live", (e) => take(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
+  const send = (what: string, on: boolean) => void callMain("mandoDo", what, [on]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+  const full = st.full ? "Salir de pantalla completa" : "Pantalla completa en este monitor";
+  const wall = st.wall ? "El ratón no entra en esta pantalla: toca para dejarlo pasar" : "Que el ratón no entre en esta pantalla";
+  return (
+    <span className="mando-win">
+      <button type="button" aria-pressed={st.full} aria-label={full} title={full} onClick={() => send("touch-full", !st.full)}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={st.full ? "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" : "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"} />
+        </svg>
+      </button>
+      {st.full && (
+        <button type="button" className={st.wall ? "on" : ""} aria-pressed={st.wall} aria-label={wall} title={wall} onClick={() => send("touch-wall", !st.wall)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="7" y="3" width="10" height="18" rx="5" />
+            <path d="M12 7v3" />
+            <path d="M3 3l18 18" />
+          </svg>
+        </button>
+      )}
+    </span>
   );
 }
 

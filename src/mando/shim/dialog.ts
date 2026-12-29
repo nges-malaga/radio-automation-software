@@ -1,12 +1,14 @@
 // Sustituto de @tauri-apps/plugin-dialog en el mando: los avisos del navegador.
+import { askHere, tellHere } from "../touch";
+
 export async function ask(message: string, _opts?: unknown): Promise<boolean> {
-  return window.confirm(message);
+  return askHere(message);
 }
 export async function confirm(message: string, _opts?: unknown): Promise<boolean> {
-  return window.confirm(message);
+  return askHere(message);
 }
 export async function message(msg: string, _opts?: unknown): Promise<void> {
-  window.alert(msg);
+  tellHere(msg);
 }
 export async function open(_opts?: unknown): Promise<string | null> {
   return null;
