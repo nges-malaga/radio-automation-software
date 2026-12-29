@@ -835,7 +835,7 @@ fn id3_user_isrc(path: &Path) -> Option<String> {
     ["ISRC", "isrc", "Isrc"].iter().find_map(|d| tag.get_user_text(d)).and_then(clean_isrc)
 }
 
-fn read_metadata(
+pub(crate) fn read_metadata(
     path: &Path,
     fallback_title: String,
     fallback_artist: String,

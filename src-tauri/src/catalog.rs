@@ -18,7 +18,7 @@ static ONE: Mutex<()> = Mutex::new(());
 const AUDIO: [&str; 2] = ["flac", "mp3"];
 
 /// Nombre real que manda el servidor (`filename*` antes que `filename`).
-fn disposition_name(h: &str) -> Option<String> {
+pub(crate) fn disposition_name(h: &str) -> Option<String> {
     let mut plain = None;
     // Los «;» de dentro de las comillas no separan.
     let mut quoted = false;

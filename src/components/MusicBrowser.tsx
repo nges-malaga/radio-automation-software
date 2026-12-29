@@ -1,6 +1,7 @@
 import { SOURCES } from "../sources";
 import type { SourceConfig } from "../sources/types";
 import { SourcePanel } from "./SourcePanel";
+import { UrlImport } from "./UrlImport";
 import { TrackMetaEditor } from "./TrackMetaEditor";
 import { ContextMenu } from "./ContextMenu";
 import { fold } from "../fold";
@@ -101,7 +102,7 @@ import { FilterBar } from "./FilterBar";
 import { EMPTY_FILTER, filterCount, matchFilter } from "../trackFilters";
 import type { TrackFilter } from "../trackFilters";
 
-type Mode = "blocks" | "music" | "explorer" | "tags" | "history" | `src:${string}`;
+type Mode = "blocks" | "music" | "explorer" | "tags" | "history" | "url" | `src:${string}`;
 type SortKey = "title" | "album" | "genre" | "added" | "duration";
 
 /** Fecha de alta en la biblioteca, corta (dd/mm/aa). */
@@ -212,7 +213,8 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "explorer", label: "Explorador" },
   { id: "tags", label: "Etiquetas" },
   { id: "history", label: "Historial" },
-].filter((m) => !IS_WEB || (m.id !== "explorer" && m.id !== "history")) as { id: Mode; label: string }[];
+  { id: "url", label: "Enlace directo" },
+].filter((m) => !IS_WEB || (m.id !== "explorer" && m.id !== "history" && m.id !== "url")) as { id: Mode; label: string }[];
 
 /** Cuantas canciones ya emitidas se ven a la vez. */
 const HISTORY_LIMIT = 25;
@@ -797,7 +799,7 @@ function MusicBrowserBase({
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       if (edit || ctx || propsId) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && mode !== "explorer" && !mode.startsWith("src:")) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && mode !== "explorer" && mode !== "url" && !mode.startsWith("src:")) {
         e.preventDefault();
         const list = mode === "history" ? playedTracks.map((p) => p.track) : filtered;
         setPicked(new Set(list.map((t) => t.id)));
@@ -1276,6 +1278,10 @@ function MusicBrowserBase({
       {source && sourceConfig ? (
         <div className="browser-body browser-body-full">
           <SourcePanel key={source.id} source={source} config={sourceConfig} tracks={tracks} query={query} onAdded={onTrackSaved} />
+        </div>
+      ) : mode === "url" ? (
+        <div className="browser-body browser-body-full">
+          <UrlImport tracks={tracks} onAdded={onTrackSaved} />
         </div>
       ) : mode === "explorer" ? (
         <div className="browser-body browser-body-full">

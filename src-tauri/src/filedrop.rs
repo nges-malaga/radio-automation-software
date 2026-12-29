@@ -66,7 +66,7 @@ fn numbered(dir: &Path, name: &str, n: u32) -> PathBuf {
     dir.join(format!("{stem} ({n}){ext}"))
 }
 
-fn sha_of(p: &Path) -> Option<String> {
+pub(crate) fn sha_of(p: &Path) -> Option<String> {
     let mut f = std::fs::File::open(p).ok()?;
     let mut h = Sha256::new();
     std::io::copy(&mut f, &mut h).ok()?;
