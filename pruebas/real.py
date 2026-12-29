@@ -75,6 +75,20 @@ def dura():
     print(f'   raton: {n[0]} clics hechos, Studio recibe {sum("pointerdown" in x for x in m)} (de dedo: {sum("touch:" in x for x in m)}); dedo: {n[1]} toques, mando recibe {sum("pointerdown:touch" in x for x in t)} y {sum("click:touch" in x for x in t)} clics (de raton: {sum("mouse" in x for x in t)}); saltos del puntero {mal[0]}'); log.clear()
 for _ in range(3): caso('5b fader doble',dos)
 orden('todo'); caso('PRUEBA DURA',dura); caso('PRUEBA DURA 2',dura)
+def dura2():
+    # un solo hilo, como los aparatos de verdad: el dedo arrastra sin parar y el raton hace clics en medio
+    raton_a(400,600); n=0; random.seed(2)
+    for v in range(25):
+        ab(T+350,60,2)
+        for i in range(30):
+            ab(T+350+i,60)
+            if random.random()<.4: mouse(random.randint(-2,2),0,1)
+            if random.random()<.3: mouse(0,0,2); ab(T+351+i,60); mouse(0,0,4); n+=1
+            time.sleep(.003)
+        ab(T+380,60,4); time.sleep(.02)
+    time.sleep(2); m=[x for x in log if x[0]=='m']; t=[x for x in log if x[0]=='t']
+    print(f'   raton {n} clics, Studio {sum("click:mouse" in x for x in m)}; dedo 25 arrastres, mando {sum("pointerdown:touch" in x for x in t)} y {sum(("pointerup:touch" in x or "pointercancel" in x) for x in t)} finales; de mas en mando {sum("mouse" in x for x in t)}'); log.clear()
+caso('PRUEBA DURA 3',dura2)
 orden('todo'); raton_a(half-60,300)
 caso('6c toque pegado al borde con el raton al lado',lambda:toque(T+15,310))
 orden('pared'); raton_a(half-10,10); caso('7 solo bloqueo del monitor, toque fuera',lambda:toque(T+400,60))
