@@ -74,7 +74,7 @@ def dura():
     m=[x for x in log if x.startswith('main')]; t=[x for x in log if x.startswith('touch')]
     print(f'   raton: {n[0]} clics hechos, Studio recibe {sum("pointerdown" in x for x in m)} (de dedo: {sum("touch:" in x for x in m)}); dedo: {n[1]} toques, mando recibe {sum("pointerdown:touch" in x for x in t)} y {sum("click:touch" in x for x in t)} clics (de raton: {sum("mouse" in x for x in t)}); saltos del puntero {mal[0]}'); log.clear()
 for _ in range(3): caso('5b fader doble',dos)
-orden('todo'); caso('PRUEBA DURA',dura)
+orden('todo'); caso('PRUEBA DURA',dura); caso('PRUEBA DURA 2',dura)
 orden('todo'); raton_a(half-60,300)
 caso('6c toque pegado al borde con el raton al lado',lambda:toque(T+15,310))
 orden('pared'); raton_a(half-10,10); caso('7 solo bloqueo del monitor, toque fuera',lambda:toque(T+400,60))
