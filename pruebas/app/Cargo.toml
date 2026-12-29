@@ -1,0 +1,11 @@
+[package]
+name = "tactil"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[build-dependencies]
+tauri-build = "2"
+[dependencies]
+tauri = "=2.12.4"
+webview2-com = "0.39"
+windows-core = "0.62"
