@@ -1,3 +1,4 @@
+import { isVideoFile } from "./api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PrompterOverlay } from "./components/PrompterOverlay";
 import { listen } from "@tauri-apps/api/event";
@@ -81,9 +82,10 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
       const video = document.querySelector<HTMLVideoElement>("video.vs-video");
       // Directo de un programa con su imagen: en vez de la canción.
       const slateFile = s ? slateOf(s) : "";
-      const slate = img(slateFile);
+      const slateVid = isVideoFile(slateFile) ? document.querySelector<HTMLVideoElement>("video.vs-slate") : null;
+      const slate = isVideoFile(slateFile) ? undefined : img(slateFile);
       // Imagen fija: solo se vuelve a dibujar si cambia algo (o cada segundo)
-      if (!s?.isVideo || slate) {
+      if ((!s?.isVideo || slate) && !slateVid) {
         const key = [
           w,
           h,
@@ -110,7 +112,11 @@ function useNowPlayingFeed(source: () => VideoState | null, enabled: boolean) {
       ctx.filter = "none";
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, w, h);
-      if (slate) {
+      if (slateVid) {
+        if (slateVid.readyState >= 2 && slateVid.videoWidth > 0) {
+          ctx.drawImage(slateVid, ...fit(slateVid.videoWidth, slateVid.videoHeight, w, h, false));
+        }
+      } else if (slate) {
         ctx.drawImage(slate, ...fit(slate.naturalWidth, slate.naturalHeight, w, h, false));
       } else if (s?.isVideo) {
         if (video && video.readyState >= 2 && video.videoWidth > 0) {

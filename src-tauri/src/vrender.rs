@@ -743,6 +743,16 @@ impl Decoder {
     }
 }
 
+/// Cartela en vídeo: el mismo archivo, sin fin y sin salto.
+fn loop_args(path: &str, hw: bool) -> Vec<String> {
+    let mut a: Vec<String> = Vec::new();
+    if hw {
+        a.extend(["-hwaccel".into(), "auto".into()]);
+    }
+    a.extend(["-stream_loop".into(), "-1".into(), "-i".into(), path.to_string()]);
+    a
+}
+
 fn file_args(path: &str, at: f64, hw: bool) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     if hw {
@@ -795,6 +805,8 @@ struct Work {
     dead_file: String,
     /// Imagen de programa que no se pudo leer
     bad_slate: String,
+    /// Cuándo salió el primer fotograma de la cartela en vídeo
+    slate_at: Option<Instant>,
     /// Último fotograma limpio del vídeo (los rótulos van aparte)
     clean: Option<Vec<u8>>,
     cam: Option<Decoder>,
@@ -809,6 +821,7 @@ impl Work {
         if self.fps != fps {
             self.fps = fps;
             self.dec = None;
+            self.dec_file.clear();
             self.cam = None;
         }
         // Prioridad: cámara, vídeo musical, imagen del programa, canción.
@@ -829,7 +842,7 @@ impl Work {
                 return r;
             }
             if !s.is_video || s.capture_fallback.as_deref() == Some("none") {
-                if let Some(f) = self.slate(s, w, h) {
+                if let Some(f) = self.slate(s, w, h, fps) {
                     return f;
                 }
             }
@@ -842,7 +855,7 @@ impl Work {
             self.cam = None;
             self.cam_at = None;
             if !s.is_video {
-                if let Some(f) = self.slate(s, w, h) {
+                if let Some(f) = self.slate(s, w, h, fps) {
                     return f;
                 }
             }
@@ -865,9 +878,12 @@ impl Work {
     /// Imagen del programa. None = no tiene o no se puede leer (sigue el
     /// respaldo de siempre); Some(None) = ya está puesta.
     #[allow(clippy::option_option)]
-    fn slate(&mut self, s: &Scene, w: usize, h: usize) -> Option<Option<Frame>> {
+    fn slate(&mut self, s: &Scene, w: usize, h: usize, fps: u32) -> Option<Option<Frame>> {
         if s.program_image.is_empty() || self.bad_slate == s.program_image {
             return None;
+        }
+        if is_video(&s.program_image) {
+            return self.slate_video(&s.program_image, |hw| Decoder::spawn(loop_args(&s.program_image, hw), 0.0, w, h, fps, false));
         }
         let key = format!("imagen|{}", s.program_image);
         if key == self.card_key {
@@ -880,6 +896,46 @@ impl Work {
         self.forget();
         self.card_key = key;
         Some(Some(Arc::new(draw_slate(&img, w, h))))
+    }
+
+    /// Cartela en vídeo: en bucle y con su propio reloj, sin seguir a la canción
+    /// (no vuelve a empezar en cada cambio de pista).
+    #[allow(clippy::option_option)]
+    fn slate_video(&mut self, file: &str, open: impl Fn(bool) -> Option<Decoder>) -> Option<Option<Frame>> {
+        let key = format!("bucle|{file}");
+        if self.dec_file != key {
+            self.forget();
+            self.dec_file = key;
+            self.soft = false;
+            self.slate_at = None;
+            self.dec = open(true);
+        }
+        let pos = self.slate_at.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+        let Some(d) = &mut self.dec else {
+            self.bad_slate = file.to_string();
+            self.forget();
+            return None;
+        };
+        let frame = d.frame_at(pos);
+        if d.taken > 0 && (self.slate_at.is_none() || d.drift(pos) > 1.0) {
+            // Empieza a contar con el primer fotograma; si el equipo no llega,
+            // sigue desde donde va en vez de correr para alcanzarse.
+            let gone = Duration::from_secs_f64(d.taken.saturating_sub(1) as f64 / d.fps);
+            self.slate_at = Instant::now().checked_sub(gone);
+        }
+        if d.ended {
+            if d.taken == 0 {
+                if self.soft {
+                    self.bad_slate = file.to_string();
+                    self.forget();
+                    return None;
+                }
+                self.soft = true;
+            }
+            self.slate_at = None;
+            self.dec = open(!self.soft);
+        }
+        Some(frame.map(Arc::new))
     }
 
     /// Al volver a la carátula o al vídeo hay que ponerlos otra vez.
@@ -1174,6 +1230,48 @@ mod tests {
         s.capture = None;
         assert!(!white(&Work::default().step(&s, Kind::Program, 64, 36, 25).unwrap()));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Cartela en vídeo: da la vuelta sola, va a su ritmo y, si no se abre, lo de siempre.
+    #[test]
+    fn cartela_en_video() {
+        let ff = std::path::Path::new("ffmpeg");
+        if !Command::new(ff).arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
+            return;
+        }
+        let p = std::env::temp_dir().join(format!("oc-bucle-{}.mp4", std::process::id()));
+        // Un segundo: la luma sube 100 y vuelve a empezar.
+        assert!(Command::new(ff)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "nullsrc=s=64x36:r=25:d=1,geq=lum='40+100*T':cb=128:cr=128", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p"])
+            .arg(&p)
+            .status()
+            .unwrap()
+            .success());
+        let file = p.display().to_string();
+        let open = |_hw: bool| Decoder::spawn_with(ff, loop_args(&file, false), 0.0, 64, 36, 25, false);
+        let mut wk = Work::default();
+        let (mut seen, t0) = (Vec::new(), Instant::now());
+        while seen.len() < 70 && t0.elapsed() < Duration::from_secs(8) {
+            if let Some(f) = wk.slate_video(&file, open).expect("cartela") {
+                seen.push((wk.slate_at.unwrap().elapsed().as_secs_f64(), f[64 * 18 + 30] as f64));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(seen.len(), 70);
+        for (at, y) in &seen {
+            assert!((y - (40.0 + 100.0 * at.fract())).abs() < 9.0 || at.fract() > 0.93 || at.fract() < 0.05, "{at}: {y}");
+        }
+        assert!(seen.windows(2).filter(|w| w[1].1 < w[0].1 - 50.0).count() >= 2, "no ha dado la vuelta");
+        // Un archivo que no es vídeo: se deja de intentar.
+        let bad = |_hw: bool| Decoder::spawn_with(ff, loop_args("/no/existe.mp4", false), 0.0, 64, 36, 25, false);
+        let mut wk = Work::default();
+        let t0 = Instant::now();
+        while wk.slate_video("/no/existe.mp4", bad).is_some() {
+            assert!(t0.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(wk.bad_slate, "/no/existe.mp4");
+        let _ = std::fs::remove_file(p);
     }
 
     /// Vídeo real: sale el fotograma del segundo pedido.

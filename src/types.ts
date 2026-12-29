@@ -1019,7 +1019,7 @@ export interface Program {
   genre?: string;
   /** Ruta de la imagen de portada */
   cover: string;
-  /** Imagen 1920×1080 que se emite en su directo cuando no hay señal de vídeo */
+  /** Cartela 1920×1080 (imagen, o vídeo en bucle) que se emite en su directo cuando no hay señal de vídeo */
   image?: string;
   /** Hora de inicio prevista ("22:00"); vacio = sin hora */
   startsAt: string;

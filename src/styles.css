@@ -3554,7 +3554,7 @@ span.mwait {
 .prog-chevron-open svg { transform: rotate(180deg); }
 .prog-screen { grid-column: 1 / -1; }
 .prog-screen-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.prog-screen-row img, .prog-screen-empty { width: 192px; aspect-ratio: 16 / 9; border-radius: 6px; border: 1px solid var(--line-strong); background: #000; object-fit: contain; }
+.prog-screen-row img, .prog-screen-row video, .prog-screen-empty { width: 192px; aspect-ratio: 16 / 9; border-radius: 6px; border: 1px solid var(--line-strong); background: #000; object-fit: contain; }
 .prog-screen-empty { display: grid; place-items: center; background: var(--panel-2); color: var(--text-faint); font-size: 12px; }
 .prog-item .prog-row { padding: 4px 12px 12px; }
 .prog-addbar {

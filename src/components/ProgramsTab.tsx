@@ -1,6 +1,7 @@
 import { ArchiveFields } from "./ArchiveFields";
-import { useRef, useState } from "react";
-import { deleteProgramCover, importProgramCover, importProgramImage, pickAnyFolder, pickImageFile, trackUrl } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { VIDEO_EXTENSIONS, deleteProgramCover, importProgramCover, importProgramImage, isVideoFile, pickAnyFolder, pickImageFile, playUrl, trackUrl } from "../api";
 import { IconChevron, IconNote, IconPlus, IconTrash } from "../icons";
 import { LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, type Block, type LiveRecordSettings, type Program, type Settings } from "../types";
 import { Help } from "./Help";
@@ -13,6 +14,8 @@ interface ProgramsTabProps {
   blocks?: Block[];
   onChange: (s: Settings) => void;
   showToast: (msg: string) => void;
+  /** Prepara un vídeo como cartela del programa (lo hace la ventana principal) */
+  onScreenVideo?: (id: string, path: string) => Promise<unknown>;
 }
 
 function newProgram(): Program {
@@ -34,7 +37,24 @@ function newProgram(): Program {
  * La lista va compacta (una línea por programa); se despliega uno para
  * editarlo y se reordenan arrastrando el asa. Los nuevos se añaden arriba.
  */
-export function ProgramsTab({ settings, blocks = [], onChange, showToast }: ProgramsTabProps) {
+export function ProgramsTab({ settings, blocks = [], onChange, showToast, onScreenVideo }: ProgramsTabProps) {
+  // Vídeos de cartela preparándose: programa → 0..1
+  const [jobs, setJobs] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!onScreenVideo) return;
+    const off = listen<{ id: string; fraction: number; error: string }>("slate://progress", ({ payload: p }) => {
+      setJobs((prev) => {
+        const next = { ...prev };
+        if (p.fraction >= 1) delete next[p.id];
+        else next[p.id] = p.fraction;
+        return next;
+      });
+      if (p.error) showToast(`No se pudo preparar el vídeo: ${p.error}`);
+      else if (p.fraction >= 1) showToast("Cartela en vídeo lista");
+    });
+    return () => void off.then((f) => f());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const programs = settings.programs ?? [];
   const [open, setOpen] = useState<Set<string>>(new Set());
   // Orden provisional mientras se arrastra; se guarda una sola vez al soltar.
@@ -77,8 +97,13 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
   const [drafts, setDrafts] = useState<Map<string, Program>>(new Map());
   const edit = (base: Program, patch: Partial<Program>) =>
     setDrafts((prev) => new Map(prev).set(base.id, { ...(prev.get(base.id) ?? base), ...patch }));
-  const dirty = (program: Program) => {
+  // La portada y la cartela se guardan al elegirlas: manda lo guardado.
+  const draftOf = (program: Program): Program | undefined => {
     const d = drafts.get(program.id);
+    return d && { ...d, cover: program.cover, ...("image" in program || "image" in d ? { image: program.image } : {}) };
+  };
+  const dirty = (program: Program) => {
+    const d = draftOf(program);
     return !!d && JSON.stringify(d) !== JSON.stringify(program);
   };
   const discard = (id: string) =>
@@ -88,7 +113,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
       return next;
     });
   const save = (program: Program) => {
-    const d = drafts.get(program.id);
+    const d = draftOf(program);
     if (!d) return;
     const blocks = (d.schedules ?? []).filter((b) => b.days.length && b.start && b.end);
     // «Empieza a las» ya no se edita: sale de la primera franja.
@@ -156,8 +181,20 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
   };
   const pickScreen = async (program: Program) => {
     try {
-      const picked = await pickImageFile("Cartela del programa (1920×1080)", ["png", "jpg", "jpeg", "webp"]);
+      const picked = await pickImageFile(
+        "Cartela del programa (1920×1080)",
+        ["png", "jpg", "jpeg", "webp", ...(onScreenVideo ? VIDEO_EXTENSIONS : [])],
+        onScreenVideo ? "Imagen o vídeo" : "Imagen",
+      );
       if (!picked) return;
+      if (onScreenVideo && isVideoFile(picked)) {
+        setJobs((prev) => ({ ...prev, [program.id]: 0 }));
+        await onScreenVideo(program.id, picked).catch((e) => {
+          setJobs(({ [program.id]: _, ...rest }) => rest);
+          throw e;
+        });
+        return;
+      }
       const { path, width, height } = await importProgramImage(picked);
       setImage(program, path);
       showToast(
@@ -168,7 +205,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
             : `Cartela guardada (de ${width}×${height} a 1920×1080)`,
       );
     } catch (error) {
-      showToast(`No se pudo guardar la imagen: ${String(error)}`);
+      showToast(`No se pudo guardar la cartela: ${String(error)}`);
     }
   };
 
@@ -454,7 +491,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                 </button>
               </div>
 
-              {expanded && (() => { const D = drafts.get(program.id) ?? program; return (
+              {expanded && (() => { const D = draftOf(program) ?? program; return (
                 <div className="prog-row">
                   <div className="prog-cover">
                     {program.cover ? (
@@ -550,20 +587,29 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast }: Prog
                       <span className="field-label">
                         Cartela (1920×1080){" "}
                         <Help>
-                          Cartela del programa: con LIVE activo entra en PGM cuando no hay cámara ni videoclip, en lugar
-                          de la carátula de la pista.
+                          Cartela del programa, en imagen o en vídeo: con LIVE activo entra en PGM cuando no hay cámara ni
+                          videoclip, en lugar de la carátula de la pista. El vídeo va en bucle y sin sonido; al elegirlo
+                          se prepara a 1920×1080 y puede tardar un poco.
                         </Help>
                       </span>
                       <div className="prog-screen-row">
-                        {program.image ? (
+                        {program.image && isVideoFile(program.image) ? (
+                          <video src={playUrl(program.image)} muted loop autoPlay playsInline aria-label="Cartela del programa, en vídeo" />
+                        ) : program.image ? (
                           <img src={trackUrl({ file: program.image })} alt="Cartela del programa" />
                         ) : (
                           <span className="prog-screen-empty">Sin cartela</span>
                         )}
-                        <button type="button" className="btn btn-sm" onClick={() => void pickScreen(program)}>
-                          {program.image ? "Cambiar…" : "Elegir imagen…"}
+                        <button type="button" className="btn btn-sm" disabled={program.id in jobs} onClick={() => void pickScreen(program)}>
+                          {program.id in jobs
+                            ? `Preparando vídeo… ${Math.round(jobs[program.id] * 100)} %`
+                            : program.image
+                              ? "Cambiar…"
+                              : onScreenVideo
+                                ? "Elegir imagen o vídeo…"
+                                : "Elegir imagen…"}
                         </button>
-                        {program.image && (
+                        {program.image && !(program.id in jobs) && (
                           <button type="button" className="btn btn-sm" onClick={() => setImage(program, "")}>
                             Quitar
                           </button>

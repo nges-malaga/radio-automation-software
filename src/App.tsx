@@ -47,6 +47,8 @@ import {
   syncStreamMonitors,
   fetchMonitorDiag,
   saveActionImage,
+  importProgramVideo,
+  deleteProgramCover,
 } from "./api";
 import { mergeTracks as mergeTracksApi } from "./api";
 import { ContextMenu } from "./components/ContextMenu";
@@ -4613,6 +4615,19 @@ export default function App() {
     .map((c) => `ch:${c.id}`);
   const bridgeRef = useRef<Record<string, (...args: never[]) => unknown>>({});
   bridgeRef.current = {
+    // Vídeo de cartela: se prepara aquí para que siga aunque se cierre Ajustes.
+    programScreen: (id: string, path: string) => {
+      void importProgramVideo(id, path)
+        .then((image) => {
+          const cur = settingsRef.current;
+          const old = cur.programs?.find((p) => p.id === id);
+          if (!old) return deleteProgramCover(image);
+          updateSettings({ ...cur, programs: (cur.programs ?? []).map((p) => (p.id === id ? { ...p, image } : p)) });
+          showToast(`Cartela en vídeo de «${old.name}» lista`);
+          if (old.image) return deleteProgramCover(old.image);
+        })
+        .catch((e) => showToast(`No se pudo preparar el vídeo de la cartela: ${String(e)}`));
+    },
     actionImage: (data: string) => saveActionImage(String(data)),
     prompterGet: () => ({ ...prompterRef.current, now: Date.now() }),
     prompterDo: (a: PrompterAction) => ({ ...prompterDo(a), now: Date.now() }),

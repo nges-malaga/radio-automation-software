@@ -264,10 +264,169 @@ pub fn ffmpeg_args(src: &Path, out: &Path, copy_video: bool) -> Vec<String> {
     a
 }
 
-fn run(ffmpeg: &Path, args: &[String], mut on_progress: impl FnMut(f64)) -> Result<(), String> {
+/// Poca prioridad: que preparar un archivo no le quite equipo a la emisión.
+fn background(program: &Path) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new(program);
+        // Sin ventana + por debajo de lo normal
+        c.creation_flags(0x0800_0000 | 0x0000_4000);
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        if Path::new("/usr/bin/nice").is_file() {
+            let mut c = Command::new("/usr/bin/nice");
+            c.args(["-n", "15"]).arg(program);
+            return c;
+        }
+        Command::new(program)
+    }
+}
+
+/// ¿La imagen ya vale tal cual (H.264 normal, 1920×1080, sin girar)?
+fn slate_ready(info: &str) -> bool {
+    let line = info.lines().find(|l| l.contains("Video:") && !l.contains("attached pic")).unwrap_or("");
+    let fps = line.split(',').find_map(|p| p.trim().strip_suffix(" fps").and_then(|n| n.parse::<f64>().ok())).unwrap_or(0.0);
+    line.contains("Video: h264")
+        && (line.contains(" yuv420p,") || line.contains(" yuv420p("))
+        && line.contains(" 1920x1080")
+        && !line.contains("smpte2084")
+        && !line.contains("arib-std-b67")
+        && fps > 0.0
+        && fps <= 60.0
+        && !info.contains("rotation of")
+}
+
+/// ¿16:9 exacto, con píxeles cuadrados y sin girar?
+fn is_wide(info: &str) -> bool {
+    let line = info.lines().find(|l| l.contains("Video:") && !l.contains("attached pic")).unwrap_or("");
+    let size = line.split([' ', ',']).find_map(|p| {
+        let (w, h) = p.split_once('x')?;
+        Some((w.parse::<i64>().ok()?, h.parse::<i64>().ok()?))
+    });
+    let square = !line.contains("SAR ") || line.contains("SAR 1:1");
+    square && !info.contains("rotation of") && size.is_some_and(|(w, h)| h > 0 && (w * 9 - h * 16).abs() < 32)
+}
+
+/// Cartela de programa en vídeo: MP4 de 1920×1080 sin sonido. Lo que no es
+/// 16:9 va entero sobre su propio fondo difuminado, como las imágenes.
+pub fn import_slate(ffmpeg: &Path, src: &Path, dest: &Path, on: impl Fn(f64)) -> Result<(), String> {
+    if !src.is_file() {
+        return Err("El vídeo no existe".into());
+    }
+    let mut probe = Command::new(ffmpeg);
+    probe.args(["-hide_banner", "-nostdin", "-i"]).arg(src);
+    crate::streaming::configure_no_window(&mut probe);
+    let info = probe.output().map_err(|e| format!("No se pudo ejecutar FFmpeg: {e}"))?;
+    let info = String::from_utf8_lossy(&info.stderr).into_owned();
+    if !info.contains("Video:") {
+        return Err("Ese archivo no tiene imagen".into());
+    }
+    let total = info.lines().find_map(duration_us).unwrap_or(0) as f64;
+    let part = dest.with_extension("parcial.mp4");
+    let run_with = |codec: &[&str]| {
+        let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-i"].iter().map(|s| s.to_string()).collect();
+        a.push(src.display().to_string());
+        a.extend(["-map", "0:V:0", "-an", "-sn", "-dn", "-map_metadata", "-1"].iter().map(|s| s.to_string()));
+        a.extend(codec.iter().map(|s| s.to_string()));
+        a.extend(["-movflags", "+faststart", "-progress", "pipe:1", "-nostats"].iter().map(|s| s.to_string()));
+        a.push(part.display().to_string());
+        run_cmd(background(ffmpeg), &a, |us| {
+            if total > 0.0 {
+                on((us / total).clamp(0.0, 0.99));
+            }
+        })
+    };
+    const FIT: &str = "fps=fps='min(source_fps,60)',split[a][b];\
+[a]scale=96:54:force_original_aspect_ratio=increase,crop=96:54,gblur=sigma=3,scale=1920:1080:flags=bicubic:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p,lutyuv=y='16+(val-16)*0.4'[f];\
+[b]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[v];\
+[f][v]overlay=(W-w)/2:(H-h)/2:format=yuv420,format=yuv420p";
+    // 16:9 con píxeles cuadrados: llena la pantalla, no hay fondo que dibujar.
+    const FULL: &str = "fps=fps='min(source_fps,60)',scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p";
+    let mut res = Err(String::new());
+    if slate_ready(&info) {
+        res = run_with(&["-c:v", "copy"]);
+    }
+    if res.is_err() {
+        res = run_with(&[
+            "-vf", if is_wide(&info) { FULL } else { FIT }, "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-g", "60", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-colorspace", "bt709", "-color_range", "tv",
+        ]);
+    }
+    let done = res.and_then(|_| fs::rename(&part, dest).map_err(|e| format!("No se pudo guardar el vídeo: {e}")));
+    if done.is_err() {
+        let _ = fs::remove_file(&part);
+    }
+    done
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SlateProgress {
+    id: String,
+    /// 0..1; 1 = terminado
+    fraction: f64,
+    error: String,
+}
+
+/// Prepara el vídeo de la cartela del programa `id`. Devuelve dónde queda.
+#[tauri::command]
+pub async fn import_program_video(app: AppHandle, id: String, path: String) -> Result<String, String> {
+    let data_dir = app.state::<AppState>().data_dir.clone();
+    let ffmpeg = crate::streaming::find_ffmpeg(&app).ok_or_else(crate::ffmpeg_dl::missing_message);
+    tauri::async_runtime::spawn_blocking(move || {
+        let emit = |fraction: f64, error: &str| {
+            let _ = app.emit("slate://progress", SlateProgress { id: id.clone(), fraction, error: error.into() });
+        };
+        emit(0.0, "");
+        let work = || -> Result<String, String> {
+            let ffmpeg = ffmpeg?;
+            let dir = data_dir.join("programs");
+            fs::create_dir_all(&dir).map_err(|e| format!("No se pudo preparar la carpeta: {e}"))?;
+            prune_slates(&dir, &crate::settings::read_settings_public(&data_dir).programs.iter().map(|p| p.image.clone()).collect::<Vec<_>>());
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            let dest = dir.join(format!("{stamp}-pantalla.mp4"));
+            let last = std::cell::Cell::new(0.0f64);
+            import_slate(&ffmpeg, Path::new(path.trim()), &dest, |f| {
+                if f - last.get() >= 0.02 {
+                    last.set(f);
+                    emit(f, "");
+                }
+            })?;
+            Ok(dest.display().to_string())
+        };
+        let r = work();
+        emit(1.0, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Vídeos de cartela que ya no usa nadie (Windows no deja borrar uno mientras
+/// se está emitiendo) y los que se quedaron a medias, al cabo de un día.
+fn prune_slates(dir: &Path, used: &[String]) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (p, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+        let half = name.ends_with(".parcial.mp4");
+        let loose = name.ends_with("-pantalla.mp4") && !used.is_empty() && !used.iter().any(|u| Path::new(u) == p);
+        if old && (half || loose) {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+fn run(ffmpeg: &Path, args: &[String], on_progress: impl FnMut(f64)) -> Result<(), String> {
     let mut cmd = Command::new(ffmpeg);
-    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::streaming::configure_no_window(&mut cmd);
+    run_cmd(cmd, args, on_progress)
+}
+
+fn run_cmd(mut cmd: Command, args: &[String], mut on_progress: impl FnMut(f64)) -> Result<(), String> {
+    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar FFmpeg: {e}"))?;
     // stderr: duracion total y errores (en otro hilo para no bloquear).
     let stderr = child.stderr.take();
@@ -491,5 +650,52 @@ mod tests {
         assert_eq!(wav, again, "se reutiliza la cache");
         let back = crate::engine::pcm::decode_file(Path::new(&wav), 48000).unwrap();
         assert!((back.duration() - pcm.duration()).abs() < 0.05);
+    }
+
+    /// Cartela en vídeo: 1920×1080 sin sonido, venga como venga.
+    #[test]
+    fn cartela_1080p() {
+        let ff = Path::new("ffmpeg");
+        if !Command::new(ff).arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("oc-cartela-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let info = |p: &Path| String::from_utf8_lossy(&Command::new(ff).arg("-i").arg(p).output().unwrap().stderr).into_owned();
+        let make = |size: &str, codec: &[&str], out: &Path| {
+            assert!(Command::new(ff)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("color=white:s={size}:r=25:d=1"), "-f", "lavfi", "-i", "sine=d=1"])
+                .args(codec)
+                .arg(out)
+                .status()
+                .unwrap()
+                .success());
+        };
+        // Vertical y pequeño, en otro formato: encajado entero sobre su fondo.
+        let (a, b) = (dir.join("a.mkv"), dir.join("a-pantalla.mp4"));
+        make("360x640", &["-c:v", "mpeg4"], &a);
+        import_slate(ff, &a, &b, |_| {}).unwrap();
+        let i = info(&b);
+        assert!(slate_ready(&i) && !i.contains("Audio:"), "{i}");
+        let px = Command::new(ff).args(["-v", "error", "-i"]).arg(&b).args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]).output().unwrap().stdout;
+        assert!(px[540 * 1920 + 960] > 225 && (70..140).contains(&px[540 * 1920 + 40]), "{} {}", px[540 * 1920 + 960], px[540 * 1920 + 40]);
+        // El que ya es 1080p H.264 no se vuelve a comprimir.
+        let (c, d) = (dir.join("c.mp4"), dir.join("c-pantalla.mp4"));
+        make("1920x1080", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"], &c);
+        assert!(slate_ready(&info(&c)), "{}", info(&c));
+        import_slate(ff, &c, &d, |_| {}).unwrap();
+        assert!(!info(&d).contains("Audio:"));
+        // 16:9 de otro tamaño: llena la pantalla, sin fondo.
+        let (e, f) = (dir.join("e.mkv"), dir.join("e-pantalla.mp4"));
+        make("1280x720", &["-c:v", "mpeg4"], &e);
+        assert!(is_wide(&info(&e)) && !is_wide(&info(&a)) && !is_wide("Video: h264, yuv420p, 1280x720 [SAR 4:3 DAR 64:27], 25 fps"));
+        import_slate(ff, &e, &f, |_| {}).unwrap();
+        assert!(slate_ready(&info(&f)));
+        // Lo que no es vídeo da error y no deja restos.
+        let t = dir.join("t.mp4");
+        fs::write(&t, b"nada").unwrap();
+        assert!(import_slate(ff, &t, &dir.join("t-pantalla.mp4"), |_| {}).is_err());
+        assert!(fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("parcial")));
+        let _ = fs::remove_dir_all(dir);
     }
 }

@@ -413,6 +413,11 @@ export function importProgramImage(path: string): Promise<{ path: string; width:
   return invoke("import_program_image", { path });
 }
 
+/** Prepara un vídeo como cartela del programa (MP4 1920×1080 sin sonido). Avisa por «slate://progress». */
+export function importProgramVideo(id: string, path: string): Promise<string> {
+  return invoke<string>("import_program_video", { id, path });
+}
+
 /** Guarda la imagen de un botón de acción (ya reducida, en data URL). */
 export function saveActionImage(data: string): Promise<string> {
   return invoke("save_action_image", { data });
@@ -591,11 +596,11 @@ export function pushStreamPcm(data: number[]): Promise<void> {
   return invoke("stream_push_pcm", { data });
 }
 
-export async function pickImageFile(title = "Logo de la emisora", extensions = ["png", "jpg", "jpeg", "webp", "gif"]): Promise<string | null> {
+export async function pickImageFile(title = "Logo de la emisora", extensions = ["png", "jpg", "jpeg", "webp", "gif"], label = "Imagen"): Promise<string | null> {
   return openDialog({
     multiple: false,
     title,
-    filters: [{ name: "Imagen", extensions }],
+    filters: [{ name: label, extensions }],
   });
 }
 

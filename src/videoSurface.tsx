@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { CSSProperties, ReactElement } from "react";
-import { IS_LINUX, ndiServer, playUrl, trackUrl } from "./api";
+import { IS_LINUX, isVideoFile, ndiServer, playUrl, trackUrl } from "./api";
 import type { VideoCrop } from "./types";
 
 /** Lo que suena, para pintar su video (o su portada) sincronizado con el audio. */
@@ -83,6 +83,7 @@ export function canvasUrl(file: string): string {
  * silencio (el sonido sale por la consola) y se corrige si se desvia.
  */
 export function VideoSurface({ source, output, canvasSafe = false }: Props) {
+  const slateRef = useRef<HTMLVideoElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const captureRef = useRef<HTMLVideoElement | null>(null);
   const [shown, setShown] = useState<VideoState | null>(null);
@@ -126,6 +127,7 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
         shownKey.current = key;
         setShown(s);
       }
+      if (slateRef.current?.paused) void slateRef.current.play().catch(() => undefined);
       const v = videoRef.current;
       if (s?.isVideo && v && v.readyState >= 1) {
         const drift = Math.abs(v.currentTime - s.pos);
@@ -292,7 +294,24 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
   const slate = output ? (black ? shown.programImage ?? "" : slateOf(shown)) : "";
   const slateEl =
     slate && slate !== badSlate ? (
+      isVideoFile(slate) ? (
+        <video
+          key={slate}
+          ref={slateRef}
+          className="vs-video vs-slate"
+          src={canvasSafe && !IS_LINUX ? canvasUrl(slate) : playUrl(slate)}
+          crossOrigin={canvasSafe ? "anonymous" : undefined}
+          muted
+          loop
+          autoPlay
+          playsInline
+          preload="auto"
+          disablePictureInPicture
+          onError={() => setBadSlate(slate)}
+        />
+      ) : (
       <img className="vs-video" src={trackUrl({ file: slate })} alt="" onError={() => setBadSlate(slate)} />
+      )
     ) : null;
 
   const hiddenCam: CSSProperties = { position: "absolute", width: 2, height: 2, opacity: 0, pointerEvents: "none" };

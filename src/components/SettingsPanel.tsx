@@ -16,6 +16,7 @@ import type {
 } from "../types";
 import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, campaignSchedules, effectiveDuration } from "../types";
 import { IS_LINUX, confirmAsk, logsOpen, logsTail, requestQuit, trackUrl } from "../api";
+import { callMain } from "../bridge";
 import { RemoteTab } from "./RemoteTab";
 import { MobileTab } from "./MobileTab";
 import { NetworkTab } from "./NetworkTab";
@@ -471,7 +472,13 @@ export function SettingsPanel({
               />
             )}
             {tab === "programs" && (
-              <ProgramsTab settings={s} blocks={blocks} onChange={onChange} showToast={showToast} />
+              <ProgramsTab
+                settings={s}
+                blocks={blocks}
+                onChange={onChange}
+                showToast={showToast}
+                onScreenVideo={(id, path) => callMain("programScreen", id, path)}
+              />
             )}
             {tab === "streaming" && (
               <StreamingTab
