@@ -1,3 +1,6 @@
+import { SOURCES } from "../sources";
+import type { SourceConfig } from "../sources/types";
+import { SourcePanel } from "./SourcePanel";
 import { TrackMetaEditor } from "./TrackMetaEditor";
 import { ContextMenu } from "./ContextMenu";
 import { fold } from "../fold";
@@ -98,7 +101,7 @@ import { FilterBar } from "./FilterBar";
 import { EMPTY_FILTER, filterCount, matchFilter } from "../trackFilters";
 import type { TrackFilter } from "../trackFilters";
 
-type Mode = "blocks" | "music" | "explorer" | "tags" | "history";
+type Mode = "blocks" | "music" | "explorer" | "tags" | "history" | `src:${string}`;
 type SortKey = "title" | "album" | "genre" | "added" | "duration";
 
 /** Fecha de alta en la biblioteca, corta (dd/mm/aa). */
@@ -142,6 +145,8 @@ interface MusicBrowserProps {
   onPreviewNow?: (track: Track) => void;
   /** Importa archivos del Explorador: a la biblioteca, a una lista o a la lista de emision */
   onImportPaths?: (paths: string[], opts: { blockId?: string; toPlaylist?: boolean }) => void;
+  /** Catálogo propio (dirección y token), para la pestaña de fuentes */
+  sourceConfig?: SourceConfig;
   showToast: (msg: string) => void;
   /** Orden y grupos de las listas guardados en los ajustes (compartidos entre
    *  equipos). `undefined` = los ajustes aún no han llegado. */
@@ -330,12 +335,16 @@ function MusicBrowserBase({
   dropBlockId = "",
   onPreviewNow,
   onImportPaths,
+  sourceConfig,
   showToast,
   blockLayout: sharedLayout,
   onBlockLayoutChange,
 }: MusicBrowserProps) {
   // Lo primero que se ve al abrir: las listas.
   const [mode, setMode] = useState<Mode>("blocks");
+  const sources = IS_WEB || !sourceConfig ? [] : SOURCES.filter((s) => s.ready(sourceConfig));
+  const source = sources.find((s) => mode === `src:${s.id}`);
+  if (mode.startsWith("src:") && !source) setMode("blocks");
   // Musica: de donde se viene (para «volver»)
   const [musicBack, setMusicBack] = useState<string[]>([]);
   const [selection, setSelection] = useState("");
@@ -788,7 +797,7 @@ function MusicBrowserBase({
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       if (edit || ctx || propsId) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && mode !== "explorer") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && mode !== "explorer" && !mode.startsWith("src:")) {
         e.preventDefault();
         const list = mode === "history" ? playedTracks.map((p) => p.track) : filtered;
         setPicked(new Set(list.map((t) => t.id)));
@@ -1176,7 +1185,7 @@ function MusicBrowserBase({
       </div>
 
       <div className="browser-tabs" role="tablist" aria-label="Modo de navegación">
-        {MODES.map((m) => (
+        {[...MODES, ...sources.map((s) => ({ id: `src:${s.id}` as Mode, label: s.label }))].map((m) => (
           <button
             key={m.id}
             type="button"
@@ -1264,7 +1273,11 @@ function MusicBrowserBase({
         )}
       </div>
 
-      {mode === "explorer" ? (
+      {source && sourceConfig ? (
+        <div className="browser-body browser-body-full">
+          <SourcePanel key={source.id} source={source} config={sourceConfig} tracks={tracks} query={query} onAdded={onTrackSaved} />
+        </div>
+      ) : mode === "explorer" ? (
         <div className="browser-body browser-body-full">
           <ExplorerView
             tracks={tracks}

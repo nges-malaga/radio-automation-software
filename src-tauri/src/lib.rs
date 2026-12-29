@@ -14,6 +14,7 @@ pub mod perflog;
 pub mod syncmarks;
 pub mod hls;
 #[cfg(target_os = "linux")]
+mod catalog;
 mod kiosk;
 mod uiwatch;
 mod vrender;
@@ -431,6 +432,7 @@ pub fn run() {
             cloud::cloud_pair_start,
             cloud::cloud_pair_poll,
             filedrop::file_download,
+            catalog::catalog_download,
             cloud::cloud_leave,
             cloudmedia::cloud_media_status,
             cloudmedia::cloud_media_set,

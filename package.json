@@ -8,6 +8,7 @@
     "build": "tsc && vite build && vite build -c vite.mando.config.ts",
     "build:mando": "vite build -c vite.mando.config.ts",
     "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
     "tauri": "tauri",
     "build:web": "vite build -c vite.web.config.ts"
   },

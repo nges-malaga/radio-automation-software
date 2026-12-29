@@ -11,9 +11,9 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
 
-const MAX_BYTES: u64 = 2000 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 2000 * 1024 * 1024;
 /// Hueco que se deja siempre libre en el disco.
-const RESERVE: u64 = 200 * 1024 * 1024;
+pub(crate) const RESERVE: u64 = 200 * 1024 * 1024;
 
 /// De uno en uno: ni se pisan los nombres ni se llena la línea.
 static ONE: Mutex<()> = Mutex::new(());
@@ -27,7 +27,7 @@ fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Nombre de archivo sin rutas ni caracteres que Windows o la red no admitan.
-fn clean_name(raw: &str) -> String {
+pub(crate) fn clean_name(raw: &str) -> String {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let s: String = last
         .chars()
@@ -74,7 +74,7 @@ fn sha_of(p: &Path) -> Option<String> {
 }
 
 /// Primer nombre libre, o el archivo si ya estaba guardado (la orden llegó dos veces).
-fn place(dir: &Path, name: &str, size: u64, sha: &str) -> Result<PathBuf, PathBuf> {
+pub(crate) fn place(dir: &Path, name: &str, size: u64, sha: &str) -> Result<PathBuf, PathBuf> {
     let mut n = 1;
     loop {
         let p = numbered(dir, name, n);
@@ -87,7 +87,7 @@ fn place(dir: &Path, name: &str, size: u64, sha: &str) -> Result<PathBuf, PathBu
 }
 
 /// Espacio libre del disco donde está la carpeta (None = no se sabe, p. ej. en red).
-fn free_space(dir: &Path) -> Option<u64> {
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     let real = dir.canonicalize().ok()?;
     // Windows: «\\?\C:\…» → «C:\…»
     let real = PathBuf::from(real.to_string_lossy().trim_start_matches(r"\\?\").to_string());
@@ -95,7 +95,7 @@ fn free_space(dir: &Path) -> Option<u64> {
     disks.list().iter().filter(|d| real.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| d.available_space())
 }
 
-fn disk_error(e: std::io::Error) -> String {
+pub(crate) fn disk_error(e: std::io::Error) -> String {
     // 28 = ENOSPC (Linux); 112 y 39 = disco lleno (Windows)
     match e.raw_os_error() {
         Some(28) if cfg!(unix) => "Disco lleno".into(),

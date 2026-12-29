@@ -249,6 +249,9 @@ pub struct Settings {
     pub station_mode: String,
     /// Carpeta para la música que se baja de la nube ("" = la de datos)
     pub cloud_media_dir: String,
+    /// Catálogo propio de la emisora: dirección ("" = no se usa) y token
+    pub catalog_url: String,
+    pub catalog_token: String,
     /// Pasar a la siguiente pista (o reanudar) si hay silencio.
     pub silence_detection: bool,
     /// Umbral de silencio en dBFS (RMS).
@@ -1317,6 +1320,8 @@ impl Default for Settings {
             wav_to_flac: true,
             station_mode: String::new(),
             cloud_media_dir: String::new(),
+            catalog_url: "https://music-bot.ngradio.es".to_string(),
+            catalog_token: String::new(),
             silence_detection: false,
             silence_threshold_db: -55.0,
             past_visible: 5,

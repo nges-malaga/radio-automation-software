@@ -492,7 +492,26 @@ export function SettingsPanel({
             )}
             {tab === "actions" && <ActionsTab settings={s} onChange={onChange} />}
             {tab === "mobile" && <MobileTab settings={s} onChange={onChange} />}
-            {tab === "cloud" && <CloudTab showToast={showToast} settings={s} onChange={onChange} />}
+            {tab === "cloud" && (
+              <>
+                <CloudTab showToast={showToast} settings={s} onChange={onChange} />
+                <fieldset className="fieldset">
+                  <legend>Catálogo propio</legend>
+                  <label className="field">
+                    <span className="field-label">
+                      Dirección <Help>El servidor con la música de la emisora. Sale en la biblioteca, en la pestaña «Catálogo → biblioteca»; vacía, la pestaña no se enseña.</Help>
+                    </span>
+                    <input type="text" value={s.catalogUrl ?? ""} placeholder="https://…" spellCheck={false} onChange={(e) => onChange({ ...s, catalogUrl: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">
+                      Token <Help>La clave del catálogo. Déjalo vacío si el servidor no la pide.</Help>
+                    </span>
+                    <input type="password" value={s.catalogToken ?? ""} autoComplete="new-password" spellCheck={false} onChange={(e) => onChange({ ...s, catalogToken: e.target.value })} />
+                  </label>
+                </fieldset>
+              </>
+            )}
             {tab === "remote" && <RemoteTab settings={s} onChange={onChange} showToast={showToast} />}
             {tab === "network" && <NetworkTab showToast={showToast} />}
             {tab === "backup" && (

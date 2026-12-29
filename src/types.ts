@@ -1246,6 +1246,9 @@ export interface Settings {
   stationMode?: "" | "broadcast" | "workstation";
   /** Carpeta para la música que se baja de la nube ("" = la de datos) */
   cloudMediaDir?: string;
+  /** Catálogo propio de la emisora: dirección ("" = no se usa) y token */
+  catalogUrl?: string;
+  catalogToken?: string;
   /** Pasar a la siguiente pista (o reanudar) si hay silencio */
   silenceDetection: boolean;
   /** Umbral de silencio en dBFS (RMS); por debajo se considera silencio */

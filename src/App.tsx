@@ -6535,6 +6535,7 @@ export default function App() {
                 onAdd={addTrack}
                 onDelete={handleDeleteTrack}
                 onTrackSaved={refreshTracksAndBlocks}
+                sourceConfig={{ url: settings.catalogUrl ?? "", token: settings.catalogToken ?? "" }}
                 onEditCuts={handleEditCuts}
                 pendingEdit={pendingEdit}
                 onPendingEditDone={handlePendingEditDone}

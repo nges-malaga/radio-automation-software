@@ -1775,6 +1775,7 @@ span.mwait {
 
 .browser-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 8px;
@@ -6072,3 +6073,11 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 
 /* Agrupa campos para bloquearlos a la vez, sin dibujar nada. */
 .fs-plain { display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* Fuentes de la biblioteca (catálogo propio) */
+.src-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
+.src-list { max-height: none; flex: 1 1 0; min-height: 0; }
+.src-row img, .src-row .deezer-nocover { width: 48px; height: 48px; }
+.src-badge { flex: none; font-size: 11px; font-weight: 700; color: #22c55e; }
+.src-progress { flex: none; width: 90px; accent-color: var(--accent); }
+.deezer-info .src-error { color: #ff8a8a; white-space: normal; }
