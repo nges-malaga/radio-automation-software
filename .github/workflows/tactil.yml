@@ -1,0 +1,15 @@
+name: prueba-tactil
+on:
+  push:
+    branches: [prueba-tactil]
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python pruebas/tactil.py
+        env: { PYTHONIOENCODING: utf-8, PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas, path: "*.png", if-no-files-found: ignore }
