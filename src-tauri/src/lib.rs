@@ -13,8 +13,8 @@ pub mod aienrich;
 pub mod perflog;
 pub mod syncmarks;
 pub mod hls;
-#[cfg(target_os = "linux")]
 mod catalog;
+#[cfg(target_os = "linux")]
 mod kiosk;
 mod uiwatch;
 mod vrender;
