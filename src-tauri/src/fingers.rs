@@ -11,6 +11,7 @@
 //! del mando como toques, sin tocar el puntero ni el foco de nadie.
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 pub type Rect = [i32; 4]; // izquierda, arriba, derecha, abajo (píxeles físicos)
 
@@ -47,6 +48,8 @@ pub enum Btn {
 
 /// Un salto así entre dos avisos no lo hace una mano con un ratón.
 const JUMP: i32 = 250;
+/// Un paquete del panel trae el movimiento y el botón juntos: con esto sobra.
+const FRESH: Duration = Duration::from_millis(60);
 
 fn inside(r: &Rect, x: i32, y: i32) -> bool {
     x >= r[0] && x < r[2] && y >= r[1] && y < r[3]
@@ -58,8 +61,13 @@ pub struct Brain {
     pub cfg: Cfg,
     /// Ya se ha visto un panel que se hace pasar por ratón
     pub panel_known: bool,
-    /// Último movimiento quitado (adónde quería ir)
+    /// Lo último que se movió fue algo que se quitó (adónde quería ir)
     cand: Option<(i32, i32)>,
+    /// Último movimiento quitado y cuándo, aunque el ratón se haya movido después:
+    /// los avisos en crudo de dos aparatos a la vez pueden llegar cruzados
+    eaten: Option<((i32, i32), Instant)>,
+    /// Botones ya resueltos sin esperar al crudo, que llegará tarde
+    late: Vec<Btn>,
     /// Botones que ha anunciado la entrada en crudo y de quién son
     raw_btns: VecDeque<(Btn, bool)>,
     pressed: bool,
@@ -79,10 +87,14 @@ impl Brain {
         let far = (x - cur.0).abs().max((y - cur.1).abs()) > JUMP;
         if open || !self.blocked(x, y, far) {
             self.cand = None;
+            if open {
+                self.eaten = None;
+            }
             self.home = (x, y);
             return false;
         }
         self.cand = Some((x, y));
+        self.eaten = Some(((x, y), Instant::now()));
         self.cur = cur;
         true
     }
@@ -93,6 +105,10 @@ impl Brain {
         if self.blocked(self.cur.0, self.cur.1, true) {
             return Some(self.home);
         }
+        // Un salto largo era el dedo, aunque este aviso sea del ratón.
+        if (x - self.cur.0).abs().max((y - self.cur.1).abs()) > JUMP {
+            return None;
+        }
         // Se queda pegado al borde.
         self.cfg.wall.map(|r| (x.clamp(r[0], r[2] - 1), y.clamp(r[1], r[3] - 1)))
     }
@@ -100,17 +116,22 @@ impl Brain {
     /// Lo mismo, visto en crudo: `abs` = posición absoluta de un aparato de verdad.
     /// Devuelve el toque que hay que entregar y dónde poner el puntero.
     pub fn on_raw(&mut self, abs: bool, btns: &[Btn]) -> (Option<Finger>, Option<(i32, i32)>) {
-        let panel = abs && self.cand.is_some();
-        if panel && self.cand.is_some_and(|(x, y)| self.cfg.touch.is_some_and(|r| inside(&r, x, y))) {
+        let spot = self.eaten.filter(|_| abs).filter(|(_, t)| self.pressed || t.elapsed() < FRESH).map(|(p, _)| p);
+        let panel = spot.is_some();
+        if spot.is_some_and(|(x, y)| self.cfg.touch.is_some_and(|r| inside(&r, x, y))) {
             self.panel_known = true;
         }
         for b in btns {
+            if let Some(i) = self.late.iter().position(|k| k == b) {
+                self.late.remove(i);
+                continue;
+            }
             if self.raw_btns.len() > 32 {
                 self.raw_btns.pop_front();
             }
-            self.raw_btns.push_back((*b, panel || abs && self.pressed));
+            self.raw_btns.push_back((*b, panel));
         }
-        if let (true, Some(p)) = (panel, self.cand) {
+        if let Some(p) = spot {
             let moved = p != self.pos;
             self.pos = p;
             return ((self.pressed && moved).then(|| self.at(true)), None);
@@ -125,9 +146,8 @@ impl Brain {
         if moving { Finger::Move(x, y) } else { Finger::Down(x, y) }
     }
 
-    /// Un botón: ¿es del panel? Entonces no llega a nadie más. `recent`: el
-    /// último movimiento quitado es de hace nada (por si faltara el crudo).
-    pub fn on_button(&mut self, b: Btn, recent: bool) -> (bool, Option<Finger>) {
+    /// Un botón: ¿es del panel? Entonces no llega a nadie más.
+    pub fn on_button(&mut self, b: Btn) -> (bool, Option<Finger>) {
         let mut panel = None;
         while let Some((k, p)) = self.raw_btns.pop_front() {
             if k == b {
@@ -136,10 +156,23 @@ impl Brain {
             }
         }
         let panel = panel.unwrap_or_else(|| {
-            if let (true, Some(c)) = (recent, self.cand) {
-                self.pos = c;
+            // El crudo aún no ha llegado. Ante la duda no se pulsa nada en
+            // Studio: si acaba de moverse el dedo, es suyo.
+            self.late.push(b);
+            if self.late.len() > 8 {
+                self.late.remove(0);
             }
-            recent && self.cand.is_some() || b == Btn::LeftUp && self.pressed
+            let recent = self.eaten.filter(|(_, t)| t.elapsed() < FRESH);
+            match b {
+                Btn::LeftDown if self.pressed => false,
+                Btn::LeftUp => self.pressed && recent.is_some(),
+                _ => {
+                    if let Some((p, _)) = recent {
+                        self.pos = p;
+                    }
+                    recent.is_some()
+                }
+            }
         });
         if !panel {
             return (false, None);
@@ -162,6 +195,8 @@ impl Brain {
     pub fn set(&mut self, cfg: Cfg) -> Option<Finger> {
         self.cfg = cfg;
         self.cand = None;
+        self.eaten = None;
+        self.late.clear();
         self.raw_btns.clear();
         std::mem::take(&mut self.pressed).then_some(Finger::Up)
     }
@@ -176,7 +211,6 @@ mod win {
     use std::cell::{Cell, RefCell};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{mpsc, Mutex, OnceLock};
-    use std::time::{Duration, Instant};
 
     use tauri::{AppHandle, Manager};
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
@@ -268,7 +302,6 @@ mod win {
 
     thread_local! {
         static BRAIN: RefCell<Brain> = RefCell::new(Brain::default());
-        static EATEN: Cell<Option<Instant>> = const { Cell::new(None) };
         static HOOK: Cell<isize> = const { Cell::new(0) };
         static WINDOW: Cell<isize> = const { Cell::new(0) };
     }
@@ -483,9 +516,7 @@ mod win {
                 let mut c = Point::default();
                 GetCursorPos(&mut c);
                 let open = GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x10) < 0;
-                let eat = BRAIN.with_borrow_mut(|b| b.on_move((m.pt.x, m.pt.y), (c.x, c.y), open));
-                EATEN.set(eat.then(Instant::now));
-                eat
+                BRAIN.with_borrow_mut(|b| b.on_move((m.pt.x, m.pt.y), (c.x, c.y), open))
             }
             msg @ (0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 | 0x020B | 0x020C) => {
                 let b = match msg {
@@ -493,9 +524,8 @@ mod win {
                     0x0202 => Btn::LeftUp,
                     _ => Btn::Other,
                 };
-                let recent = EATEN.get().is_some_and(|t| t.elapsed() < Duration::from_millis(60));
                 let (eat, f, cfg) = BRAIN.with_borrow_mut(|br| {
-                    let (e, f) = br.on_button(b, recent);
+                    let (e, f) = br.on_button(b);
                     (e, f, br.cfg)
                 });
                 send(f, cfg);
@@ -531,7 +561,7 @@ mod tests {
         out.extend(f);
         let mut eat = true;
         if let Some(k) = btn {
-            let (e, f) = b.on_button(k, true);
+            let (e, f) = b.on_button(k);
             eat = e;
             out.extend(f);
         }
@@ -548,12 +578,37 @@ mod tests {
             // Mientras, el ratón arrastra y hace clic en Studio: todo pasa.
             assert_eq!(b.on_move((1800, 20), cur, false), false);
             b.on_raw(false, &[Btn::LeftDown]);
-            assert_eq!(b.on_button(Btn::LeftDown, false), (false, None));
+            assert_eq!(b.on_button(Btn::LeftDown), (false, None));
             assert_eq!(panel(&mut b, (2510, 420), Some(Btn::LeftUp), cur), (true, true, vec![Finger::Up]));
             b.on_raw(false, &[Btn::LeftUp]);
-            assert_eq!(b.on_button(Btn::LeftUp, false), (false, None));
+            assert_eq!(b.on_button(Btn::LeftUp), (false, None));
             assert!(b.panel_known);
         }
+    }
+
+    /// Avisos cruzados: el crudo de uno llega después de que se mueva el otro.
+    #[test]
+    fn avisos_cruzados() {
+        let mut b = brain(true, true);
+        // El ratón arrastra; el dedo toca; el crudo del ratón llega tarde.
+        assert!(!b.on_move((120, 120), (112, 120), false));
+        assert!(b.on_move((2500, 400), (120, 120), false));
+        assert_eq!(b.on_raw(false, &[]), (None, None), "el puntero no salta al borde");
+        // El ratón se mueve antes de que llegue el crudo del dedo.
+        assert!(!b.on_move((128, 120), (120, 120), false));
+        b.on_raw(true, &[Btn::LeftDown]);
+        assert_eq!(b.on_button(Btn::LeftDown), (true, Some(Finger::Down(2500, 400))));
+        // Con el dedo puesto, clic del ratón cuyo crudo llega tarde.
+        assert_eq!(b.on_button(Btn::LeftDown), (false, None));
+        b.on_raw(false, &[Btn::LeftDown]);
+        b.on_raw(false, &[Btn::LeftUp]);
+        assert_eq!(b.on_button(Btn::LeftUp), (false, None));
+        // El botón del dedo antes que su crudo: nunca pulsa en Studio.
+        assert!(b.on_move((2500, 400), (128, 120), false));
+        assert_eq!(b.on_button(Btn::LeftUp), (true, Some(Finger::Up)));
+        b.on_raw(true, &[Btn::LeftUp]);
+        assert!(b.on_move((2600, 500), (128, 120), false));
+        assert_eq!(b.on_button(Btn::LeftDown), (true, Some(Finger::Down(2600, 500))));
     }
 
     #[test]
@@ -565,7 +620,7 @@ mod tests {
         assert!(!b.panel_known);
         // Clic en el borde con el ratón: es suyo.
         b.on_raw(false, &[Btn::LeftDown]);
-        assert_eq!(b.on_button(Btn::LeftDown, true), (false, None));
+        assert_eq!(b.on_button(Btn::LeftDown), (false, None));
         // Ctrl+Mayús abre
         assert_eq!(b.on_move((1935, 505), (1919, 505), true), false);
         // Sin barrera ni panel visto, cruza libremente
