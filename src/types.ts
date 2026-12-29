@@ -1180,6 +1180,8 @@ export interface Settings {
   autoPlayOnStart: boolean;
   /** Renombrar el archivo al cambiar título o artista («Artista - Título») */
   renameFiles?: boolean;
+  /** Pasar a FLAC la copia de los WAV importados (de serie, sí) */
+  wavToFlac?: boolean;
   /** Qué es este equipo: emite o estación de trabajo ("" = aún sin elegir) */
   stationMode?: "" | "broadcast" | "workstation";
   /** Carpeta para la música que se baja de la nube ("" = la de datos) */

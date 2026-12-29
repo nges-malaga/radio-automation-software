@@ -925,6 +925,12 @@ fn widen_artists(t: &mut Track, from_tag: &str) {
     }
 }
 
+/// Vuelve a leer solo la calidad (frecuencia, bits y kbps) del archivo.
+pub(crate) fn refresh_audio_quality(t: &mut Track) {
+    let (r, b, k, _) = read_audio_props(Path::new(t.file.trim()));
+    (t.audio_rate, t.audio_bits, t.audio_kbps) = (r, b, k);
+}
+
 fn fill_audio_props(t: &mut Track) {
     let (r, b, k, aa) = read_audio_props(Path::new(t.file.trim()));
     t.audio_rate = r;
@@ -1112,7 +1118,7 @@ fn display_name_from_file(path: &Path) -> (String, String) {
 }
 
 /// Destino sin colisiones: "Artista - Titulo.ext", "... (2).ext", ...
-fn unique_dest(dir: &Path, base: &str, ext: &str) -> PathBuf {
+pub(crate) fn unique_dest(dir: &Path, base: &str, ext: &str) -> PathBuf {
     let mut n = 1u32;
     loop {
         let name = if n == 1 {
@@ -1298,6 +1304,7 @@ pub fn add_recorded(
 /// sigue en la biblioteca y solo se relinkará.
 #[tauri::command]
 pub fn import_files(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     paths: Vec<String>,
     library: Option<String>,
@@ -1398,6 +1405,15 @@ pub fn import_files(
     }
     cleanup_covers(&state.data_dir, &tracks);
     write_library(&state.data_dir, &tracks)?;
+    // Las copias en WAV pasan a FLAC después, en segundo plano.
+    if crate::settings::read_settings_public(&state.data_dir).wav_to_flac {
+        let wavs = tracks
+            .iter()
+            .filter(|t| imported_ids.contains(&t.id) && crate::wavflac::is_wav(Path::new(&t.file)))
+            .map(|t| t.id.clone())
+            .collect();
+        crate::wavflac::queue(&app, &state.data_dir, wavs);
+    }
     let imported: Vec<Track> = imported_ids
         .iter()
         .filter_map(|id| tracks.iter().find(|track| &track.id == id).cloned())
@@ -2726,7 +2742,7 @@ pub struct ImportResult {
 
 /// ¿Ya esta este archivo en el catalogo? Mismo enlace, o mismo nombre de
 /// archivo original y mismo tamano que la copia que guarda la biblioteca.
-fn find_existing<'a>(tracks: &'a [Track], src: &Path) -> Option<&'a Track> {
+fn find_existing<'a>(tracks: &'a [Track], wav_sizes: &HashMap<String, u64>, src: &Path) -> Option<&'a Track> {
     let key = normalize_path(&src.to_string_lossy());
     if let Some(t) = tracks.iter().find(|t| normalize_path(&t.file) == key) {
         return Some(t);
@@ -2735,7 +2751,9 @@ fn find_existing<'a>(tracks: &'a [Track], src: &Path) -> Option<&'a Track> {
     let size = fs::metadata(src).ok()?.len();
     tracks.iter().find(|t| {
         t.original_name.to_lowercase() == name
-            && fs::metadata(t.file.trim()).map(|m| m.len() == size).unwrap_or(false)
+            && (fs::metadata(t.file.trim()).map(|m| m.len() == size).unwrap_or(false)
+                // Entró como WAV y ya es FLAC: se compara con el WAV que era.
+                || wav_sizes.get(&t.id) == Some(&size))
     })
 }
 
@@ -2744,6 +2762,7 @@ fn find_existing<'a>(tracks: &'a [Track], src: &Path) -> Option<&'a Track> {
 /// anaden a ese bloque sin quitarles los que ya tenian.
 #[tauri::command]
 pub fn import_files_dedup(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     paths: Vec<String>,
     library: Option<String>,
@@ -2755,10 +2774,11 @@ pub fn import_files_dedup(
     let (fresh, existing_ids): (Vec<String>, Vec<String>) = {
         let _guard = lock_library();
         let tracks = read_library_internal(&state.data_dir);
+        let wav_sizes = crate::wavflac::wav_sizes(&state.data_dir);
         let mut fresh = Vec::new();
         let mut ids = Vec::new();
         for p in paths {
-            match find_existing(&tracks, Path::new(&p)) {
+            match find_existing(&tracks, &wav_sizes, Path::new(&p)) {
                 Some(t) => {
                     ids.push(t.id.clone());
                     order.push(Ok(t.id.clone()));
@@ -2783,7 +2803,7 @@ pub fn import_files_dedup(
         write_library(&state.data_dir, &tracks)?;
         resolve_all(added, &state.data_dir)
     } else {
-        import_files(state.clone(), fresh.clone(), library)?
+        import_files(app, state.clone(), fresh.clone(), library)?
     };
     // Las nuevas se reconocen por el nombre del archivo original.
     let new_id = |i: usize| -> Option<String> {

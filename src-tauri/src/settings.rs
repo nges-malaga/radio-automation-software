@@ -225,6 +225,9 @@ pub struct Settings {
     /// su archivo («Artista - Título.ext»). El enlace se actualiza solo.
     #[serde(default = "yes")]
     pub rename_files: bool,
+    /// Pasar a FLAC (sin pérdida) la copia de los WAV que se importan.
+    #[serde(default = "yes")]
+    pub wav_to_flac: bool,
     /// Qué es este equipo: "broadcast" (emite), "workstation" (puesto de
     /// trabajo: organiza, no emite) o "" (aún sin elegir).
     pub station_mode: String,
@@ -1289,6 +1292,7 @@ impl Default for Settings {
             audio_driver: String::new(),
             auto_play_on_start: false,
             rename_files: true,
+            wav_to_flac: true,
             station_mode: String::new(),
             cloud_media_dir: String::new(),
             silence_detection: false,

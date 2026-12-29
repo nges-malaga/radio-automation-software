@@ -46,6 +46,7 @@ pub mod media;
 pub mod explorer;
 pub mod vstpkg;
 pub mod monitor;
+mod wavflac;
 mod whisper;
 mod liverec;
 mod archive;
@@ -174,6 +175,7 @@ pub fn run() {
             // Linux: si VNC estaba activado, se enciende otra vez.
             remote::on_startup(&settings::read_settings_public(&data_dir));
             cloudmedia::on_startup(&data_dir);
+            wavflac::on_startup(app.handle(), &data_dir);
             cloudsync::on_startup(app.handle(), &data_dir);
             srtoffer::on_startup(&data_dir);
             relayoffer::on_startup(app.handle().clone(), &data_dir);

@@ -662,6 +662,20 @@ function GeneralTab({
         <label className="check-field">
           <input
             type="checkbox"
+            checked={s.wavToFlac !== false}
+            onChange={(e) => onChange({ ...s, wavToFlac: e.target.checked })}
+          />
+          Convertir a FLAC los WAV importados
+          <Help>
+            {[
+              "FLAC suena exactamente igual que el WAV y ocupa bastante menos. Se convierte en segundo plano, de uno en uno, y se comprueba que el audio es idéntico antes de borrar la copia en WAV.",
+              "Tu archivo original no se toca. Se quedan en WAV los de 32 bits y los que se añaden «en su sitio» desde el Explorador.",
+            ]}
+          </Help>
+        </label>
+        <label className="check-field">
+          <input
+            type="checkbox"
             checked={s.fadeInNext === true}
             onChange={(e) => onChange({ ...s, fadeInNext: e.target.checked })}
           />

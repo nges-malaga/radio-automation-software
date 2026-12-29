@@ -568,8 +568,10 @@ fn collect_local(sh: &Shared, need: &mut HashMap<String, PathBuf>) -> HashMap<St
     // Canciones añadidas aquí hace poco que la nube aún no tiene: se suben ya.
     let recent = now().saturating_sub(7 * 24 * 3600);
     let mut fresh_files: Vec<PathBuf> = Vec::new();
+    // Los WAV que van a pasar a FLAC se suben ya convertidos.
+    let converting = crate::wavflac::pending_ids(dir);
     for t in crate::library::read_library_internal(dir) {
-        if t.added_at >= recent && !t.file.trim().is_empty() && media_of(&t.file, &mdir, &hashes).is_empty() {
+        if t.added_at >= recent && !converting.contains(&t.id) && !t.file.trim().is_empty() && media_of(&t.file, &mdir, &hashes).is_empty() {
             let p = PathBuf::from(t.file.trim());
             if p.is_file() {
                 fresh_files.push(p);

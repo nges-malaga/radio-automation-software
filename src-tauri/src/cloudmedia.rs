@@ -253,9 +253,11 @@ fn pass(
     // 1. Archivos de la biblioteca (sin repetir).
     let mut files: Vec<(PathBuf, u64, u64)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Los WAV que van a pasar a FLAC se suben ya convertidos.
+    let converting = crate::wavflac::pending_ids(dir);
     for t in crate::library::read_library_internal(dir) {
         let p = PathBuf::from(t.file.trim());
-        if t.file.trim().is_empty() || !seen.insert(p.clone()) || only.is_some_and(|o| !o.contains(&p)) {
+        if converting.contains(&t.id) || t.file.trim().is_empty() || !seen.insert(p.clone()) || only.is_some_and(|o| !o.contains(&p)) {
             continue;
         }
         if let Ok(m) = std::fs::metadata(&p) {
