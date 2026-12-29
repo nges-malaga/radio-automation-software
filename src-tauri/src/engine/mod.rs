@@ -95,6 +95,7 @@ enum OutEvent {
     Index { index: i64 },
     Ended,
     Diag { message: String },
+    Cart { id: String, state: &'static str, message: String },
 }
 
 #[derive(Serialize, Clone)]
@@ -145,6 +146,10 @@ pub enum Op {
     Meters { on: bool },
     /// Fader en vivo mientras se arrastra ("ch:<id>" o "bus:<id>")
     LiveGain { key: String, db: f64 },
+    /// Cuñas de las acciones: cargar, lanzar y parar
+    CartLoad { track: TrackInfo },
+    CartPlay { id: String },
+    CartStop { secs: f64 },
     /// Pausa con fundido (entra un evento en directo)
     FadePause { secs: f64 },
     /// Audio de internet en directo, con fundido de entrada
@@ -288,6 +293,18 @@ impl Engine {
                 player.silence_threshold_db = silence_threshold_db.clamp(-90.0, -10.0);
             }
             Op::SetPlaylist { tracks } => player.set_playlist(tracks, loader),
+            Op::CartLoad { track } => {
+                let ctl = self.ctl.clone();
+                let _ = std::thread::Builder::new().name("miradio-cart".into()).spawn(move || {
+                    let path = std::path::Path::new(&track.file);
+                    let res = if track.file.trim().is_empty() || !crate::cloudsync::ensure_local(path) {
+                        Err("el archivo no está disponible".to_string())
+                    } else {
+                        pcm::decode_file(path, ENGINE_RATE)
+                    };
+                    lock_ctl(&ctl).player.cart_loaded(track, res);
+                });
+            }
             Op::LiveStart { url, fade_in } => {
                 drop(ctl);
                 self.live_start(url, fade_in);
@@ -318,6 +335,8 @@ impl Engine {
                     Op::Toggle => player.toggle(core, loader),
                     Op::Pause => player.pause(core),
                     Op::FadePause { secs } => player.fade_pause(secs, core),
+                    Op::CartPlay { id } => player.cart_play(&id, core),
+                    Op::CartStop { secs } => player.cart_stop(secs, core),
                     Op::Stop => player.stop(core),
                     Op::Next => player.next(core, loader),
                     Op::Prev => player.prev(core, loader),
@@ -490,6 +509,7 @@ fn control_loop(
     meters_on: Arc<AtomicBool>,
 ) {
     let mut spare: Vec<Voice> = Vec::with_capacity(16);
+    let mut spare_carts: Vec<Voice> = Vec::with_capacity(16);
     let mut last_on = std::time::Instant::now() - Duration::from_secs(60);
     let mut last_emit = std::time::Instant::now();
     let mut pending_events: Vec<OutEvent> = Vec::new();
@@ -527,6 +547,7 @@ fn control_loop(
             }
             // Las voces terminadas se liberan aqui, fuera del hilo de audio.
             std::mem::swap(&mut g.core.play.voices.dead, &mut spare);
+            std::mem::swap(&mut g.core.play.carts.dead, &mut spare_carts);
             let now = g.core.play.now;
             let ended_live = if g.core.play.live.as_ref().map(|l| l.finished(now)).unwrap_or(false) { g.core.play.live.take() } else { None };
             let (level, db) = g.core.monitor_level();
@@ -561,12 +582,14 @@ fn control_loop(
             (player.drain_events(), player.index(), playing, player.is_paused(), level, db, lr, slevel, sdb, slr)
         };
         spare.clear();
+        spare_carts.clear();
         for e in events {
             pending_events.push(match e {
                 Event::Tick { pos, total } => OutEvent::Tick { pos, total },
                 Event::Index(index) => OutEvent::Index { index },
                 Event::Ended => OutEvent::Ended,
                 Event::Diag(message) => OutEvent::Diag { message },
+                Event::Cart { id, state, message } => OutEvent::Cart { id, state, message },
             });
         }
         for message in io.take_errors() {

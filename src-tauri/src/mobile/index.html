@@ -595,6 +595,15 @@ function render() {
   view();
 }
 
+// Botonera de acciones (se crean en Studio o en el mando)
+function actionsCtl() {
+  const list = S.actions || [], run = S.actionRun;
+  if (!list.length) return "";
+  return `<div class="card"><h3 style="margin:0 0 10px;font-size:14px">Acciones</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px">${list.map((a) => {
+    const mine = run && run.id === a.id, on = mine && run.running, col = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : "#3b82f6";
+    return `<button data-act="${esc(a.id)}" ${run?.running && !on ? "disabled" : ""} style="min-height:72px;padding:8px;border-radius:12px;border:1px solid ${col};background:${on ? col : col + "33"};color:${on ? "#fff" : "inherit"};font:inherit;opacity:${run?.running && !on ? 0.4 : 1}"><b>${esc(a.name)}</b>${on ? `<br><small>${run.step + 1}/${run.total} · ${esc(run.text)}</small><br><small><b>■ DETENER</b></small>` : mine && run.error ? `<br><small>${esc(run.error)}</small>` : ""}</button>`;
+  }).join("")}</div></div>`;
+}
 function viewLive() {
   const n = S.now;
   const pos = n.playing ? n.pos + (Date.now() - gotAt) / 1000 : n.pos;
@@ -616,9 +625,12 @@ function viewLive() {
         <button class="round" data-c="next" aria-label="Siguiente">${icon.next}</button>
       </div>
     </div>
+    ${actionsCtl()}
     <div class="card next">Siguiente: ${S.next ? `<b>${esc(S.next.title)}</b> — ${esc(S.next.artist)}` : "<b>nada</b>"}</div>
     ${autodjCtl()}`;
   $("#main").onclick = (e) => {
+    const ac = e.target.closest("[data-act]");
+    if (ac) return void cmd(S.actionRun?.running ? { cmd: "actionStop" } : { cmd: "action", id: ac.dataset.act });
     const b = e.target.closest("[data-c]");
     if (!b) return;
     const c = b.dataset.c;

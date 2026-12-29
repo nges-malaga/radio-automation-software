@@ -136,10 +136,11 @@ import { invoke } from "@tauri-apps/api/core";
 /** Órdenes al núcleo que puede pedir el mando del iPad (la consola). */
 const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "engine_inputs", "engine_input_status", "engine_probe", "engine_asio_drivers", "perf_note", "vst_latencies", "vst_list", "netin_status", "syncmarks_status", "listeners_now", "listeners_stats"]);
 import { TalkButton } from "./components/TalkButton";
-import { ManualSceneButton } from "./components/SceneBar";
-import { currentScene, markScene, recallNow, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
+import { SceneBar } from "./components/SceneBar";
+import { actionProblem, runSteps, stepText } from "./actions";
+import { addScene, currentScene, deleteScene, markScene, protectScene, recallNow, renameScene, scenesOf, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
 import { applyPatch, type SettingsPatch } from "./settingsPatch";
-import type { TalkScene } from "./types";
+import type { ActionRun, StudioAction, TalkScene } from "./types";
 import { DeckZoneLive, LiveBarLive, PlayerBarLive, cueTicker, posTicker, recTicker, useEndsAt, useTicker } from "./ticker";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -2833,8 +2834,8 @@ export default function App() {
   const onAir = (() => {
     const t = settings.talk;
     if (!t) return false;
-    // En MANUAL no hay botón: la señal sigue a los micros abiertos.
-    if (t.lightMode === "mics" || currentScene(settings) === "manual") return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
+    // En las demás escenas no manda el botón: la señal sigue a los micros abiertos.
+    if (t.lightMode === "mics" || !["off", "on"].includes(currentScene(settings))) return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
     return !!settings.talkActive;
   })();
   const lightWant = settings.talk && (settings.talk.lightOn || settings.talk.lightOff) ? onAir : null;
@@ -2878,7 +2879,7 @@ export default function App() {
     if (url) void invoke("http_ping", { url }).catch((e) => showToast(`Luz ON AIR: ${String(e)}`));
   }, [lightWant]);
 
-  // ---- Escenas de la consola (HABLAR OFF, HABLAR ON y MANUAL): al cambiar se
+  // ---- Escenas de la consola (las del botón HABLAR y las que cree el usuario): al cambiar se
   // guarda la que se deja y se recupera la otra, con fundido en los faders.
   const talkBusyRef = useRef(false);
   const recallScene = useCallback(
@@ -2886,7 +2887,9 @@ export default function App() {
       const s0 = settingsRef.current;
       const t = s0.talk;
       if (!t || !talkReady(s0)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
-      if (talkBusyRef.current || scene === currentScene(s0)) return;
+      if (!scenesOf(t).some((x) => x.id === scene)) throw new Error("Esa escena ya no existe");
+      // La activa no cambia nada, salvo que esté protegida: vuelve a lo guardado.
+      if (talkBusyRef.current || (scene === currentScene(s0) && !t.protect?.includes(scene))) return;
       talkBusyRef.current = true;
       try {
         const stored = storeCurrent(s0);
@@ -2934,6 +2937,122 @@ export default function App() {
     },
     [recallScene],
   );
+  // ---- Acciones del control remoto: una secuencia cada vez.
+  const [actionRun, setActionRun] = useState<ActionRun | null>(null);
+  const actionTokenRef = useRef<{ stop: boolean; wake: () => void } | null>(null);
+  const stopAction = useCallback(() => {
+    const tk = actionTokenRef.current;
+    if (!tk) return;
+    tk.stop = true;
+    tk.wake();
+    const p = playerRef.current;
+    if (p instanceof NativePlayer) p.cartStop(0.3);
+  }, []);
+  const runActionRef = useRef<(id: string) => void>(() => undefined);
+  runActionRef.current = (id) => {
+    const a = (settingsRef.current.actions ?? []).find((x) => x.id === id);
+    if (!a) throw new Error("Esa acción ya no existe");
+    if (actionTokenRef.current) throw new Error("Hay otra acción en marcha: detenla antes");
+    const p = playerRef.current;
+    if (!(p instanceof NativePlayer)) throw new Error("Las acciones necesitan el motor de audio de Studio en marcha");
+    const track = (tid: string) => tracksRef.current.find((t) => t.id === tid && !t.missing);
+    const bad = actionProblem(a, settingsRef.current, (tid) => !!track(tid));
+    if (bad) throw new Error(`«${a.name}»: ${bad}`);
+    // Despertar las esperas al pulsar DETENER.
+    const wakers = new Set<() => void>();
+    const tk = { stop: false, wake: () => wakers.forEach((f) => f()) };
+    actionTokenRef.current = tk;
+    const until = <T,>(pr: Promise<T>, ms: number, late: string) =>
+      new Promise<T | undefined>((ok, ko) => {
+        const done = () => (window.clearTimeout(t), wakers.delete(wake));
+        const wake = () => (done(), ok(undefined));
+        const t = window.setTimeout(() => (done(), late ? ko(new Error(late)) : ok(undefined)), ms);
+        wakers.add(wake);
+        pr.then((v) => (done(), ok(v)), (e) => (done(), ko(e)));
+      });
+    const never = new Promise<void>(() => undefined);
+    const sleep = (ms: number) => until(never, ms, "").then(() => undefined);
+    const key = (i: number) => `${a.id}:${i}`;
+    type Cart = { ready: Promise<void>; end: Promise<void>; fire: (state: string, message: string) => void; secs: number; trackId: string };
+    const carts = new Map<string, Cart>();
+    const prevCart = p.onCart;
+    p.onCart = (e) => carts.get(e.id)?.fire(e.state, e.message);
+    let error = "";
+    const step = (i: number): ActionRun => ({ id: a.id, step: i, total: a.steps.length, text: a.steps[i] ? stepText(a.steps[i], settingsRef.current) : "", running: true });
+    setActionRun(step(0));
+    void runSteps(a.steps, {
+      load: (list) => {
+        for (const { index, trackId } of list) {
+          const t = track(trackId);
+          if (!t) continue;
+          let okReady = () => undefined as void, koReady = (_: Error) => undefined as void, okEnd = () => undefined as void;
+          const ready = new Promise<void>((ok, ko) => ((okReady = ok), (koReady = ko)));
+          const end = new Promise<void>((ok) => (okEnd = ok));
+          ready.catch(() => undefined);
+          carts.set(key(index), {
+            ready, end, trackId, secs: effectiveDuration(t) || 600,
+            fire: (state, message) => {
+              if (state === "ready") okReady();
+              else if (state === "end") okEnd();
+              else if (state === "error") (koReady(new Error(message || "no se pudo leer la cuña")), okEnd());
+            },
+          });
+          p.cartLoad(key(index), t);
+        }
+      },
+      ready: async (i) => {
+        const c = carts.get(key(i));
+        if (!c) throw new Error("la cuña no está en la biblioteca");
+        await until(c.ready, 20_000, "la cuña tarda demasiado en cargar");
+      },
+      cart: async (i, wait) => {
+        const c = carts.get(key(i));
+        if (!c) return;
+        p.cartPlay(key(i));
+        // También cuenta en el historial de emisión.
+        void reportStarted(c.trackId).then(() => listHistory()).then(setHistory).catch(() => undefined);
+        if (wait) await until(c.end, (c.secs + 20) * 1000, "la cuña no ha terminado a su hora");
+      },
+      scene: async (sid) => {
+        for (let k = 0; talkBusyRef.current && k < 60; k++) await sleep(50);
+        await recallScene(sid);
+      },
+      stop: async (secs) => {
+        if (!p.isPlaying) return;
+        p.fadePause(secs);
+        setPaused(true);
+        userPausedRef.current = true;
+        await sleep(Math.max(60, secs * 1000));
+        for (let k = 0; p.isPlaying && k < 20 && !tk.stop; k++) await sleep(50);
+      },
+      play: async (mode) => {
+        if (mode === "next") return next();
+        if (!p.isPlaying) await togglePlay();
+      },
+      live: (on) => updateSettings({ ...settingsRef.current, liveMode: on }),
+      autodj: (on) => updateSettings({ ...settingsRef.current, autopilotEnabled: on }),
+      video: (source) => {
+        const s = settingsRef.current;
+        const vs = s.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
+        updateSettings({
+          ...s,
+          videoScreen: { ...vs, autoTalk: false, ...(source === "program" ? { source: "program", captureInputId: "" } : { source: "capture", captureInputId: source.slice(8) }) },
+        });
+      },
+      sleep,
+      cancelled: () => tk.stop,
+      onStep: (i) => setActionRun(step(i)),
+      onFail: (i, message) => {
+        error = `Orden ${i + 1}: ${message}`;
+        showToast(`Acción «${a.name}» · ${error}`);
+      },
+    }).finally(() => {
+      // Lo que se lanzó sin esperar sigue sonando hasta su final.
+      p.onCart = prevCart;
+      actionTokenRef.current = null;
+      setActionRun(error ? { ...step(a.steps.length - 1), running: false, error } : null);
+    });
+  };
   // HABLAR desde un pulsador o interruptor (Shelly): /api/talk del servidor del móvil.
   useEffect(() => {
     const un = listen<string>("talk://cmd", (e) => {
@@ -4564,11 +4683,14 @@ export default function App() {
     // Mando (iPad): el directo (playlist, programas y transporte) como en Studio.
     mandoLive: () => mandoLiveRef.current,
     // Biblioteca del iPad: busca por título, artista o álbum (sin acentos).
-    mandoSearch: (q: string, limit = 80) => {
+    mandoSearch: (q: string, limit = 80, carts = false) => {
       const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const words = fold(String(q ?? "")).split(/\s+/).filter(Boolean);
       const out: { id: string; title: string; artist: string; album: string; cover: string; durationSecs: number }[] = [];
-      for (const t of tracksRef.current) {
+      // Para las acciones: antes las cuñas, jingles y programas que la música.
+      const spoken = (t: Track) => !!t.mediaType && t.mediaType !== "music";
+      const all = carts ? [...tracksRef.current.filter(spoken), ...tracksRef.current.filter((t) => !spoken(t))] : tracksRef.current;
+      for (const t of all) {
         if (t.disabled || t.missing) continue;
         if (words.length) {
           const hay = fold(`${t.title} ${t.artist} ${t.album} ${t.genre}`);
@@ -4609,8 +4731,18 @@ export default function App() {
         case "talk": return setTalk(!!a[0]);
         case "scene": {
           const k = String(a[0] ?? "");
-          return k === "off" || k === "on" || k === "manual" ? recallScene(k) : undefined;
+          return recallScene(k);
         }
+        case "scene-new": {
+          if (!talkReady(settingsRef.current)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
+          return updateSettings(addScene(settingsRef.current, String(a[0] ?? "")));
+        }
+        case "scene-rename": return updateSettings(renameScene(settingsRef.current, String(a[0] ?? ""), String(a[1] ?? "")));
+        case "scene-delete": return updateSettings(deleteScene(settingsRef.current, String(a[0] ?? "")));
+        case "scene-protect": return updateSettings(protectScene(settingsRef.current, String(a[0] ?? ""), !!a[1]));
+        case "action": return runActionRef.current(String(a[0] ?? ""));
+        case "action-stop": return stopAction();
+        case "actions-save": return updateSettings({ ...settingsRef.current, actions: (Array.isArray(a[0]) ? a[0] : []) as StudioAction[] });
         // Desde la Librería: abrir el editor de metadatos en la ventana principal.
         case "edit-meta": {
           setPendingEdit({ id: String(a[0] ?? ""), n: Date.now() });
@@ -5125,6 +5257,9 @@ export default function App() {
     recording,
     talkReady: talkReady(settings),
     talkScene: currentScene(settings),
+    scenes: scenesOf(settings.talk),
+    actions: (settings.actions ?? []).map((a) => ({ id: a.id, name: a.name, color: a.color })),
+    actionRun,
     talkOn: !!settings.talkActive,
     liveCheck: liveCheck && settings.liveMode ? liveCheck : null,
   };
@@ -5214,6 +5349,8 @@ export default function App() {
       lists: playlists.map((p) => ({ id: p.id, name: p.name, current: p.id === active?.id })),
       station: settings.radioName || "OmniCaster",
       listName: active?.name ?? "",
+      actions: (settings.actions ?? []).map((a) => ({ id: a.id, name: a.name, color: a.color })),
+      actionRun,
       now,
       next: nextRow ? { title: nextRow.title, artist: nextRow.artist } : null,
       rows: rows.map((r, i) => ({ i, title: r.title, artist: r.artist, dur: r.durationSecs, auto: autoIds.has(r.id) })),
@@ -5332,7 +5469,7 @@ export default function App() {
     };
     // pos.cur no entra: el móvil avanza la barra solo (se reenvía cada 10 s).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobileCfg?.enabled, deckRow, nextRow, rows, playingRow, paused, posTotal, nextPick, active, autoIds, autopilotOn, audioStreamRunning, videoStreamRunning, audioStreamReady, videoStreamReady, streamBusy, streamStatus, settings.video, vsNow, settings.talkActive, settings.mixerChannels, settings.radioName, settings.events, settings.campaigns, settings.programs, mobileUpd, settings.pastVisible, blocks, playlists, libraryHits, settings.streaming, settings.mixerBuses, settings.masterVolume, settings.defaultBlockId, rotationValue, activeAutoEvent, settings.audioDevices, mDiag, blockCounts, aiRemote, settings.ai, settings.energyCurve, enrichSt]);
+  }, [mobileCfg?.enabled, deckRow, nextRow, rows, playingRow, paused, posTotal, nextPick, active, autoIds, autopilotOn, audioStreamRunning, videoStreamRunning, audioStreamReady, videoStreamReady, streamBusy, streamStatus, settings.video, vsNow, settings.talkActive, settings.mixerChannels, settings.radioName, settings.events, settings.campaigns, settings.programs, mobileUpd, settings.pastVisible, blocks, playlists, libraryHits, settings.streaming, settings.mixerBuses, settings.masterVolume, settings.defaultBlockId, rotationValue, activeAutoEvent, settings.audioDevices, mDiag, blockCounts, aiRemote, settings.ai, settings.energyCurve, enrichSt, settings.actions, actionRun]);
   const mobileUpdRef = useRef(mobileUpd);
   mobileUpdRef.current = mobileUpd;
   const mobileSnapRef = useRef(mobileSnapshot);
@@ -5507,6 +5644,16 @@ export default function App() {
       }
       case "autopilot":
         updateSettings({ ...s, autopilotEnabled: !!c.on });
+        break;
+      case "action":
+        try {
+          runActionRef.current(String(c.id ?? ""));
+        } catch (e) {
+          setActionRun({ id: String(c.id ?? ""), step: 0, total: 1, text: "", running: false, error: e instanceof Error ? e.message : String(e) });
+        }
+        break;
+      case "actionStop":
+        stopAction();
         break;
       case "stream":
         if (c.group === "audio" || c.group === "video") void setStreamGroup(c.group, !!c.on);
@@ -6457,7 +6604,9 @@ export default function App() {
               onToggle={(v) => void setTalk(v).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
             />
             {talkReady(settings) && (
-              <ManualSceneButton
+              <SceneBar
+                compact
+                scenes={scenesOf(settings.talk)}
                 scene={currentScene(settings)}
                 onRecall={(k) => void recallScene(k).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
               />

@@ -16,7 +16,8 @@ lleva el término; la explicación va en la «(i)». El mismo concepto se llama 
 | PTZ digital (zoom, pan, tilt) | encuadre, recortar | Crop con relación de aspecto fija |
 | Backup / failover | respaldo | Fuente que entra si cae la principal |
 | Ducking / atenuación | música que baja | Bajada de la música con HABLAR |
-| Escena | memoria de la consola | Fader y MUTE guardados: HABLAR OFF, HABLAR ON y MANUAL |
+| Escena | memoria de la consola | Fader y MUTE guardados. Fijas: HABLAR OFF y HABLAR ON; las demás las crea el usuario. Se llaman con RECALL y se guardan con STORE |
+| Acción | macro, secuencia de órdenes | Un botón del control remoto que hace varias cosas seguidas |
 | Recall Scope | qué canales cambian | Tiras que se recuperan con la escena |
 | GPI | pulsador o interruptor | Disparo externo de HABLAR |
 | Testigo de emisión (logger) | archivo de emisión | Grabación continua del bus Streaming |

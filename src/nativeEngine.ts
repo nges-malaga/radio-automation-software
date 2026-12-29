@@ -11,7 +11,8 @@ type OutEvent =
   | { type: "tick"; pos: number; total: number }
   | { type: "index"; index: number }
   | { type: "ended" }
-  | { type: "diag"; message: string };
+  | { type: "diag"; message: string }
+  | { type: "cart"; id: string; state: "ready" | "start" | "end" | "error"; message: string };
 
 export interface EngineSnapshot {
   id: string;
@@ -223,6 +224,24 @@ export class NativePlayer {
   private liveOn = false;
   onLive: ((state: string, message: string) => void) | null = null;
 
+  // ------------------------------------------------------------ cuñas de las acciones
+
+  onCart: ((e: { id: string; state: "ready" | "start" | "end" | "error"; message: string }) => void) | null = null;
+
+  /** Carga una cuña para lanzarla después sin espera (`id` es de la acción, no de la pista). */
+  cartLoad(id: string, track: Track) {
+    void this.cmd({ op: "cartLoad", track: { ...track, id } });
+  }
+
+  cartPlay(id: string) {
+    void this.cmd({ op: "cartPlay", id });
+  }
+
+  /** Corta las que suenen y suelta las cargadas. */
+  cartStop(secs: number) {
+    void this.cmd({ op: "cartStop", secs });
+  }
+
   fadePause(secs: number) {
     void this.cmd({ op: "fadePause", secs });
   }
@@ -384,7 +403,7 @@ export class NativePlayer {
     const prevIndex = this.state.index;
     this.state = s;
     // Aún sin la lista: el número de pista no dice nada al panel.
-    if (this.adopting) s = { ...s, events: s.events.filter((e) => e.type === "tick" || e.type === "diag") };
+    if (this.adopting) s = { ...s, events: s.events.filter((e) => e.type === "tick" || e.type === "diag" || e.type === "cart") };
     let indexReported = false;
     for (const e of s.events) {
       switch (e.type) {
@@ -400,6 +419,9 @@ export class NativePlayer {
           break;
         case "diag":
           this.onDiag?.(e.message);
+          break;
+        case "cart":
+          this.onCart?.(e);
           break;
       }
     }

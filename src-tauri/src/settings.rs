@@ -314,6 +314,8 @@ pub struct Settings {
     pub talk: Option<serde_json::Value>,
     /// HABLAR activo: lo que había antes (para dejarlo igual al cerrar)
     pub talk_active: Option<serde_json::Value>,
+    /// Acciones del control remoto: secuencias de órdenes con nombre
+    pub actions: Vec<serde_json::Value>,
     /// Escucha (PFL) del estudio: tarjeta por la que sale
     pub pfl_device_id: String,
     /// La escucha del estudio lleva el máster cuando no hay ningún PFL pulsado
@@ -1351,6 +1353,7 @@ impl Default for Settings {
             mixer_buses: Vec::new(),
             talk: None,
             talk_active: None,
+            actions: Vec::new(),
             pfl_device_id: String::new(),
             pfl_master: false,
             audio_devices: Vec::new(),

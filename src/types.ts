@@ -1123,7 +1123,43 @@ export interface MobileSettings {
 }
 
 /** Escenas de la consola: HABLAR cerrado, HABLAR abierto y sin usar el botón */
-export type TalkScene = "off" | "on" | "manual";
+export type TalkScene = string;
+/** Escena de la consola en la lista ("off" y "on" son las del botón HABLAR) */
+export interface ConsoleScene {
+  id: TalkScene;
+  name: string;
+  /** Protegida: lo que se mueva no se guarda en ella */
+  protect?: boolean;
+}
+
+/** Orden de una acción */
+export type ActionStep =
+  | { kind: "scene"; sceneId: string }
+  | { kind: "stop"; fadeSecs: number }
+  | { kind: "cart"; trackId: string; label: string; wait: boolean }
+  | { kind: "play"; mode: "resume" | "next" }
+  | { kind: "wait"; secs: number }
+  | { kind: "live"; on: boolean }
+  | { kind: "autodj"; on: boolean }
+  | { kind: "video"; source: string };
+
+/** Acción: secuencia de órdenes con un botón en el control remoto */
+export interface StudioAction {
+  id: string;
+  name: string;
+  color: string;
+  steps: ActionStep[];
+}
+
+/** Acción en marcha (o su último fallo), para la botonera */
+export interface ActionRun {
+  id: string;
+  step: number;
+  total: number;
+  text: string;
+  running: boolean;
+  error?: string;
+}
 /** Lo que guarda una escena de cada tira */
 export interface SceneStrip {
   gainDb: number;
@@ -1152,6 +1188,10 @@ export interface TalkSettings {
   scene?: TalkScene;
   /** Escenas guardadas, por tira (claves "ch:id" o "bus:id") */
   scenes?: Partial<Record<TalkScene, Record<string, SceneStrip>>>;
+  /** Escenas creadas por el usuario (sin ellas, solo «MANUAL») */
+  sceneList?: ConsoleScene[];
+  /** Escenas protegidas */
+  protect?: string[];
   /** Recall Scope: más tiras que cambian con las escenas, además de micros y música */
   scope?: string[];
 }
@@ -1167,6 +1207,8 @@ export interface TalkState {
 export interface Settings {
   talk?: TalkSettings;
   talkActive?: TalkState | null;
+  /** Acciones del control remoto */
+  actions?: StudioAction[];
   remote?: RemoteSettings;
   mobile?: MobileSettings;
   fadeSeconds: number;

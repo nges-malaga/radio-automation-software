@@ -19,7 +19,7 @@ import { beginDrag, registerDropZone, type DragPayload } from "./dnd";
 import { callMain, onMainState, toolKind } from "./bridge";
 import { TalkButton } from "./components/TalkButton";
 import { SceneBar } from "./components/SceneBar";
-import { currentScene, talkReady } from "./talkScenes";
+import { currentScene, scenesOf, talkReady } from "./talkScenes";
 import { diffSettings } from "./settingsPatch";
 import { MandoTabsCtx } from "./platform";
 import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
@@ -1420,7 +1420,9 @@ function MixerBoard({
         {lead}
         {talkReady(s) && (
           <SceneBar
+            scenes={scenesOf(s.talk)}
             scene={currentScene(s)}
+            onNew={(n) => void callMain("mandoDo", "scene-new", [n]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)))}
             onRecall={(k) => void callMain("mandoDo", "scene", [k]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)))}
           />
         )}

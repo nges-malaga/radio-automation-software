@@ -340,3 +340,38 @@ fn repeated_spot_keeps_its_own_position() {
     s.run(0.5);
     assert_eq!(s.indexes().last(), Some(&3), "{:?}", s.indexes());
 }
+
+#[test]
+fn cart_plays_with_music_stopped_and_music_resumes() {
+    let mut s = Sim::new(vec![(track("a", 60.0), tone(60.0, 0.5))]);
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(5.0);
+    let mut c = track("cuña", 4.0);
+    c.trim_start = 1.0;
+    s.p.cart_loaded(c, Ok(tone(4.0, 0.25)));
+    s.p.fade_pause(0.5, &mut s.core);
+    s.p.cart_play("cuña", &mut s.core);
+    // El transporte de la lista no la corta.
+    s.p.pause(&mut s.core);
+    assert_eq!(s.core.carts.list.len(), 1);
+    let mut heard = 0;
+    for _ in 0..400 {
+        let mut b = vec![0f32; 160];
+        s.core.carts.render(s.core.now, &mut b);
+        if b.iter().any(|x| x.abs() > 0.2) { heard += 1; }
+        s.run(0.01);
+    }
+    assert!((298..=302).contains(&heard), "suena 3 s (4 menos 1 de recorte): {heard}");
+    s.run(0.02);
+    let st: Vec<&str> = s.ev.iter().filter_map(|e| if let Event::Cart { state, .. } = e { Some(*state) } else { None }).collect();
+    assert_eq!(st, ["ready", "start", "end"]);
+    assert!(s.p.is_paused());
+    s.p.toggle(&mut s.core, &mut s.ld);
+    s.run(0.5);
+    let (pos, _) = s.last_tick();
+    assert!((5.0..6.0).contains(&pos), "sigue por donde iba: {pos}");
+    // Sin cargar, avisa.
+    s.p.cart_play("otra", &mut s.core);
+    s.run(0.05);
+    assert!(s.ev.iter().any(|e| matches!(e, Event::Cart { state: "error", .. })));
+}

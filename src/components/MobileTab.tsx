@@ -1,6 +1,7 @@
 import { callMain } from "../bridge";
-import { SceneBar } from "./SceneBar";
-import { currentScene, withDuck } from "../talkScenes";
+import { SceneManager } from "./SceneBar";
+import { ActionsEditor } from "./Actions";
+import { currentScene, scenesOf, withDuck } from "../talkScenes";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MobileSettings, Settings, TalkSettings } from "../types";
@@ -113,6 +114,14 @@ export function MobileTab({ settings, onChange }: Props) {
             </Help>
           </div>
         )}
+      </fieldset>
+      <fieldset className="fieldset">
+        <legend>Acciones</legend>
+        <Help>
+          Una acción es una secuencia de órdenes con un solo botón: por ejemplo, llamar a una escena, parar la música, lanzar una
+          cuña, seguir con la música y abrir HABLAR. Se lanzan desde la pestaña Acciones del control remoto.
+        </Help>
+        <ActionsEditor settings={settings} onSave={(actions) => onChange({ ...settings, actions })} />
       </fieldset>
       <TalkFields settings={settings} onChange={onChange} base={st?.urls?.[0] ?? `http://IP-de-este-equipo:${m.port}`} />
     </>
@@ -241,13 +250,14 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
           <Help>
             {[
               "Como en una mesa digital: cada escena recuerda el volumen (fader) y el MUTE. Lo que muevas en la consola se guarda solo en la escena activa y vuelve la próxima vez.",
-              "HABLAR OFF: con el botón cerrado. HABLAR ON: con el botón abierto. MANUAL: para llevar la mezcla a mano, sin usar el botón.",
-              "Puedes cambiar de escena aquí, en la consola o con el botón MANUAL del panel.",
+              "HABLAR OFF y HABLAR ON son las del botón: al pulsarlo se pasa de una a otra. Las demás las creas tú, tantas como quieras, y se llaman con RECALL.",
+              "Protegida: lo que muevas no se guarda, y al llamarla vuelve siempre a los mismos niveles. Útil para las que usan las acciones.",
+              "Se llaman aquí, en la consola, junto al botón HABLAR del panel y desde una acción.",
             ]}
           </Help>
         </h4>
         {ready ? (
-          <SceneBar scene={scene} onRecall={(k) => void callMain("mandoDo", "scene", [k]).catch(() => undefined)} />
+          <SceneManager scenes={scenesOf(t)} scene={scene} act={(what, ...a) => void callMain("mandoDo", what, a).catch(() => undefined)} />
         ) : (
           <span className="hint">Elige antes al menos un micro y un canal de música.</span>
         )}
@@ -304,7 +314,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
         <p className="hint">
           {t.lightMode === "mics"
             ? "Se enciende siempre que alguno de los micrófonos del paso 1 esté abierto, también si se abre a mano desde la consola."
-            : "Se enciende al pulsar HABLAR y se apaga al cerrarlo. En la escena MANUAL, con los micros abiertos."}
+            : "Se enciende al pulsar HABLAR y se apaga al cerrarlo. En las escenas que no son del botón, con los micros abiertos."}
         </p>
         <label className="check-field">
           <input type="checkbox" checked={t.screenFrame !== false} onChange={(e) => set({ screenFrame: e.target.checked })} />

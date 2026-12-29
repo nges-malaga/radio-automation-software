@@ -1,0 +1,324 @@
+import { useEffect, useState } from "react";
+import { ACTION_COLORS, copyAction, newAction, newStep, STEP_NAMES, stepText } from "../actions";
+import { callMain } from "../bridge";
+import { scenesOf } from "../talkScenes";
+import type { ActionRun, ActionStep, Settings, StudioAction } from "../types";
+import { Help } from "./Help";
+
+/** Botonera de acciones del control remoto. */
+export function ActionPad({
+  actions,
+  run,
+  onRun,
+  onStop,
+}: {
+  actions: { id: string; name: string; color: string }[];
+  run: ActionRun | null;
+  onRun: (id: string) => void;
+  onStop: () => void;
+}) {
+  const busy = !!run?.running;
+  return (
+    <div className="acx-pad">
+      {actions.length === 0 && <div className="acx-empty">Aún no hay acciones. Pulsa «Editar» para crear la primera.</div>}
+      {actions.map((a) => {
+        const on = busy && run?.id === a.id;
+        const failed = !busy && run?.id === a.id && !!run.error;
+        return (
+          <button
+            key={a.id}
+            type="button"
+            className={`acx-btn ${on ? "on" : ""} ${failed ? "fail" : ""}`}
+            style={{ "--act": a.color } as React.CSSProperties}
+            disabled={busy && !on}
+            aria-label={on ? `Detener ${a.name}` : a.name}
+            onClick={() => (on ? onStop() : onRun(a.id))}
+          >
+            <span className="acx-name">{a.name}</span>
+            {on && run && (
+              <>
+                <span className="acx-step">
+                  {run.step + 1}/{run.total} · {run.text}
+                </span>
+                <span className="acx-stop">■ DETENER</span>
+                <span className="acx-prog" style={{ width: `${((run.step + 1) / run.total) * 100}%` }} />
+              </>
+            )}
+            {failed && <span className="acx-step">{run?.error}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type Hit = { id: string; title: string; artist: string; durationSecs: number };
+const hitText = (h: Hit) => `${h.title}${h.artist ? ` — ${h.artist}` : ""}`;
+
+/** Elegir una pista de la biblioteca (primero cuñas, jingles y programas). */
+function CartPick({ label, onPick }: { label: string; onPick: (h: Hit) => void }) {
+  const [open, setOpen] = useState(!label);
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      void callMain<Hit[]>("mandoSearch", q, 40, true)
+        .then((h) => live && setHits(Array.isArray(h) ? h : []))
+        .catch(() => live && setHits([]));
+    }, 220);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [q, open]);
+  if (!open)
+    return (
+      <button type="button" className="acx-cart" title="Cambiar la cuña" onClick={() => setOpen(true)}>
+        {label}
+      </button>
+    );
+  return (
+    <span className="acx-pick">
+      <input type="search" value={q} placeholder="Buscar cuña o canción…" aria-label="Buscar cuña o canción" onChange={(e) => setQ(e.target.value)} />
+      <span className="acx-hits">
+        {hits?.length === 0 && <span className="hint">Sin resultados</span>}
+        {hits?.map((h) => (
+          <button
+            key={h.id}
+            type="button"
+            onClick={() => {
+              onPick(h);
+              setOpen(false);
+            }}
+          >
+            {hitText(h)}
+            <small>{h.durationSecs > 0 ? `${Math.floor(h.durationSecs / 60)}:${String(Math.floor(h.durationSecs % 60)).padStart(2, "0")}` : ""}</small>
+          </button>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+function Secs({ value, max, onChange, label }: { value: number; max: number; onChange: (v: number) => void; label: string }) {
+  const [txt, setTxt] = useState(String(value));
+  useEffect(() => setTxt(String(value)), [value]);
+  const save = () => {
+    const v = Number(txt.replace(",", "."));
+    if (Number.isFinite(v)) onChange(Math.min(max, Math.max(0, Math.round(v * 10) / 10)));
+    else setTxt(String(value));
+  };
+  return (
+    <label className="acx-secs">
+      <input inputMode="decimal" aria-label={label} value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /> s
+    </label>
+  );
+}
+
+function OnOff({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <select aria-label="Estado" value={on ? "1" : "0"} onChange={(e) => onChange(e.target.value === "1")}>
+      <option value="1">ON</option>
+      <option value="0">OFF</option>
+    </select>
+  );
+}
+
+function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings; set: (s: ActionStep) => void }) {
+  switch (st.kind) {
+    case "scene": {
+      const list = scenesOf(settings.talk);
+      return (
+        <select aria-label="Escena" value={st.sceneId} onChange={(e) => set({ ...st, sceneId: e.target.value })}>
+          {!list.some((x) => x.id === st.sceneId) && <option value={st.sceneId}>Escena borrada</option>}
+          {list.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    case "stop":
+      return (
+        <>
+          <span className="acx-lbl">Fundido</span>
+          <Secs label="Fundido, en segundos" value={st.fadeSecs} max={15} onChange={(fadeSecs) => set({ ...st, fadeSecs })} />
+        </>
+      );
+    case "cart":
+      return (
+        <>
+          <CartPick label={st.label} onPick={(h) => set({ ...st, trackId: h.id, label: hitText(h) })} />
+          <label className="acx-wait">
+            <input type="checkbox" checked={st.wait} onChange={(e) => set({ ...st, wait: e.target.checked })} /> Esperar al final
+          </label>
+        </>
+      );
+    case "play":
+      return (
+        <select aria-label="Qué canción" value={st.mode} onChange={(e) => set({ ...st, mode: e.target.value === "next" ? "next" : "resume" })}>
+          <option value="resume">Seguir donde se paró</option>
+          <option value="next">Siguiente canción</option>
+        </select>
+      );
+    case "wait":
+      return <Secs label="Espera, en segundos" value={st.secs} max={3600} onChange={(secs) => set({ ...st, secs })} />;
+    case "live":
+    case "autodj":
+      return <OnOff on={st.on} onChange={(on) => set({ ...st, on })} />;
+    case "video": {
+      const inputs = (settings.video?.inputs ?? []).filter((i) => i.enabled && (i.kind === "capture" || i.kind === "ndi"));
+      return (
+        <select aria-label="Fuente de vídeo" value={st.source} onChange={(e) => set({ ...st, source: e.target.value })}>
+          <option value="program">Playout</option>
+          {st.source !== "program" && !inputs.some((i) => `capture:${i.id}` === st.source) && <option value={st.source}>Fuente no disponible</option>}
+          {inputs.map((i) => (
+            <option key={i.id} value={`capture:${i.id}`}>
+              {i.name.trim() || i.source}
+            </option>
+          ))}
+        </select>
+      );
+    }
+  }
+}
+
+/** Crear y editar acciones: en Ajustes › Control remoto y en el propio control remoto. */
+export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave: (list: StudioAction[]) => void }) {
+  const list = settings.actions ?? [];
+  const [openId, setOpenId] = useState("");
+  const [del, setDel] = useState("");
+  const patch = (id: string, p: Partial<StudioAction>) => onSave(list.map((a) => (a.id === id ? { ...a, ...p } : a)));
+  const swap = <T,>(xs: T[], i: number, j: number): T[] => {
+    if (j < 0 || j >= xs.length) return xs;
+    const out = [...xs];
+    [out[i], out[j]] = [out[j], out[i]];
+    return out;
+  };
+  return (
+    <div className="acx-edit">
+      {list.map((a, n) => {
+        const open = a.id === openId;
+        const steps = (s: ActionStep[]) => patch(a.id, { steps: s });
+        return (
+          <section key={a.id} className={`acx-card ${open ? "open" : ""}`} style={{ "--act": a.color } as React.CSSProperties}>
+            <div className="acx-head">
+              <button type="button" className="acx-toggle" aria-expanded={open} onClick={() => setOpenId(open ? "" : a.id)}>
+                <span className="acx-dot" />
+                <b>{a.name}</b>
+                <small>{a.steps.length === 1 ? "1 orden" : `${a.steps.length} órdenes`}</small>
+                <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+              </button>
+              <button type="button" className="acx-mini" aria-label={`Subir ${a.name}`} disabled={n === 0} onClick={() => onSave(swap(list, n, n - 1))}>
+                ↑
+              </button>
+              <button type="button" className="acx-mini" aria-label={`Bajar ${a.name}`} disabled={n === list.length - 1} onClick={() => onSave(swap(list, n, n + 1))}>
+                ↓
+              </button>
+            </div>
+            {!open && a.steps.length > 0 && <p className="acx-sum">{a.steps.map((s) => stepText(s, settings)).join(" → ")}</p>}
+            {open && (
+              <div className="acx-body">
+                <div className="acx-line">
+                  <input
+                    key={a.name}
+                    className="acx-title"
+                    aria-label="Nombre de la acción"
+                    maxLength={40}
+                    defaultValue={a.name}
+                    onBlur={(e) => {
+                      const name = e.target.value.trim();
+                      if (name && name !== a.name) patch(a.id, { name });
+                      else e.target.value = a.name;
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  />
+                  <span className="acx-colors" role="radiogroup" aria-label="Color del botón">
+                    {ACTION_COLORS.map((c) => (
+                      <button key={c} type="button" role="radio" aria-checked={a.color === c} aria-label={`Color ${c}`} className={a.color === c ? "on" : ""} style={{ background: c }} onClick={() => patch(a.id, { color: c })} />
+                    ))}
+                  </span>
+                </div>
+                <ol className="acx-steps">
+                  {a.steps.map((st, i) => (
+                    <li key={i}>
+                      <span className="acx-num">{i + 1}</span>
+                      <span className="acx-kind">{STEP_NAMES[st.kind]}</span>
+                      <span className="acx-fields">
+                        <StepFields key={st.kind === "cart" ? st.trackId : st.kind} st={st} settings={settings} set={(x) => steps(a.steps.map((y, k) => (k === i ? x : y)))} />
+                      </span>
+                      <span className="acx-minis">
+                        <button type="button" className="acx-mini" aria-label={`Subir la orden ${i + 1}`} disabled={i === 0} onClick={() => steps(swap(a.steps, i, i - 1))}>
+                          ↑
+                        </button>
+                        <button type="button" className="acx-mini" aria-label={`Bajar la orden ${i + 1}`} disabled={i === a.steps.length - 1} onClick={() => steps(swap(a.steps, i, i + 1))}>
+                          ↓
+                        </button>
+                        <button type="button" className="acx-mini" aria-label={`Quitar la orden ${i + 1}`} onClick={() => steps(a.steps.filter((_, k) => k !== i))}>
+                          ✕
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="acx-line">
+                  <select className="acx-add" aria-label="Añadir orden" value="" onChange={(e) => e.target.value && steps([...a.steps, newStep(e.target.value as ActionStep["kind"])])}>
+                    <option value="">+ Añadir orden…</option>
+                    {(Object.keys(STEP_NAMES) as ActionStep["kind"][]).map((k) => (
+                      <option key={k} value={k}>
+                        {STEP_NAMES[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <Help>
+                    {[
+                      "Las órdenes se hacen de arriba abajo, cada una cuando termina la anterior.",
+                      "Recall de escena: pone la consola en esa escena. Stop música: para la canción con fundido. Play música: la sigue donde se paró o pasa a la siguiente.",
+                      "Reproducir cuña: suena por el canal de Música, aunque la lista esté parada. Con «Esperar al final», la orden siguiente espera a que acabe.",
+                      "Espera: segundos antes de la orden siguiente. LIVE, AutoDJ y Conmutar vídeo: lo mismo que sus botones.",
+                      "Si una orden falla, Studio avisa y sigue con la siguiente.",
+                    ]}
+                  </Help>
+                  <span className="acx-fill" />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const c = copyAction(a);
+                      onSave([...list, c]);
+                      setOpenId(c.id);
+                    }}
+                  >
+                    Duplicar
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${del === a.id ? "acx-sure" : ""}`}
+                    onBlur={() => setDel("")}
+                    onClick={() => (del === a.id ? onSave(list.filter((x) => x.id !== a.id)) : setDel(a.id))}
+                  >
+                    {del === a.id ? "¿Seguro? Borrar" : "Borrar"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      <button
+        type="button"
+        className="btn btn-accent"
+        onClick={() => {
+          const a = newAction(list.length + 1);
+          onSave([...list, a]);
+          setOpenId(a.id);
+        }}
+      >
+        + Nueva acción
+      </button>
+    </div>
+  );
+}

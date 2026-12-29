@@ -17,9 +17,9 @@ export function MandoApp() {
   const [authed, setAuthed] = useState(() => !!token());
   const [conn, setConn] = useState<Conn>("connecting");
   const [brand, setBrand] = useState("OmniCaster Studio");
-  const [tabSaved, setTab] = useState<"live" | "programs" | "mixer" | "prompter">(() => {
+  const [tabSaved, setTab] = useState<"live" | "programs" | "mixer" | "prompter" | "actions">(() => {
     const t = localStorage.getItem("omnicaster.mando.tab");
-    return t === "mixer" || t === "programs" || t === "prompter" ? t : "live";
+    return t === "mixer" || t === "programs" || t === "prompter" || t === "actions" ? t : "live";
   });
   const phone = useIsPhone();
   // «Programas» es una pestaña solo en el móvil; en el iPad están en la barra del directo.
@@ -70,6 +70,9 @@ export function MandoApp() {
             Programas
           </button>
         )}
+        <button type="button" role="tab" aria-selected={tab === "actions"} className={tab === "actions" ? "on" : ""} onClick={() => setTab("actions")}>
+          Acciones
+        </button>
         <button type="button" role="tab" aria-selected={tab === "mixer"} className={tab === "mixer" ? "on" : ""} onClick={() => setTab("mixer")}>
           Consola
         </button>
@@ -91,7 +94,7 @@ export function MandoApp() {
     <div className="mando">
       {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
       <div className="mando-pane" hidden={tab === "mixer" || tab === "prompter"}>
-        <MandoLive onOpenMixer={() => setTab("mixer")} view={tab === "programs" ? "programs" : "live"} />
+        <MandoLive onOpenMixer={() => setTab("mixer")} view={tab === "programs" || tab === "actions" ? tab : "live"} />
       </div>
       {tab === "prompter" && (
         <div className="mando-pane mando-prompter">

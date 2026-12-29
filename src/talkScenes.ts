@@ -1,15 +1,23 @@
-import type { Settings, SceneStrip, TalkScene, TalkSettings } from "./types";
+import type { ConsoleScene, Settings, SceneStrip, TalkScene, TalkSettings } from "./types";
 
 /**
- * Escenas de la consola asociadas al botón HABLAR, como en una mesa digital:
- *  - "off": HABLAR cerrado (música)
- *  - "on": HABLAR abierto (locución)
- *  - "manual": sin usar el botón
- * La escena activa es lo que hay en la consola: todo lo que toque el operador
- * es suyo. Al cambiar de escena se guarda la que se deja y se recupera la otra
- * (fader y MUTE), solo en las tiras del Recall Scope.
+ * Escenas de la consola, como en una mesa digital. Hay dos fijas, las del
+ * botón HABLAR ("off": cerrado, música; "on": abierto, locución), y todas las
+ * que cree el usuario. La activa es lo que hay en la consola: lo que toque el
+ * operador es suyo. Al cambiar se guarda la que se deja (si no está protegida)
+ * y se recupera la otra (fader y MUTE), solo en las tiras del Recall Scope.
  */
-export const SCENE_NAMES: Record<TalkScene, string> = { off: "HABLAR OFF", on: "HABLAR ON", manual: "MANUAL" };
+const DEFAULT_LIST: ConsoleScene[] = [{ id: "manual", name: "MANUAL" }];
+
+export function scenesOf(t: TalkSettings | undefined): ConsoleScene[] {
+  const p = (id: string) => (t?.protect?.includes(id) ? { protect: true } : {});
+  return [
+    { id: "off", name: "HABLAR OFF", ...p("off") },
+    { id: "on", name: "HABLAR ON", ...p("on") },
+    ...(t?.sceneList ?? DEFAULT_LIST).map((x) => ({ id: x.id, name: x.name, ...p(x.id) })),
+  ];
+}
+export const sceneName = (s: Settings, id: TalkScene) => scenesOf(s.talk).find((x) => x.id === id)?.name ?? "escena borrada";
 
 const MIN_DB = -60;
 const MAX_DB = 12;
@@ -21,7 +29,9 @@ export function talkReady(s: Settings | null | undefined): boolean {
 
 export function currentScene(s: Settings | null | undefined): TalkScene {
   if (s?.talkActive) return "on";
-  return s?.talk?.scene === "manual" ? "manual" : "off";
+  const id = s?.talk?.scene ?? "off";
+  // "on" sin HABLAR activo no puede ser (reinicio): se está en OFF.
+  return id !== "on" && scenesOf(s?.talk).some((x) => x.id === id) ? id : "off";
 }
 
 /** Tiras que cambian con las escenas: los micros, la música y las añadidas. */
@@ -50,6 +60,7 @@ export function storeCurrent(s: Settings): Settings {
   const t = s.talk;
   if (!t) return s;
   const cur = currentScene(s);
+  if (t.protect?.includes(cur) && t.scenes?.[cur]) return s;
   const snap: Record<string, SceneStrip> = { ...(t.scenes?.[cur] ?? {}) };
   for (const key of sceneScope(t)) {
     const v = stripOf(s, key);
@@ -112,4 +123,36 @@ export function withDuck(s: Settings, duckDb: number): Settings {
   // Con HABLAR abierto se oye al momento.
   const target = sceneTarget(next, "on");
   return withStrips(next, Object.fromEntries(t.music.filter((k) => target[k]).map((k) => [k, { gainDb: target[k].gainDb }])));
+}
+
+/** Escena nueva con la mezcla que hay ahora; pasa a ser la activa. */
+export function addScene(s: Settings, name: string): Settings {
+  const t = s.talk;
+  if (!t) return s;
+  const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const st = storeCurrent(s);
+  const list = [...(t.sceneList ?? DEFAULT_LIST), { id, name: name.trim().slice(0, 40) || "Escena" }];
+  return storeCurrent(markScene({ ...st, talk: { ...st.talk!, sceneList: list } }, id));
+}
+
+export function renameScene(s: Settings, id: string, name: string): Settings {
+  const n = name.trim().slice(0, 40);
+  if (!s.talk || !n) return s;
+  return { ...s, talk: { ...s.talk, sceneList: (s.talk.sceneList ?? DEFAULT_LIST).map((x) => (x.id === id ? { ...x, name: n } : x)) } };
+}
+
+export function deleteScene(s: Settings, id: string): Settings {
+  const t = s.talk;
+  if (!t || id === "off" || id === "on" || id === currentScene(s)) return s;
+  const scenes = { ...(t.scenes ?? {}) };
+  delete scenes[id];
+  return { ...s, talk: { ...t, scenes, sceneList: (t.sceneList ?? DEFAULT_LIST).filter((x) => x.id !== id), protect: (t.protect ?? []).filter((x) => x !== id) } };
+}
+
+/** Proteger guarda antes lo que hay si es la activa: eso es lo que se protege. */
+export function protectScene(s: Settings, id: string, on: boolean): Settings {
+  const st = on && id === currentScene(s) ? storeCurrent(s) : s;
+  if (!st.talk) return s;
+  const rest = (st.talk.protect ?? []).filter((x) => x !== id);
+  return { ...st, talk: { ...st.talk, protect: on ? [...rest, id] : rest } };
 }

@@ -18,6 +18,9 @@ pub struct PlayCore {
     /// Reloj del motor en frames
     pub now: u64,
     pub voices: Voices,
+    /// Cuñas de las acciones: suenan por el canal de música, pero no las para
+    /// ni las funde el transporte de la lista.
+    pub carts: Voices,
     /// Nivel cuadratico medio reciente de la musica (deteccion de silencio)
     pub music_ms: f32,
     /// Nivel cuadratico medio de lo que recibe el streaming (detector de silencio)
@@ -30,7 +33,7 @@ pub struct PlayCore {
 
 impl PlayCore {
     pub fn new(rate: u32) -> Self {
-        PlayCore { rate, now: 0, voices: Voices::default(), music_ms: 0.0, sig_ms: 0.0, sig_valid: true, live: None }
+        PlayCore { rate, now: 0, voices: Voices::default(), carts: Voices::default(), music_ms: 0.0, sig_ms: 0.0, sig_valid: true, live: None }
     }
 
     pub fn secs(&self, frames: u64) -> f64 {
@@ -161,6 +164,8 @@ pub enum Event {
     Index(i64),
     Ended,
     Diag(String),
+    /// Cuña de una acción: «ready», «start», «end» o «error»
+    Cart { id: String, state: &'static str, message: String },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -212,6 +217,9 @@ pub struct Player {
     events: Vec<Event>,
     /// Superpuestos ya programados (o pasados) de la pista que suena
     ovl_done: Vec<String>,
+    /// Cuñas de las acciones cargadas (id → ficha y audio) y las que suenan
+    carts: std::collections::HashMap<String, (TrackInfo, Arc<Pcm>)>,
+    carts_on: Vec<(u64, String)>,
 }
 
 const SILENCE_SECONDS: f64 = 3.0;
@@ -238,6 +246,8 @@ impl Default for Player {
             pending: None,
             fail_streak: 0,
             ovl_done: Vec::new(),
+            carts: Default::default(),
+            carts_on: Vec::new(),
             events: Vec::new(),
         }
     }
@@ -662,7 +672,63 @@ impl Player {
         }
     }
 
+    // ------------------------------------------------------------ cuñas de las acciones
+
+    /// Deja una cuña lista para sonar (o avisa de que no se pudo leer).
+    pub fn cart_loaded(&mut self, t: TrackInfo, res: Result<Arc<Pcm>, String>) {
+        let id = t.id.clone();
+        let (state, message) = match res {
+            Ok(p) => {
+                self.carts.insert(id.clone(), (t, p));
+                ("ready", String::new())
+            }
+            Err(e) => ("error", e),
+        };
+        self.events.push(Event::Cart { id, state, message });
+    }
+
+    /// Lanza una cuña ya cargada, con su recorte y su nivel.
+    pub fn cart_play(&mut self, id: &str, core: &mut PlayCore) {
+        let Some((t, pcm)) = self.carts.get(id).cloned() else {
+            self.events.push(Event::Cart { id: id.into(), state: "error", message: "la cuña no está cargada".into() });
+            return;
+        };
+        let end = trim_end_of(&t, pcm.duration());
+        let rate = core.rate as f64;
+        let voice = core.carts.add(Voice {
+            id: 0,
+            pcm,
+            start_at: core.now,
+            from: (trim_start_of(&t).min((end - 0.2).max(0.0)) * rate) as usize,
+            end: (end * rate) as usize,
+            stop_at: None,
+            gain: Env::constant(1.0),
+            norm: norm_gain_of(&t),
+        });
+        self.carts_on.push((voice, id.to_string()));
+        self.events.push(Event::Cart { id: id.into(), state: "start", message: String::new() });
+    }
+
+    /// Corta las cuñas que suenan, con fundido, y suelta las cargadas.
+    pub fn cart_stop(&mut self, secs: f64, core: &mut PlayCore) {
+        core.carts.fade_stop_all(core.now, core.frames(secs.max(0.02)));
+        self.carts.clear();
+    }
+
+    fn cart_tick(&mut self, core: &PlayCore) {
+        let (events, loaded) = (&mut self.events, &mut self.carts);
+        self.carts_on.retain(|(v, id)| {
+            let on = core.carts.alive(*v);
+            if !on {
+                loaded.remove(id); // ya sonó: su audio no se queda en memoria
+                events.push(Event::Cart { id: id.clone(), state: "end", message: String::new() });
+            }
+            on
+        });
+    }
+
     pub fn tick(&mut self, core: &mut PlayCore, ld: &mut dyn Loader) {
+        self.cart_tick(core);
         if self.pending.is_some() {
             self.resolve(core, ld);
         }

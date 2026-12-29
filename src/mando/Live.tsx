@@ -2,8 +2,9 @@ import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
 import { TalkButton } from "../components/TalkButton";
-import { ManualSceneButton } from "../components/SceneBar";
-import type { TalkScene } from "../types";
+import { SceneBar } from "../components/SceneBar";
+import { ActionPad, ActionsEditor } from "../components/Actions";
+import type { ActionRun, ConsoleScene, TalkScene } from "../types";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
@@ -56,6 +57,9 @@ type LiveSnap = {
   talkReady?: boolean;
   talkOn?: boolean;
   talkScene?: TalkScene;
+  scenes?: ConsoleScene[];
+  actions?: { id: string; name: string; color: string }[];
+  actionRun?: ActionRun | null;
   liveCheck?: { deadline: number; total: number } | null;
 };
 
@@ -77,7 +81,7 @@ function MandoLiveCheck({ snap }: { snap: LiveSnap }) {
 }
 
 /** Directo en el mando: programa, lo que suena, la playlist y el transporte, como en Studio. */
-export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => void; view?: "live" | "programs" }) {
+export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => void; view?: "live" | "programs" | "actions" }) {
   const [snap, setSnap] = useState<LiveSnap | null>(null);
   type Cue = { title: string; artist: string; cover: string; playing: boolean; pos: number; from: number; to: number } | null;
   const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null; preview?: Cue }>({ cur: 0, total: 0, spinning: false });
@@ -121,6 +125,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   }, []);
 
   if (!snap || !settings) return <div className="mando-live-wait">Cargando el directo…</div>;
+  if (view === "actions") return <MandoActions tabs={tabs} snap={snap} settings={settings} />;
   if (phone)
     return (
       <PhoneLive
@@ -255,11 +260,43 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
         extra={
           <>
             <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
-            {snap.talkReady && snap.talkScene && <ManualSceneButton scene={snap.talkScene} onRecall={(k) => run("scene", k)} />}
+            {snap.talkReady && snap.talkScene && <SceneBar compact scenes={snap.scenes ?? []} scene={snap.talkScene} onRecall={(k) => run("scene", k)} />}
           </>
         }
       />
       {audience && <AudienceModal onClose={() => setAudience(false)} />}
+    </div>
+  );
+}
+
+/** Botonera de acciones y su editor. */
+function MandoActions({ tabs, snap, settings }: { tabs: React.ReactNode; snap: LiveSnap; settings: Settings }) {
+  const [edit, setEdit] = useState(false);
+  // Lo recién editado se ve ya, sin esperar a que vuelva de Studio.
+  const [local, setLocal] = useState<Settings["actions"] | null>(null);
+  useEffect(() => setLocal(null), [settings.actions]);
+  return (
+    <div className="mph mando-actions">
+      <MandoLiveCheck snap={snap} />
+      <div className="mph-tabs">{tabs}</div>
+      <div className="acx-top">
+        <h2>Acciones</h2>
+        <button type="button" className={`btn ${edit ? "btn-accent" : ""}`} aria-pressed={edit} onClick={() => setEdit((v) => !v)}>
+          {edit ? "Hecho" : "Editar"}
+        </button>
+      </div>
+      {edit ? (
+        <ActionsEditor
+          settings={local ? { ...settings, actions: local } : settings}
+          onSave={(list) => {
+            setLocal(list);
+            run("actions-save", list);
+          }}
+        />
+      ) : (
+        <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
+      )}
+      {!edit && <TalkButton on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />}
     </div>
   );
 }
