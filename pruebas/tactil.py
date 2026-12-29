@@ -36,14 +36,58 @@ def tap(x,y,drag=0):
 def prueba(n,x=half+half//2,y=sh//2,drag=0):
     u.SetCursorPos(100,100); time.sleep(.3); log.clear(); a=tap(x,y,drag); time.sleep(.8)
     print(f'{n:34s} cursor durante {a} despues {pos()}  pagina {log[:9]}')
-prueba('1 toque'); prueba('1b arrastre',drag=120)
-r=W.RECT(0,0,half-20,sh); u.ClipCursor(C.byref(r)); prueba('2 con pared ClipCursor'); prueba('2b pared arrastre',drag=120); u.ClipCursor(None)
-# panel que se presenta como raton (posicion absoluta)
+
 class MI(C.Structure): _fields_=[('dx',W.LONG),('dy',W.LONG),('d',W.DWORD),('f',W.DWORD),('t',W.DWORD),('e',C.c_size_t)]
 class IN(C.Structure): _fields_=[('type',W.DWORD),('mi',MI)]
-def abs_(x,y,f):
-    i=IN(0,MI(int(x*65535/(sw-1)),int(y*65535/(sh-1)),0,0x8000|f,0,0)); u.SendInput(1,C.byref(i),C.sizeof(IN))
-def panel(n):
-    u.SetCursorPos(100,100); time.sleep(.3); log.clear(); x,y=half+half//2,sh//2
-    abs_(x,y,1); time.sleep(.03); abs_(x,y,3); time.sleep(.08); abs_(x,y,5); time.sleep(.8); print(f'{n:34s} cursor {pos()} pagina {log[:6]}')
-panel('6 panel-raton'); u.ClipCursor(C.byref(r)); panel('7 panel-raton con pared'); u.ClipCursor(None)
+def send(dx,dy,f):
+    i=IN(0,MI(dx,dy,0,f,0,0)); u.SendInput(1,C.byref(i),C.sizeof(IN))
+def abs_(x,y,f): send(int(x*65536/sw)+1,int(y*65536/sh)+1,0x8000|f)
+def panel(x,y):
+    abs_(x,y,1); time.sleep(.01); abs_(x,y,3); time.sleep(.06); abs_(x+5,y,1); time.sleep(.02); abs_(x+5,y,5)
+# "Studio" en la mitad izquierda: apunta los clics que le caen
+import tkinter as tk
+stu=[]
+def ven():
+    r=tk.Tk(); r.overrideredirect(1); r.geometry(f'{half-20}x{sh}+0+0'); r.attributes('-topmost',1)
+    for ev in ('<Button-1>','<ButtonRelease-1>'): r.bind(ev,lambda e,ev=ev: stu.append((ev[1:-3],e.x_root,e.y_root)))
+    r.mainloop()
+threading.Thread(target=ven,daemon=True).start(); time.sleep(2)
+# entrada en crudo + gancho: orden y si el gancho la tapa
+class MS(C.Structure): _fields_=[('pt',W.POINT),('data',W.DWORD),('flags',W.DWORD),('time',W.DWORD),('extra',C.c_size_t)]
+class RID(C.Structure): _fields_=[('page',W.USHORT),('usage',W.USHORT),('flags',W.DWORD),('hwnd',W.HWND)]
+class RM(C.Structure): _fields_=[('usFlags',W.USHORT),('pad',W.USHORT),('btn',W.USHORT),('bdata',W.USHORT),('raw',C.c_ulong),('x',C.c_long),('y',C.c_long),('extra',C.c_ulong)]
+class RH(C.Structure): _fields_=[('type',W.DWORD),('size',W.DWORD),('dev',W.HANDLE),('wp',C.c_size_t)]
+class RI(C.Structure): _fields_=[('h',RH),('m',RM)]
+WP=C.WINFUNCTYPE(C.c_ssize_t,W.HWND,C.c_uint,C.c_size_t,C.c_ssize_t); u.DefWindowProcW.argtypes=[W.HWND,C.c_uint,C.c_size_t,C.c_ssize_t]; u.DefWindowProcW.restype=C.c_ssize_t
+class WC(C.Structure): _fields_=[('style',C.c_uint),('proc',WP),('a',C.c_int),('b',C.c_int),('inst',W.HANDLE),('ic',W.HANDLE),('cur',W.HANDLE),('bg',W.HANDLE),('mn',W.LPCWSTR),('cn',W.LPCWSTR)]
+PROC=C.WINFUNCTYPE(C.c_ssize_t,C.c_int,C.c_size_t,C.POINTER(MS))
+u.CallNextHookEx.argtypes=[C.c_void_p,C.c_int,C.c_size_t,C.c_void_p]; u.CallNextHookEx.restype=C.c_ssize_t
+u.SetWindowsHookExW.argtypes=[C.c_int,PROC,C.c_void_p,W.DWORD]; u.SetWindowsHookExW.restype=C.c_void_p
+u.CreateWindowExW.restype=W.HWND; u.CreateWindowExW.argtypes=[W.DWORD,W.LPCWSTR,W.LPCWSTR,W.DWORD,C.c_int,C.c_int,C.c_int,C.c_int,W.HWND,W.HANDLE,W.HANDLE,C.c_void_p]
+u.GetRawInputData.argtypes=[C.c_ssize_t,C.c_uint,C.c_void_p,C.POINTER(C.c_uint),C.c_uint]
+seq=[]; tapa=[0]
+def cb(n,w,l):
+    m=l.contents
+    seq.append(('G',{0x200:'mov',0x201:'abajo',0x202:'arriba'}.get(w,hex(w)),m.pt.x,m.pt.y,m.flags,hex(m.extra)))
+    if tapa[0] and (tapa[0]==2 or m.pt.x>=half): return 1
+    return u.CallNextHookEx(None,n,w,C.cast(l,C.c_void_p))
+def wp(h,m,w,l):
+    if m==0xFF:
+        r=RI(); z=C.c_uint(C.sizeof(RI)); u.GetRawInputData(l,0x10000003,C.byref(r),C.byref(z),C.sizeof(RH))
+        seq.append(('C','abs' if r.m.usFlags&1 else 'rel',r.m.x,r.m.y,hex(r.m.btn),r.h.dev))
+    return u.DefWindowProcW(h,m,w,l)
+P=PROC(cb); WPP=WP(wp)
+def hook():
+    c=WC(); c.proc=WPP; c.cn='crudo'; u.RegisterClassW(C.byref(c)); h=u.CreateWindowExW(0,'crudo','',0,0,0,0,0,None,None,None,None)
+    d=RID(1,2,0x100,h); print('crudo',u.RegisterRawInputDevices(C.byref(d),1,C.sizeof(RID)),'gancho',bool(u.SetWindowsHookExW(14,P,None,0))); m=W.MSG()
+    while u.GetMessageW(C.byref(m),None,0,0)>0: u.DispatchMessageW(C.byref(m))
+threading.Thread(target=hook,daemon=True).start(); time.sleep(1)
+r=W.RECT(0,0,half-30,sh); X=half+half//2; Y=sh//2
+def caso(n,f,muestra=0):
+    u.SetCursorPos(100,100); time.sleep(.3); log.clear(); stu.clear(); seq.clear(); f(); time.sleep(.8)
+    print(f'{n:26s} cursor {pos()} | mando {log[:6]} | Studio recibe {stu}'); 
+    if muestra: print('    ',seq[:14])
+caso('A tactil',lambda:tap(X,Y),1)
+u.ClipCursor(C.byref(r)); caso('A tactil+pared',lambda:tap(X,Y),1); caso('B raton+pared',lambda:panel(X,Y),1); u.ClipCursor(None)
+caso('B raton',lambda:panel(X,Y),1)
+tapa[0]=1; caso('B raton, gancho tapa',lambda:panel(X,Y),1); caso('A tactil, gancho tapa',lambda:tap(X,Y),1); tapa[0]=0
