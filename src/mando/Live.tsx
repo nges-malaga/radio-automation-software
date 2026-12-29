@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
 import { MandoLibrary } from "./Library";
+import { MandoPlaylist, type AirList } from "./Playlist";
 import { TalkButton, TalkEnable } from "../components/TalkButton";
 import { ActionPad, ActionsEditor } from "../components/Actions";
 import type { PadAction } from "../actions";
@@ -35,6 +36,8 @@ type LiveSnap = {
   loopNote: string;
   leavingRow: number;
   blocks: Block[];
+  /** Lista que suena; `rows` va vacío si es la misma que se ve */
+  air?: Omit<AirList, "rows"> & { rows: PlaylistRow[] | null };
   deck: {
     live: boolean;
     title: string;
@@ -80,7 +83,7 @@ function MandoLiveCheck({ snap }: { snap: LiveSnap }) {
 }
 
 /** Directo en el mando: programa, lo que suena, la playlist y el transporte, como en Studio. */
-export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => void; view?: "live" | "programs" | "actions" }) {
+export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => void; view?: "live" | "programs" | "actions" | "playlist" }) {
   const [snap, setSnap] = useState<LiveSnap | null>(null);
   type Cue = { title: string; artist: string; cover: string; playing: boolean; pos: number; from: number; to: number } | null;
   const [pos, setPos] = useState<{ cur: number; total: number; spinning: boolean; recSecs?: number | null; preview?: Cue }>({ cur: 0, total: 0, spinning: false });
@@ -125,6 +128,19 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
 
   if (!snap || !settings) return <div className="mando-live-wait">Cargando el directo…</div>;
   if (view === "actions") return <MandoActions tabs={tabs} snap={snap} settings={settings} />;
+  if (view === "playlist")
+    return (
+      <div className="mph mando-actions mando-pl">
+        <MandoLiveCheck snap={snap} />
+        <div className="mph-tabs">{tabs}</div>
+        {snap.air ? (
+          <MandoPlaylist air={{ ...snap.air, rows: snap.air.rows ?? snap.rows }} source={snap.rotationValue ?? snap.defaultBlockId} phone={phone} />
+        ) : (
+          <div className="mpl-empty">Actualiza Studio para ver aquí la playlist.</div>
+        )}
+        <TalkButton disabled={snap.talkScene === "manual"} on={!!snap.talkOn} onToggle={(v) => run("talk", v)} />
+      </div>
+    );
   if (phone)
     return (
       <PhoneLive

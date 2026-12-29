@@ -305,3 +305,71 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .acx-top { flex: 0 0 auto; }
 .acx-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: 12px; }
 @media (max-width: 700px) { .mando-actions .acx-hits { max-height: 230px; } }
+
+/* Playlist */
+.mpl { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.mpl-two { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mpl-col { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mpl-head { flex: 0 0 auto; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.mpl-head h2 { margin: 0; font-size: 17px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpl-head span { flex: 0 0 auto; font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.mpl-q { flex: 0 0 auto; height: 42px; font-size: 16px; padding: 0 12px; border-radius: 10px; }
+.mpl-list { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+  border: 1px solid var(--line, #232a35); border-radius: 12px; background: var(--panel, #151a21); }
+.mpl-row { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 6px 6px 6px 10px; border-top: 1px solid var(--line, #232a35); }
+.mpl-row:first-child { border-top: 0; }
+.mpl-row.on { background: rgba(34, 197, 94, .1); }
+.mpl-row.past { opacity: .55; }
+.mpl-cover { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 6px; overflow: hidden; background: var(--panel-2, #1b1f27); }
+.mpl-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mpl-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mpl-title, .mpl-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mpl-title { font-size: 15px; font-weight: 600; }
+.mpl-sub { font-size: 13px; color: var(--text-dim); }
+.mpl-sub b { margin-right: 6px; font-size: 11px; }
+.mpl-air { color: var(--live, #22c55e); }
+.mpl-next { color: var(--accent); }
+.mpl-time { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.mpl-time b { font-weight: 600; color: var(--text); }
+.mpl-x, .mpl-add { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--text-dim); display: grid; place-items: center; }
+.mpl-x:active { background: var(--live-red, #ef4444); color: #fff; }
+.mpl-add { border-color: var(--line-strong, #2c3340); background: var(--panel-2, #1b1f27); color: var(--text); font-size: 22px; }
+.mpl-add:active { background: var(--accent); color: #fff; }
+.mpl-queued { flex: 0 0 auto; max-width: 70px; padding-right: 6px; text-align: right; font-size: 12px; line-height: 1.2; color: var(--text-dim); }
+.mpl-past { width: 100%; min-height: 42px; border: 0; background: transparent; color: var(--accent); font-size: 14px; }
+.mpl-empty { margin: 0; padding: 24px 16px; text-align: center; color: var(--text-dim); }
+.mpl-seg { flex: 0 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--panel-2, #1b1f27); }
+.mpl-seg button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--text-dim); font-size: 14px; font-weight: 600; }
+.mpl-seg button.on { background: var(--accent); color: #fff; }
+.mpl-bar { flex: 0 0 auto; display: flex; gap: 10px; }
+.mpl-random { flex: 1 1 auto; min-height: 46px; border-radius: 12px; border: 1px solid var(--accent); background: transparent; color: var(--text); font-size: 15px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.mpl-random:active { background: var(--accent); color: #fff; }
+.mpl-random:disabled { opacity: .6; }
+.mpl-note { position: absolute; left: 8px; right: 8px; bottom: 64px; z-index: 5; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 8px 6px 14px; border-radius: 12px;
+  background: #2a3240; color: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); font-size: 14px; }
+.mpl-note.bad { background: #7f1d1d; }
+.mpl-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mpl-note button { flex: 0 0 auto; min-height: 38px; padding: 0 12px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .16); color: #fff; font-weight: 700; }
+/* Con el botón de pantalla completa (Android) son siete: dos filas de cuatro. */
+@media (max-width: 700px) {
+  .mph-tabs .mando-tabs:has(.mando-fs), .mando .mx-bar > .mando-tabs:has(.mando-fs), .mando-prompter > .mando-tabs:has(.mando-fs) { grid-template-columns: repeat(4, 1fr); }
+}
+.mpl-q { background: var(--panel, #151a21); border: 1px solid var(--line-strong, #2c3340); color: var(--text); }
+.mpl-q:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+@media (max-width: 700px) {
+  .mpl-bar { gap: 8px; }
+  .mpl-bar .mpl-seg button { padding: 0 9px; font-size: 13px; }
+  .mpl-random { min-width: 0; padding: 0 8px; font-size: 14px; }
+  .mph-tabs .mando-tabs:has(.mando-fs) button, .mando .mx-bar > .mando-tabs:has(.mando-fs) button, .mando-prompter > .mando-tabs:has(.mando-fs) button { font-size: 12.5px; padding: 0 2px; }
+}
+/* iPad, Directo: las pestañas en dos columnas, para no quitar alto a la playlist. */
+@media (min-width: 701px) {
+  .mando-live-head > .mando-tabs { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 6px; }
+}
+/* iPad en vertical: la barra de la consola pasa a dos filas en vez de salirse. */
+@media (min-width: 701px) and (max-width: 1100px) {
+  .mando .mx-bar { flex-wrap: wrap; row-gap: 8px; }
+  .mando .mx-bar > .mando-tabs { flex: 0 0 100%; }
+}
+@media (max-width: 380px) { .mph-tabs .mando-tabs:has(.mando-fs) button { font-size: 11.5px; } }

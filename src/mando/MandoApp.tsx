@@ -17,9 +17,9 @@ export function MandoApp() {
   const [authed, setAuthed] = useState(() => !!token());
   const [conn, setConn] = useState<Conn>("connecting");
   const [brand, setBrand] = useState("OmniCaster Studio");
-  const [tabSaved, setTab] = useState<"live" | "programs" | "mixer" | "prompter" | "actions">(() => {
+  const [tabSaved, setTab] = useState<"live" | "playlist" | "programs" | "mixer" | "prompter" | "actions">(() => {
     const t = localStorage.getItem("omnicaster.mando.tab");
-    return t === "mixer" || t === "programs" || t === "prompter" || t === "actions" ? t : "live";
+    return t === "mixer" || t === "playlist" || t === "programs" || t === "prompter" || t === "actions" ? t : "live";
   });
   const phone = useIsPhone();
   // «Programas» es una pestaña solo en el móvil; en el iPad están en la barra del directo.
@@ -65,6 +65,9 @@ export function MandoApp() {
         <button type="button" role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
           Directo
         </button>
+        <button type="button" role="tab" aria-selected={tab === "playlist"} className={tab === "playlist" ? "on" : ""} onClick={() => setTab("playlist")}>
+          Playlist
+        </button>
         {phone && (
           <button type="button" role="tab" aria-selected={tab === "programs"} className={tab === "programs" ? "on" : ""} onClick={() => setTab("programs")}>
             Programas
@@ -94,7 +97,7 @@ export function MandoApp() {
     <div className="mando">
       {conn !== "on" && <div className="mando-conn">{conn === "off" ? "Sin conexión con Studio: reintentando…" : "Conectando con Studio…"}</div>}
       <div className="mando-pane" hidden={tab === "mixer" || tab === "prompter"}>
-        <MandoLive onOpenMixer={() => setTab("mixer")} view={tab === "programs" || tab === "actions" ? tab : "live"} />
+        <MandoLive onOpenMixer={() => setTab("mixer")} view={tab === "programs" || tab === "actions" || tab === "playlist" ? tab : "live"} />
       </div>
       {tab === "prompter" && (
         <div className="mando-pane mando-prompter">

@@ -4691,6 +4691,40 @@ export default function App() {
     },
     // Mando (iPad): el directo (playlist, programas y transporte) como en Studio.
     mandoLive: () => mandoLiveRef.current,
+    // Playlist del mando: busca en lo que usa ahora el AutoDJ (su lista, las
+    // marcadas en Música o toda la biblioteca), con el mismo filtro que él.
+    mandoSource: (q: string, limit = 60) => {
+      const s = settingsRef.current;
+      const scope = autoScopeRef.current;
+      const known = (id: string) => blocksRef.current.some((b) => b.id === id);
+      const ids =
+        scope?.kind === "library" ? [] : scope?.id ? [scope.id] : s.defaultBlockId && known(s.defaultBlockId) ? [s.defaultBlockId] : (s.autoBlocks ?? []).filter(known);
+      const from = new Set(ids);
+      const names = ids.map((id) => blocksRef.current.find((b) => b.id === id)?.name ?? "");
+      const intro = s.intros?.blockId ?? "";
+      const rotates = (t: Track) => !t.mediaType || t.mediaType === "music" || (s.mediaTypes ?? []).find((m) => m.id === t.mediaType)?.autodj !== false;
+      const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const words = fold(String(q ?? "")).split(/\s+/).filter(Boolean);
+      const queued = new Set(rowsRef.current.slice(Math.max(0, playingRowRef.current)).map((r) => r.id));
+      const max = Math.max(1, Math.min(2000, Number(limit) || 60));
+      let all = 0;
+      let total = 0;
+      const hits: { id: string; title: string; artist: string; cover: string; durationSecs: number; queued: boolean }[] = [];
+      for (const t of tracksRef.current) {
+        if (t.disabled || t.missing) continue;
+        if (from.size ? !t.blocks.some((b) => from.has(b)) : !rotates(t)) continue;
+        if (intro && !from.has(intro) && t.blocks.includes(intro)) continue;
+        all++;
+        if (words.length) {
+          const hay = fold(`${t.title} ${t.artist} ${t.album} ${t.genre}`);
+          if (!words.every((w) => hay.includes(w))) continue;
+        }
+        total++;
+        if (hits.length < max) hits.push({ id: t.id, title: t.title, artist: t.artist, cover: t.cover ?? "", durationSecs: effectiveDuration(t), queued: queued.has(t.id) });
+      }
+      const name = !names.length ? "Toda la biblioteca" : names.length > 2 ? `${names.length} listas del AutoDJ` : names.join(" y ");
+      return { name, all, total, hits };
+    },
     // Biblioteca del iPad: busca por título, artista o álbum (sin acentos).
     mandoSearch: (q: string, limit = 80, carts = false) => {
       const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -4727,6 +4761,52 @@ export default function App() {
         case "clear-next": return setNextPick(null);
         case "reorder": return reorderRow(n(0), n(1));
         case "remove": return removeRow(n(0));
+        // ---- Playlist del mando: siempre la lista que suena, se vea la que se vea en Studio.
+        case "pl-remove": {
+          // La lista puede haberse movido desde que se pintó: manda la canción.
+          const id = String(a[1] ?? "");
+          const list = rowsRef.current;
+          let i = n(0);
+          if (list[i]?.id !== id) i = list.findIndex((r, k) => r.id === id && k > playingRowRef.current);
+          if (i < 0) throw new Error("Esa canción ya no está en la lista");
+          if (i === playingRowRef.current) {
+            setRemoveAfter({ listId: activeIdRef.current, trackId: id });
+            return { row: i };
+          }
+          await mutateList((ids) => {
+            const k = rowToPos(ids, tracksRef.current, i);
+            return ids.filter((_, x) => x !== k);
+          });
+          return { row: i };
+        }
+        case "pl-restore":
+        case "pl-add": {
+          const t = tracksRef.current.find((x) => x.id === String(a[0] ?? ""));
+          if (!t || t.disabled || t.missing) throw new Error("Esa canción ya no se puede emitir");
+          if (!activeIdRef.current) throw new Error("No hay ninguna lista en Studio");
+          const playing = playingRowRef.current;
+          if (rowsRef.current[playing]?.id === t.id) throw new Error("Es la que está sonando");
+          const at = what === "pl-restore" ? Math.max(playing + 1, n(1)) : a[1] === "next" ? playing + 1 : rowsRef.current.length;
+          // «Siguiente» manda sobre la que se hubiera elegido a mano en Studio.
+          if (what === "pl-add" && a[1] === "next") setNextPick((nextPickRef.current = null));
+          await mutateList((ids) => placeIds(ids, [t.id], rowToPos(ids, tracksRef.current, at), activeIdRef.current));
+          return { title: t.title, artist: t.artist };
+        }
+        case "pl-random": {
+          if (!activeIdRef.current) throw new Error("No hay ninguna lista en Studio");
+          const scope = autoScopeRef.current;
+          const from = Math.max(0, playingRowRef.current);
+          const [id] = await autoPick(rowsRef.current.slice(from).map((r) => r.id), 1, scope?.kind, scope?.id);
+          const t = tracksRef.current.find((x) => x.id === id);
+          if (!t) throw new Error("El AutoDJ no encuentra ninguna canción que poner");
+          const next = a[0] === "next";
+          if (next) setNextPick((nextPickRef.current = null));
+          await mutateList((ids) =>
+            placeIds(ids, [t.id], rowToPos(ids, tracksRef.current, next ? playingRowRef.current + 1 : rowsRef.current.length), activeIdRef.current),
+          );
+          setAutoIds((prev) => new Set(prev).add(t.id));
+          return { title: t.title, artist: t.artist };
+        }
         case "generate": return void generateView();
         case "loop": {
           if (!view) return;
@@ -5244,6 +5324,15 @@ export default function App() {
     leavingRow:
       removeAfter && view?.id === removeAfter.listId && view.id === active?.id && playingRow >= 0 ? playingRow : -1,
     blocks,
+    // La lista que suena, para la sección Playlist del mando.
+    air: {
+      name: active?.name ?? "",
+      rows: view && active && view.id === active.id ? null : rows,
+      playingRow,
+      nextRow: nextPick ? (nextPick.listId === active?.id ? nextPick.index : -1) : playingRow >= 0 ? playingRow + 1 : -1,
+      leavingRow: removeAfter && removeAfter.listId === active?.id && playingRow >= 0 ? playingRow : -1,
+      estStart,
+    },
     deck: {
       live: !!liveRun,
       title: liveRun ? liveRun.meta.title : deckRow?.title ?? "",
