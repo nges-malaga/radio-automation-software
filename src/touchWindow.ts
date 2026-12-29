@@ -79,8 +79,10 @@ export async function placeTouch(key: string, full: boolean): Promise<void> {
   if (full && (!isFull || move)) await win.setFullscreen(true);
 }
 
-/** ¿La ventana táctil está en otra pantalla que Studio? */
-export async function touchApart(): Promise<boolean> {
+/** Pantalla que llena el mando táctil, si es otra que la de Studio. */
+export async function touchScreen(): Promise<Monitor | null> {
+  const win = await getTouch();
+  if (!win || !(await win.isFullscreen())) return null;
   const [here, main] = await Promise.all([touchMonitor(), currentMonitor()]);
-  return !!here && !!main && !same(here, main);
+  return here && main && !same(here, main) ? here : null;
 }

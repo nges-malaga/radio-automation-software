@@ -126,11 +126,11 @@ import {
   serveMain,
 } from "./bridge";
 import type { VideoState } from "./videoSurface";
-import { closeTouch, getTouch, monitorKey, openTouch, placeTouch, touchApart, touchMonitor } from "./touchWindow";
+import { closeTouch, getTouch, monitorKey, openTouch, placeTouch, touchMonitor, touchScreen } from "./touchWindow";
 import { checkForUpdate, installUpdate } from "./update";
 import { IS_LINUX, appVersion } from "./api";
 import { isDragging } from "./dnd";
-import { apiApply, apiPublish, backupLastImportLog, confirmAsk, confirmBypass, cursorWall, notifyFire, showLastCrash } from "./api";
+import { apiApply, apiPublish, backupLastImportLog, confirmAsk, confirmBypass, NO_GUARD, cursorWall, type CursorGuard, type ScreenRect, notifyFire, showLastCrash } from "./api";
 import { availableMonitors, currentMonitor } from "@tauri-apps/api/window";
 import { emit as emitEvent, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -5190,43 +5190,42 @@ export default function App() {
   // Pared del ratón: queda en el monitor de OmniCaster y no se pierde en la
   // pantalla de emisión ni se cruza con quien usa la táctil.
   const screenWall = videoScreen.enabled && !!videoScreen.cursorWall;
-  const touchWall = touchWanted && touch.full && touch.cursorWall;
+  const touchFullOn = touchWanted && touch.full;
   useEffect(() => {
-    if (!screenWall && !touchWall) {
-      void cursorWall(null).catch(() => undefined);
+    if (!screenWall && !touchFullOn) {
+      void cursorWall(NO_GUARD).catch(() => undefined);
       return;
     }
     let last = "";
+    const rectOf = (m: { position: { x: number; y: number }; size: { width: number; height: number } }): ScreenRect => [
+      m.position.x,
+      m.position.y,
+      m.position.x + m.size.width,
+      m.position.y + m.size.height,
+    ];
     const tick = async () => {
       try {
-        const [ms, main, apart] = await Promise.all([availableMonitors(), currentMonitor(), touchWall ? touchApart() : false]);
+        const [ms, main, tm] = await Promise.all([availableMonitors(), currentMonitor(), touchFullOn ? touchScreen() : null]);
         const target = ms[videoScreen.monitor] ?? ms[0];
         const same = !!main && !!target && main.position.x === target.position.x && main.position.y === target.position.y;
-        if (!main || ms.length < 2 || !((screenWall && !same) || apart)) {
-          if (last !== "off") void cursorWall(null).catch(() => undefined);
-          last = "off";
-          return;
-        }
-        const rect: [number, number, number, number] = [
-          main.position.x,
-          main.position.y,
-          main.position.x + main.size.width,
-          main.position.y + main.size.height,
-        ];
-        const key = rect.join(",");
-        if (key !== last) void cursorWall(rect).catch(() => undefined);
+        const g: CursorGuard =
+          !main || ms.length < 2
+            ? NO_GUARD
+            : { studio: rectOf(main), wall: screenWall && !same, touch: tm ? rectOf(tm) : null, scale: tm?.scaleFactor ?? 1, block: !!tm && touch.cursorWall };
+        const key = JSON.stringify(g);
+        if (key !== last) void cursorWall(g).catch(() => undefined);
         last = key;
       } catch {
         /* sin monitores: sin pared */
       }
     };
     void tick();
-    const t = window.setInterval(() => void tick(), 2000);
+    const t = window.setInterval(() => void tick(), 1500);
     return () => {
       window.clearInterval(t);
-      void cursorWall(null).catch(() => undefined);
+      void cursorWall(NO_GUARD).catch(() => undefined);
     };
-  }, [screenWall, touchWall, videoScreen.monitor]);
+  }, [screenWall, touchFullOn, touch.cursorWall, videoScreen.monitor]);
 
   // Ventana «Lo que suena» (fuera de pantalla) para las salidas que la emiten.
   const npSize = useMemo(() => {

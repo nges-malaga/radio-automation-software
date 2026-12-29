@@ -397,3 +397,30 @@ html.tk-on .mando { bottom: auto; height: calc(100vh - var(--tk)); }
 .tk-ask p { margin: 0 0 18px; }
 .tk-ask div { display: flex; justify-content: flex-end; gap: 10px; }
 .tk-ask .btn { min-height: 46px; padding: 0 20px; font-size: 16px; }
+
+/* Ventana táctil, Directo: acciones a la derecha de la playlist y buscador flotante. */
+.mando-live-list { position: relative; }
+.mside { flex: 0 0 clamp(190px, 21vw, 300px) !important; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; box-sizing: border-box; padding: 8px;
+  border: 1px solid var(--line, #232a35); border-radius: 10px; background: var(--panel, #151a21); }
+.mside .acx-pad { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); grid-auto-rows: minmax(84px, auto); gap: 8px; }
+.mfind { position: absolute; right: 26px; bottom: 16px; z-index: 20; flex: none !important; min-height: 54px !important; height: 54px; padding: 0 22px; border: 0; border-radius: 27px; background: var(--accent); color: #fff;
+  font-size: 16px; font-weight: 700; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
+.mfind.by-pad { right: calc(clamp(190px, 21vw, 300px) + 34px); }
+.mfind-shade { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 900; display: flex; justify-content: center; align-items: flex-start; padding: 14px; background: rgba(8, 10, 14, .55); }
+html.tk-on .mfind-shade { bottom: var(--tk); }
+.mlib-float { flex: 0 1 min(760px, 100%); max-height: 100%; height: min(620px, 100%); border-color: var(--accent); box-shadow: 0 18px 60px rgba(0, 0, 0, .6); }
+.mlib-float .mlib-head input { height: 48px; font-size: 18px; }
+.mlib-float .mlib-head .btn { min-width: 48px; height: 48px; font-size: 18px; }
+.mlib-float .mlib-row { min-height: 58px; }
+.mlib-float .mlib-title { font-size: 15.5px; }
+.mlib-float .mlib-artist { font-size: 13px; color: var(--text-dim); }
+.mlib-float .mlib-acts .btn { min-height: 44px; min-width: 44px; padding: 0 12px; }
+/* El programa elegido se lee; las portadas de los demás se deslizan si no caben. */
+.mando .livebar-info { flex: 1 0 150px; }
+.mando .livebar-list { flex: 0 1 auto; flex-wrap: nowrap; padding: 5px; min-width: 0; overflow-x: auto; touch-action: pan-x; }
+.mando .livebar-list > * { flex: 0 0 auto; }
+.mside .acx-btn { padding: 10px 6px 12px; }
+.mside .acx-name { font-size: 15px; hyphens: auto; }
+.mlib-float .mlib-head input { background: var(--panel-2, #1b1f27); border: 1px solid var(--line-strong, #2c3340); border-radius: 10px; color: var(--text); }
+/* Que el botón flotante no tape las últimas canciones. */
+.mando-live-list:has(> .mfind) .rows::after { content: ""; display: block; flex: 0 0 74px; height: 74px; }

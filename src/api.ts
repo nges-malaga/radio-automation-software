@@ -507,8 +507,17 @@ export function ndiNative(): Promise<{ available: boolean; error: string | null;
 }
 
 /** Pared del ratón: rectángulo (px físicos) donde queda encerrado, o null para quitarla. */
-export function cursorWall(rect: [number, number, number, number] | null): Promise<void> {
-  return invoke<void>("cursor_wall", { rect });
+export type ScreenRect = [number, number, number, number];
+export interface CursorGuard {
+  studio: ScreenRect;
+  wall: boolean;
+  touch: ScreenRect | null;
+  scale: number;
+  block: boolean;
+}
+export const NO_GUARD: CursorGuard = { studio: [0, 0, 0, 0], wall: false, touch: null, scale: 1, block: false };
+export function cursorWall(g: CursorGuard): Promise<void> {
+  return invoke<void>("cursor_wall", { ...g });
 }
 
 /** Direccion del servidor local que sirve la imagen NDI (MJPEG). */

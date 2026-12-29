@@ -9,12 +9,19 @@ type Hit = { id: string; title: string; artist: string; album: string; cover: st
 const fmt = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
 
 /** Biblioteca de Studio en el iPad: buscar, escuchar en cue y meter en la lista. */
-export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what: string, ...args: unknown[]) => void }) {
+export function MandoLibrary({ onClose, run, floating = false }: { onClose: () => void; run: (what: string, ...args: unknown[]) => void; /** Buscador flotante: abre ya con el teclado */ floating?: boolean }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<Record<string, string>>({});
   const seq = useRef(0);
+  const box = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!floating) return;
+    // En la ventana táctil no hay foco: el teclado en pantalla sale con un «toque».
+    const t = window.setTimeout(() => (box.current?.focus(), box.current?.click()), 60);
+    return () => window.clearTimeout(t);
+  }, [floating]);
   useEffect(() => {
     const n = ++seq.current;
     setBusy(true);
@@ -31,9 +38,10 @@ export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what
     window.setTimeout(() => setAdded((m) => ({ ...m, [id]: "" })), 1500);
   };
   return (
-    <aside className="mlib" aria-label="Biblioteca">
+    <aside className={`mlib ${floating ? "mlib-float" : ""}`} aria-label={floating ? "Buscar canción" : "Biblioteca"}>
       <div className="mlib-head">
         <input
+          ref={box}
           aria-label="Buscar título, artista, álbum"
           type="search"
           value={q}
@@ -43,14 +51,14 @@ export function MandoLibrary({ onClose, run }: { onClose: () => void; run: (what
           autoCapitalize="off"
           spellCheck={false}
         />
-        <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Cerrar biblioteca">
+        <button type="button" className="btn btn-sm" onClick={onClose} aria-label={floating ? "Cerrar el buscador" : "Cerrar biblioteca"}>
           ✕
         </button>
       </div>
-      <div className="mlib-hint">
+      {!floating && <div className="mlib-hint">
         Toca <b>Cue</b> para escucharla en el canal del cue · <b>Siguiente</b> la pone detrás de la que suena · <b>+</b> al final ·
         o arrástrala desde los puntos a la lista.
-      </div>
+      </div>}
       <div className="mlib-list">
         {!busy && hits.length === 0 && <div className="mlib-empty">Sin resultados</div>}
         {hits.map((h) => (

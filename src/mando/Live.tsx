@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { MandoTabsCtx } from "../platform";
-import { askHere } from "./touch";
+import { askHere, IS_TOUCH } from "./touch";
 import { MandoLibrary } from "./Library";
 import { MandoPlaylist, type AirList } from "./Playlist";
 import { TalkButton, TalkEnable } from "../components/TalkButton";
@@ -10,7 +10,7 @@ import type { ActionRun, TalkScene } from "../types";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl } from "../api";
-import { IconBolt, IconNext, IconPause, IconPlay, IconPrev, IconX } from "../icons";
+import { IconBolt, IconNext, IconSearch, IconPause, IconPlay, IconPrev, IconX } from "../icons";
 import { callMain, callMainTimeout, onMainState } from "../bridge";
 import { listen } from "@tauri-apps/api/event";
 import { LiveBar } from "../components/LiveBar";
@@ -92,6 +92,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
   useEffect(() => {
     localStorage.setItem("omnicaster.mando.lib", lib ? "1" : "0");
   }, [lib]);
+  const [find, setFind] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [audience, setAudience] = useState(false);
   const tabs = useContext(MandoTabsCtx);
@@ -153,6 +154,8 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
       />
     );
   const d = snap.deck;
+  // En la ventana táctil, las acciones van al lado de la playlist (la biblioteca ocupa su sitio).
+  const pad = IS_TOUCH && !lib && (snap.actions ?? []).length > 0;
   // PFL del cue en este iPad: el canal (o canales) cuya entrada es el Cue.
   const cueKeys = (settings.mixerChannels ?? []).filter((c) => c.input?.kind === "app" && c.input.app === "preview").map((c) => `ch:${c.id}`);
   const cueOn = pfl.listening && cueKeys.length > 0 && cueKeys.every((k) => pfl.keys.includes(k));
@@ -207,7 +210,7 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           onSeek={(s) => run("seek", s)}
         />
       </div>
-      <div className={`mando-live-list ${lib ? "with-lib" : ""}`}>
+      <div className={`mando-live-list ${lib || pad ? "with-lib" : ""}`}>
         <PlaylistZone
           playlists={snap.playlists.map((p) => ({ ...p, trackIds: [] }))}
           activeId={snap.viewId}
@@ -248,6 +251,21 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           onDropTrack={(trackId, at) => run("add", trackId, at)}
         />
         {lib && <MandoLibrary onClose={() => setLib(false)} run={run} />}
+        {pad && (
+          <aside className="mside" aria-label="Acciones">
+            <ActionPad actions={snap.actions ?? []} run={snap.actionRun ?? null} onRun={(id) => run("action", id)} onStop={() => run("action-stop")} />
+          </aside>
+        )}
+        {IS_TOUCH && !lib && !find && (
+          <button type="button" className={`mfind ${pad ? "by-pad" : ""}`} onClick={() => setFind(true)}>
+            <IconSearch size={20} /> Buscar canción
+          </button>
+        )}
+        {find && (
+          <div className="mfind-shade" onClick={(e) => e.target === e.currentTarget && setFind(false)}>
+            <MandoLibrary floating onClose={() => setFind(false)} run={run} />
+          </div>
+        )}
       </div>
       <PlayerBar
         onOpenMixer={onOpenMixer}

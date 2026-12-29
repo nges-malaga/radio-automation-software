@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "miradio"
-version = "1.5.35"
+version = "1.5.36"
 dependencies = [
  "ab_glyph",
  "alsa",
@@ -2553,6 +2553,8 @@ dependencies = [
  "uuid",
  "vst3-host",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core 0.62.2",
  "windows-sys 0.60.2",
  "x11-dl",
  "zip",

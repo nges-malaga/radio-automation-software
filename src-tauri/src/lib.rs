@@ -4,6 +4,9 @@ use tauri::{Emitter, Manager};
 
 pub mod ai;
 pub mod touch;
+pub mod noactivate;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod fingers;
 pub mod platforms;
 pub mod aidj;
 pub mod aienrich;
@@ -152,6 +155,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            #[cfg(windows)]
+            fingers::start(app.handle().clone(), perflog::note);
             ntpclock::start();
             // El actualizador oficial solo existe en escritorio.
             #[cfg(desktop)]
