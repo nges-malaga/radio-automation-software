@@ -1,24 +1,43 @@
 //! Miniatura de supervisión de las salidas de vídeo monitorizadas.
 //!
 //! Por cada salida marcada como monitorizada corre un FFmpeg liviano que lee
-//! la misma fuente que se emite, baja la imagen a 320 px a 1 fps y deja el
-//! JPEG en memoria. La pestaña Streaming lo pide cada segundo a
-//! http://127.0.0.1:<puerto>/m/<salida>.jpg — sin ventanas ni decodificadores:
-//! el único coste es ese FFmpeg de miniatura.
+//! la misma fuente que se emite, la reduce y deja el JPEG en memoria. Ajustes
+//! y el móvil piden la última imagen cada segundo; el panel principal la ve
+//! seguida en http://127.0.0.1:<puerto>/s/<salida>.mjpg, al ritmo elegido en
+//! Ajustes › Vídeo (`return_fps`).
 //!
 //! Si FFmpeg se corta (se cae la fuente) se relanza solo, como un watchdog, y
 //! al parar la emisión se detiene todo.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const WIDTH: u32 = 320;
+/// Ritmo del retorno: 1, 12 o 25 (fluido: los fps de la emisión, 30 como mucho).
+static RETURN_FPS: AtomicU32 = AtomicU32::new(25);
+
+pub fn set_return_fps(fps: u32) {
+    RETURN_FPS.store(fps, Ordering::Relaxed);
+}
+
+/// Argumentos de salida del FFmpeg del retorno.
+fn out_args(fps: u32) -> Vec<String> {
+    let v: Vec<&str> = match fps {
+        0 | 1 => vec!["-map", "0:v", "-vf", "fps=1,scale=320:-2", "-q:v", "4"],
+        2..=15 => vec!["-map", "0:v", "-vf", "fps=12,scale=640:-2:flags=bilinear", "-q:v", "5"],
+        // Sin cambiar el ritmo de la fuente: pasar 25 a 24 daría un tirón por segundo.
+        _ => vec!["-map", "0:v", "-vf", "scale=640:-2:flags=bilinear", "-fpsmax", "30", "-q:v", "5"],
+    };
+    v.into_iter().map(String::from).collect()
+}
+
+/// Avisa a quien ve el retorno seguido de que hay imagen nueva.
+static NEW_FRAME: Condvar = Condvar::new();
 
 /// Ultima miniatura de cada monitor ("monitor:<salida>").
 fn frames() -> &'static Mutex<HashMap<String, Arc<Mutex<Latest>>>> {
@@ -69,6 +88,7 @@ fn tombstones() -> &'static Mutex<HashMap<String, std::time::Instant>> {
 struct Latest {
     jpeg: Vec<u8>,
     at: Option<Instant>,
+    seq: u64,
 }
 
 fn clear(id: &str) {
@@ -93,7 +113,12 @@ pub fn start(ffmpeg: &Path, input_args: Vec<String>, id: String) {
     let ffmpeg = ffmpeg.to_path_buf();
     let _ = thread::Builder::new().name("miradio-monitor".into()).spawn(move || {
         while !stop.load(Ordering::SeqCst) {
-            let spawn_err = run_once(&ffmpeg, &input_args, &id, &stop);
+            let fps = RETURN_FPS.load(Ordering::Relaxed);
+            let spawn_err = run_once(&ffmpeg, &input_args, &id, &stop, fps);
+            // Se cambió el ritmo en Ajustes: vuelve ya con el nuevo.
+            if !stop.load(Ordering::SeqCst) && fps != RETURN_FPS.load(Ordering::Relaxed) {
+                continue;
+            }
             diag_patch(&id, |dg| {
                 dg.attempts += 1;
                 if let Some(err) = &spawn_err {
@@ -158,14 +183,14 @@ pub fn stop_id(id: &str) {
 /// Lanza un FFmpeg de miniatura y va dejando los JPEG que suelta. Termina
 /// cuando FFmpeg se corta (y el llamador lo relanza) o cuando llega la señal
 /// de paro (con la que además mata al FFmpeg, porque la lectura se bloquea).
-fn run_once(ffmpeg: &Path, input_args: &[String], id: &str, stop: &Arc<AtomicBool>) -> Option<String> {
+fn run_once(ffmpeg: &Path, input_args: &[String], id: &str, stop: &Arc<AtomicBool>, fps: u32) -> Option<String> {
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"])
         .args(crate::streaming::merge_vf(
             input_args
                 .iter()
                 .cloned()
-                .chain(["-map".into(), "0:v".into(), "-vf".into(), format!("fps=1,scale={WIDTH}:-2"), "-q:v".into(), "4".into()])
+                .chain(out_args(fps))
                 .collect(),
         ))
         .args(["-f", "mjpeg", "pipe:1"])
@@ -187,10 +212,11 @@ fn run_once(ffmpeg: &Path, input_args: &[String], id: &str, stop: &Arc<AtomicBoo
     let finished = Arc::new(AtomicBool::new(false));
     let killer_done = finished.clone();
     let killer = thread::spawn(move || {
-        while !killer_stop.load(Ordering::SeqCst) && !killer_done.load(Ordering::SeqCst) {
+        let changed = || RETURN_FPS.load(Ordering::Relaxed) != fps;
+        while !killer_stop.load(Ordering::SeqCst) && !killer_done.load(Ordering::SeqCst) && !changed() {
             thread::sleep(Duration::from_millis(100));
         }
-        if killer_stop.load(Ordering::SeqCst) {
+        if killer_stop.load(Ordering::SeqCst) || changed() {
             if let Ok(mut child) = killer_child.lock() {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -258,6 +284,61 @@ fn update(id: &str, jpeg: Vec<u8>) {
     let mut latest = slot.lock().unwrap_or_else(|e| e.into_inner());
     latest.jpeg = jpeg;
     latest.at = Some(Instant::now());
+    latest.seq += 1;
+    drop(latest);
+    drop(slots);
+    NEW_FRAME.notify_all();
+}
+
+/// Retorno seguido (MJPEG): cada imagen en cuanto llega. Un lector lento se
+/// salta imágenes, no acumula retraso.
+fn serve_stream(req: tiny_http::Request, id: &str) {
+    let mut w = req.into_writer();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\
+                Cache-Control: no-cache, no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n--frame\r\n";
+    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+        return;
+    }
+    let mut seen = 0u64;
+    let mut last = Instant::now();
+    // Sin imagen un rato largo: se cierra (el panel vuelve a pedirlo).
+    while last.elapsed() < Duration::from_secs(20) {
+        let jpeg = {
+            let slots = frames().lock().unwrap_or_else(|e| e.into_inner());
+            let fresh = slots.get(id).and_then(|s| {
+                let l = s.lock().unwrap_or_else(|e| e.into_inner());
+                (l.seq != seen && !l.jpeg.is_empty()).then(|| (l.seq, l.jpeg.clone()))
+            });
+            match fresh {
+                Some((seq, j)) => {
+                    seen = seq;
+                    j
+                }
+                None => {
+                    let _ = NEW_FRAME.wait_timeout(slots, Duration::from_millis(500));
+                    continue;
+                }
+            }
+        };
+        last = Instant::now();
+        // El separador va detrás de cada imagen: así se pinta al momento.
+        let mut part = format!("Content-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", jpeg.len()).into_bytes();
+        part.extend_from_slice(&jpeg);
+        part.extend_from_slice(b"\r\n--frame\r\n");
+        if w.write_all(&part).and_then(|_| w.flush()).is_err() {
+            return;
+        }
+    }
+}
+
+/// ¿Está llegando imagen? (el panel no debe enseñar una congelada como buena)
+#[tauri::command]
+pub fn monitor_alive(id: String) -> bool {
+    let slots = frames().lock().unwrap_or_else(|e| e.into_inner());
+    slots.get(&format!("monitor:{id}")).is_some_and(|s| {
+        let l = s.lock().unwrap_or_else(|e| e.into_inner());
+        l.at.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+    })
 }
 
 /// Ultima miniatura de un monitor si es fresca (para el acceso remoto, que
@@ -312,6 +393,9 @@ pub fn server_url() -> Result<String, String> {
 
 fn serve(req: tiny_http::Request) {
     let url = req.url().to_string();
+    if let Some(id) = url.strip_prefix("/s/").and_then(|r| r.split('?').next()).and_then(|r| r.strip_suffix(".mjpg")) {
+        return serve_stream(req, &format!("monitor:{id}"));
+    }
     // El navegador por lo general deja ":" tal cual; si lo escapa sera %3A.
     let key = url
         .strip_prefix("/m/")
@@ -389,6 +473,30 @@ mod tests {
         drop(slots);
         stop_all();
         assert!(frames().lock().unwrap().get("monitor:pruebas").is_none());
+    }
+
+    /// El retorno seguido manda cada imagen con su separador, y sabe si va vivo.
+    #[test]
+    fn streams_every_new_frame() {
+        let base = server_url().unwrap();
+        update("monitor:seguido", vec![0xFF, 0xD8, 1]);
+        assert!(monitor_alive("seguido".into()) && !monitor_alive("otra".into()));
+        let mut s = std::net::TcpStream::connect(base.trim_start_matches("http://")).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(b"GET /s/seguido.mjpg?n=1 HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut got = Vec::new();
+        let mut b = [0u8; 4096];
+        for i in 2..=4u8 {
+            while !got.ends_with(b"\r\n--frame\r\n") || !got.contains(&0xD8) {
+                let n = s.read(&mut b).unwrap();
+                got.extend_from_slice(&b[..n]);
+            }
+            assert!(got.windows(3).any(|w| w == [0xFF, 0xD8, i - 1]));
+            got.clear();
+            update("monitor:seguido", vec![0xFF, 0xD8, i]);
+        }
+        stop_id("monitor:seguido");
+        assert!(!monitor_alive("seguido".into()));
     }
 
     /// El mismo registro que mira el móvil («out:<salida>») es el que lee el

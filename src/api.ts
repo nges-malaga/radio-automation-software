@@ -521,6 +521,11 @@ export function monitorServer(): Promise<string> {
   return invoke<string>("monitor_server");
 }
 
+/** ¿Está llegando imagen a ese retorno? */
+export function monitorAlive(id: string): Promise<boolean> {
+  return invoke<boolean>("monitor_alive", { id });
+}
+
 /** Ultima miniatura de una salida monitorizada en base64 (como en el móvil). */
 export function monitorThumbnail(id: string): Promise<string | null> {
   return invoke<string | null>("monitor_thumbnail", { id });

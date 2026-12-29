@@ -305,6 +305,7 @@ pub fn run() {
             prepare_for_update,
             ffmpeg_dl::ffmpeg_update,
             monitor::monitor_server,
+            monitor::monitor_alive,
             monitor::monitor_thumbnail,
             monitor::monitor_diag,
             library::relink_track,

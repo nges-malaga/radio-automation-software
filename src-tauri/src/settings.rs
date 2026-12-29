@@ -1080,6 +1080,8 @@ pub struct VideoSettings {
     /// Vídeo directo: la imagen la monta OmniCaster (vrender) en vez de
     /// capturar sus ventanas.
     pub direct: bool,
+    /// Retorno de la salida en el panel: 1, 12 o 25 (= fluido, los fps de la emisión).
+    pub return_fps: u32,
 }
 
 impl VideoSettings {
@@ -1107,6 +1109,7 @@ impl Default for VideoSettings {
             inputs: Vec::new(),
             outputs: Vec::new(),
             ndi_ffmpeg_path: String::new(),
+            return_fps: 25,
             max_height: 720,
             ndi_low_bandwidth: false,
             encoder: "auto".into(),
@@ -1383,6 +1386,7 @@ pub(crate) fn read_settings(data_dir: &PathBuf) -> Settings {
         .unwrap_or_default();
     crate::ndi::set_limits(s.video.max_height, s.video.ndi_low_bandwidth);
     set_media_rules(&s.media_types);
+    crate::monitor::set_return_fps(s.video.return_fps);
     crate::ndi::set_crops(&s.video.inputs);
     s
 }
@@ -1390,6 +1394,7 @@ pub(crate) fn read_settings(data_dir: &PathBuf) -> Settings {
 fn write_settings(data_dir: &PathBuf, s: &Settings) -> Result<(), String> {
     crate::ndi::set_limits(s.video.max_height, s.video.ndi_low_bandwidth);
     set_media_rules(&s.media_types);
+    crate::monitor::set_return_fps(s.video.return_fps);
     crate::ndi::set_crops(&s.video.inputs);
     let json = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
     std::fs::write(data_dir.join(SETTINGS_FILE), json).map_err(|e| e.to_string())

@@ -773,6 +773,8 @@ export interface VideoSettings {
   encoder?: string;
   /** Vídeo directo: la imagen la monta OmniCaster en vez de capturar sus ventanas */
   direct?: boolean;
+  /** Retorno de la salida en el panel: 1, 12 o 25 (fluido, los fps de la emisión) */
+  returnFps?: number;
 }
 
 /** Ventana de video de la emision (los videos de la lista, en pantalla). */
@@ -1405,6 +1407,7 @@ export const DEFAULT_SETTINGS: Settings = {
     ndiFfmpegPath: "",
     maxHeight: 720,
     ndiLowBandwidth: false,
+    returnFps: 25,
     encoder: "auto",
     direct: false,
   },

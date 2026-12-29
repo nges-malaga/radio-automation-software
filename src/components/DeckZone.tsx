@@ -24,6 +24,8 @@ interface DeckZoneProps {
   videoSource?: () => VideoState | null;
   /** Miniatura de lo que sale por streaming (salida monitorizada y en vivo) */
   monitorId?: string | null;
+  /** Retorno seguido (Ajustes › Vídeo) en vez de una imagen por segundo */
+  monitorLive?: boolean;
   /** Programa en directo con vídeo: se ve lo que sale en vez de lo siguiente */
   onAir?: boolean;
   /** Diagnóstico del FFmpeg de miniatura para poder mostrar por qué va negra */
@@ -72,6 +74,7 @@ export function DeckZone({
   isVideo,
   videoSource,
   monitorId,
+  monitorLive,
   onAir,
   diag,
 }: DeckZoneProps) {
@@ -165,7 +168,8 @@ export function DeckZone({
               id={monitorId}
               active
               className="deck-monitor-big"
-              title="Retorno del encoder (1 fps)"
+              title="Retorno de la salida"
+              live={monitorLive}
               diag={diag}
             />
           </div>

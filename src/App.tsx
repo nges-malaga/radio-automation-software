@@ -6561,6 +6561,7 @@ export default function App() {
                   nextCover={nextRow?.cover ?? ""}
                   nextDuration={nextRow?.durationSecs ?? 0}
                   monitorId={streamMonitorId}
+                  monitorLive={(settings.video?.returnFps ?? 25) > 1}
                   onAir={!!liveProgram && (videoScreen.enabled || (settings.video?.enabled ?? false))}
                   diag={streamMonitorId ? mDiag[`monitor:${streamMonitorId}`] : undefined}
                   onSeek={seek}

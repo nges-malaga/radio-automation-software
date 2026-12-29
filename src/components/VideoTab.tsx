@@ -543,6 +543,23 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             <option value="0">Sin límite</option>
           </select>
         </label>
+        <label className="field">
+          <span className="field-label">
+            Retorno en el panel{" "}
+            <Help>
+              {[
+                "Fluidez de la imagen RETORNO · STREAMING del panel principal. La emisión no cambia.",
+                "Fluido: los mismos fps que la emisión (30 como mucho). Si el equipo va justo, baja a 12 o a 1.",
+                "Hace falta tener marcado «Monitorado de salida» en la salida, en Ajustes › Streaming. El cambio se nota en un par de segundos.",
+              ]}
+            </Help>
+          </span>
+          <select value={String(v.returnFps ?? 25)} onChange={(e) => set({ returnFps: Number(e.target.value) })}>
+            <option value="25">Fluido (fps de la emisión)</option>
+            <option value="12">12 fps</option>
+            <option value="1">1 fps (consumo mínimo)</option>
+          </select>
+        </label>
         <label className="check-field">
           <input
             type="checkbox"

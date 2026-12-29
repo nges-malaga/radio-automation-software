@@ -1557,7 +1557,7 @@ export function VideoOutputsEditor({
                            updateVideoOutput(output.id, { monitor: e.target.checked })
                          }
                        />
-                       Monitorado de salida (retorno a 1 fps) <Help>Enseña en el panel una miniatura de lo que de verdad sale por esta salida, una imagen por segundo. Sirve para comprobar que llega bien.</Help>
+                       Monitorado de salida (retorno) <Help>Enseña en el panel principal lo que se manda a esta salida. Su fluidez se elige en Ajustes › Vídeo › Retorno en el panel.</Help>
                      </label>
                     {(output.kind === "rtmp" || output.kind === "whip") && (
                       <label className="check-field">

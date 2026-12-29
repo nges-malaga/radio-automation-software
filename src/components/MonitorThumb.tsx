@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
-import { monitorThumbnail } from "../api";
+import { monitorAlive, monitorServer, monitorThumbnail } from "../api";
+
+/** Al quitar un <img> de MJPEG el navegador puede dejar la descarga abierta. */
+const stopOnLeave = (el: HTMLImageElement | null) => {
+  if (el) return () => el.removeAttribute("src");
+};
 
 /**
- * Miniatura de lo que sale por una emisión monitorizada (1 fps, barata).
+ * Retorno de una emisión monitorizada: una imagen por segundo o seguida (`live`).
  * Se pide por comando Tauri (base64), igual que la lee el móvil: un solo
  * camino, sin servidores HTTP de por medio. Mientras no hay imagen muestra
  * el motivo en el hueco, para no quedarse a ciegas.
@@ -11,7 +16,8 @@ export function MonitorThumb({
   id,
   active,
   className = "stream-thumb",
-  title = "Retorno de la salida (1 fps)",
+  title = "Retorno de la salida",
+  live = false,
   diag,
 }: {
   id: string;
@@ -19,6 +25,8 @@ export function MonitorThumb({
   /** Clase de tamaño/presentación (stream-thumb, deck-monitor-big…) */
   className?: string;
   title?: string;
+  /** Imagen seguida (panel principal) en vez de una por segundo */
+  live?: boolean;
   /** Diagnóstico del FFmpeg de miniatura (monitor_diag) */
   diag?: { attempts: number; frames: number; lastError: string | null } | null;
 }) {
@@ -29,8 +37,29 @@ export function MonitorThumb({
     setSrc(null);
     setState({ since: Date.now(), err: null });
     let alive = true;
+    let on = false;
+    // Seguido: la imagen la pinta el navegador; aquí solo se vigila que siga
+    // viva (una congelada no debe parecer buena) y que alguien la vea.
+    const watch = async () => {
+      const ok = !document.hidden && (await monitorAlive(id));
+      if (!alive || ok === on) {
+        if (alive && !ok && !document.hidden) setState((p) => ({ since: p.since, err: `sin imagen (${Math.round((Date.now() - p.since) / 1000)} s)` }));
+        return;
+      }
+      if (ok) {
+        const base = await monitorServer();
+        if (!alive) return;
+        setState({ since: Date.now(), err: null });
+        setSrc(`${base}/s/${encodeURIComponent(id)}.mjpg?n=${Date.now()}`);
+      } else {
+        setState({ since: Date.now(), err: null });
+        setSrc(null);
+      }
+      on = ok;
+    };
     const pull = async () => {
       try {
+        if (live) return await watch();
         const b64 = await monitorThumbnail(id);
         if (!alive) return;
         if (b64) {
@@ -48,12 +77,15 @@ export function MonitorThumb({
     };
     void pull();
     const t = window.setInterval(() => void pull(), 1000);
+    const vis = () => void pull();
+    if (live) document.addEventListener("visibilitychange", vis);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", vis);
       window.clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, id]);
+  }, [active, id, live]);
   if (!active) return null;
   const reason =
     state.err ??
@@ -67,7 +99,7 @@ export function MonitorThumb({
             : "sin imagen nueva"
       : "esperando…");
   return src ? (
-    <img className={className} alt="" title={title} src={src} />
+    <img key={live ? src : "una"} ref={stopOnLeave} className={className} alt="" title={title} src={src} />
   ) : (
     <span className={`${className} mwait`}>{reason}</span>
   );

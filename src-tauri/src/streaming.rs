@@ -1137,7 +1137,9 @@ fn monitor_input_for(
     let use_np = choice == "nowplaying";
     let use_program = choice.is_empty() || choice == "program" || use_np;
     Some(if use_program {
-        program_args(if crate::vrender::enabled() { 2 } else { output.fps }, screen_monitor, gfxcapture, ddagrab, use_np, (output.width, output.height))
+        // Mismo tamaño y fps que la salida: así comparte la imagen ya montada
+        // (otro tamaño abriría otra vez el vídeo o la cámara).
+        program_args(output.fps, screen_monitor, gfxcapture, ddagrab, use_np, (output.width, output.height))
     } else {
         match video.inputs.iter().find(|i| i.id == choice) {
             Some(input) => video_input_args(input, ndi_device, (480, 270, output.fps)),
