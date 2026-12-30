@@ -254,6 +254,7 @@ pub fn run() {
             ai::ai_models,
             ai::ai_suggest_metadata,
             aidj::ai_pick,
+            aidj::ai_by_theme,
             aidj::ai_listen_set,
             aidj::ai_listen_status,
             aidj::ai_listen_clear,

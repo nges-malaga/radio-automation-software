@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FINE_POINTER } from "../platform";
-import { aiListenClear, aiListenStatus, aiPick, type AiChatMsg, type AiListenStatus, type AiPick } from "../api";
+import { aiByTheme, aiListenClear, aiListenStatus, aiPick, type AiChatMsg, type AiListenStatus, type AiPick } from "../api";
 import { closeOnBackdrop } from "../backdrop";
 import type { AiSettings } from "../types";
 import { Help } from "./Help";
@@ -45,6 +45,11 @@ export function AiDj({ ai, context, insert, canNext, autoAsk, onClose, showToast
   const [busy, setBusy] = useState(false);
   const [listen, setListen] = useState<AiListenStatus | null>(null);
   const [useHeard, setUseHeard] = useState(true);
+  /** Lo que encaja con lo que se habla: se renueva solo mientras se escucha el directo */
+  const [fits, setFits] = useState<AiPick[]>([]);
+  const fitsFor = useRef("");
+  const contextRef = useRef(context);
+  contextRef.current = context;
   const endRef = useRef<HTMLDivElement>(null);
   const askedAuto = useRef(false);
 
@@ -64,6 +69,37 @@ export function AiDj({ ai, context, insert, canNext, autoAsk, onClose, showToast
       window.clearInterval(t);
     };
   }, [ai.listenLive]);
+
+  const heardNow = listen?.text ?? "";
+  const heardRef = useRef(heardNow);
+  heardRef.current = heardNow;
+  const hasHeard = !!heardNow.trim();
+  useEffect(() => {
+    if (!ai.listenLive || !useHeard || !hasHeard) {
+      setFits([]);
+      fitsFor.current = "";
+      return;
+    }
+    let alive = true;
+    const look = () => {
+      // Sin nada nuevo que se haya dicho no se vuelve a preguntar.
+      if (document.hidden || heardRef.current === fitsFor.current) return;
+      const heard = heardRef.current;
+      void aiByTheme(contextRef.current().recentIds)
+        .then((p) => {
+          if (!alive) return;
+          fitsFor.current = heard;
+          setFits(p);
+        })
+        .catch(() => undefined);
+    };
+    look();
+    const t = window.setInterval(look, 45_000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [ai.listenLive, useHeard, hasHeard]);
 
   const ask = async (message: string) => {
     if (busy) return;
@@ -107,7 +143,23 @@ export function AiDj({ ai, context, insert, canNext, autoAsk, onClose, showToast
     }
   };
 
-  const heardText = listen?.text ?? "";
+  const heardText = heardNow;
+  const pickRow = (p: AiPick) => (
+    <li key={p.id}>
+      <div className="ai-dj-pick-t">
+        <strong>{p.title}</strong> — {p.artist} <span className="hint">{fmt(p.durationSecs)}</span>
+        {p.reason && <div className="hint">{p.reason}</div>}
+      </div>
+      {canNext && (
+        <button type="button" className="btn btn-sm btn-accent" onClick={() => void put(p, "next")}>
+          Siguiente
+        </button>
+      )}
+      <button type="button" className="btn btn-sm" onClick={() => void put(p, "end")}>
+        Al final
+      </button>
+    </li>
+  );
   return (
     <div className="modal-backdrop" {...closeOnBackdrop(onClose)}>
       <div className="modal ai-dj" role="dialog" aria-modal="true">
@@ -154,6 +206,19 @@ export function AiDj({ ai, context, insert, canNext, autoAsk, onClose, showToast
           </div>
         )}
 
+        {fits.length > 0 && (
+          <section className="ai-dj-fits" aria-live="polite">
+            <h3>
+              Encaja con lo que habláis
+              <Help>
+                Canciones cuya letra trata de lo que se está diciendo en el directo, con la frase que más se acerca. Las busca OmniCaster Cloud y
+                se renuevan solas; ninguna entra en antena si no la pulsas.
+              </Help>
+            </h3>
+            <ul className="ai-dj-picks">{fits.map(pickRow)}</ul>
+          </section>
+        )}
+
         <div className="ai-dj-chat">
           {msgs.length === 0 && (
             <div className="hint ai-dj-empty">
@@ -168,22 +233,7 @@ export function AiDj({ ai, context, insert, canNext, autoAsk, onClose, showToast
               <div className="ai-dj-text">{m.text}</div>
               {m.picks && m.picks.length > 0 && (
                 <ul className="ai-dj-picks">
-                  {m.picks.map((p) => (
-                    <li key={p.id}>
-                      <div className="ai-dj-pick-t">
-                        <strong>{p.title}</strong> — {p.artist} <span className="hint">{fmt(p.durationSecs)}</span>
-                        {p.reason && <div className="hint">{p.reason}</div>}
-                      </div>
-                      {canNext && (
-                        <button type="button" className="btn btn-sm btn-accent" onClick={() => void put(p, "next")}>
-                          Siguiente
-                        </button>
-                      )}
-                      <button type="button" className="btn btn-sm" onClick={() => void put(p, "end")}>
-                        Al final
-                      </button>
-                    </li>
-                  ))}
+                  {m.picks.map(pickRow)}
                 </ul>
               )}
             </div>

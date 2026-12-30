@@ -156,6 +156,10 @@ export function aiPick(
 ): Promise<AiPickReply> {
   return invoke<AiPickReply>("ai_pick", { ai: { ...ai, provider: ai.provider ?? "ollama" }, req });
 }
+/** Canciones que encajan con lo que se está hablando (las busca el maestro por su letra). */
+export function aiByTheme(recentIds: string[]): Promise<AiPick[]> {
+  return invoke<AiPick[]>("ai_by_theme", { recentIds });
+}
 export interface AiListenStatus {
   active: boolean;
   text: string;

@@ -7,6 +7,8 @@
 //!    biblioteca.
 //! 3. Aquí se puntúa toda la biblioteca con esos criterios (al instante, sin
 //!    IA) y se quedan unas 80 candidatas que no hayan sonado hace poco.
+//!    Delante van las que el maestro (la nube) encuentra por lo que cuenta su
+//!    letra, si este equipo está dado de alta; sin maestro, sigue igual.
 //! 4. La IA elige de entre esas candidatas (no puede inventar canciones) y
 //!    explica por qué.
 //!
@@ -222,8 +224,89 @@ fn score(t: &Track, plan: &Value, kw: &[String], genres: &HashSet<String>, langs
     sc
 }
 
+/// Canción que el maestro encuentra por lo que cuenta su letra.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Theme {
+    id: String,
+    /// De qué habla y para qué momento sirve
+    about: String,
+    /// La frase de la letra que más se acerca
+    line: String,
+}
+
+fn parse_themes(v: &Value) -> Vec<Theme> {
+    let s = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    v.get("songs")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(|x| Theme { id: s(x, "id"), about: s(x, "sobre"), line: s(x, "frase") }).filter(|t| !t.id.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+/// Pregunta al maestro qué canciones tratan de esto. Vacío si no hay maestro.
+fn theme_songs(data_dir: &Path, text: &str, exclude: &[String], n: usize) -> Result<Vec<Theme>, String> {
+    let text = text.trim();
+    let Some(join) = crate::cloud::read_join(data_dir).filter(|_| text.chars().count() >= 3) else {
+        return Ok(Vec::new());
+    };
+    let body = serde_json::json!({ "texto": text, "n": n, "excluir": exclude.iter().take(400).collect::<Vec<_>>() }).to_string();
+    let res = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(25))
+        .user_agent(concat!("OmniCaster/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .post(&format!("{}/v1/station/songs/significado", join.api))
+        .set("Authorization", &format!("Bearer {}", join.token))
+        .set("Content-Type", "application/json")
+        .send_string(&body);
+    match res {
+        Ok(r) => serde_json::from_str::<Value>(&r.into_string().map_err(|e| e.to_string())?).map(|v| parse_themes(&v)).map_err(|e| format!("Respuesta no válida del maestro: {e}")),
+        // Un maestro anterior no conoce la búsqueda por tema
+        Err(ureq::Error::Status(403 | 404 | 405, _)) => Ok(Vec::new()),
+        Err(ureq::Error::Status(c, _)) => Err(format!("El maestro respondió {c}")),
+        Err(e) => Err(format!("Sin conexión con el maestro ({e})")),
+    }
+}
+
+/// Las 80 candidatas: primero las que encajan por la letra, después las demás.
+fn candidates<'a>(themes: &[Theme], ranked: impl Iterator<Item = &'a Track> + Clone) -> Vec<&'a Track> {
+    let mut out: Vec<&Track> = themes.iter().filter_map(|h| ranked.clone().find(|t| t.id == h.id)).collect();
+    let had: HashSet<&str> = out.iter().map(|t| t.id.as_str()).collect();
+    out.extend(ranked.filter(|t| !had.contains(t.id.as_str())).take(80usize.saturating_sub(had.len())));
+    out
+}
+
+/// Lo que se puede proponer: música activa y con archivo.
+fn playable(data_dir: &Path) -> Vec<Track> {
+    read_library_internal(data_dir).into_iter().filter(|t| !t.disabled && (t.media_type.is_empty() || crate::settings::media_rule(&t.media_type).in_music) && !t.file.trim().is_empty()).collect()
+}
+
+/// Canciones que encajan con lo que se está hablando en el directo, sin gastar
+/// la IA de elegir (se pide cada poco mientras se habla).
+#[tauri::command]
+pub async fn ai_by_theme(state: State<'_, AppState>, recent_ids: Vec<String>) -> Result<Vec<Pick>, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let themes = theme_songs(&data_dir, &transcript_text(240), &recent_ids, 12)?;
+        if themes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let lib = playable(&data_dir);
+        let known: HashMap<&str, &Track> = lib.iter().map(|t| (t.id.as_str(), t)).collect();
+        Ok(themes
+            .iter()
+            .filter_map(|h| {
+                let t = known.get(h.id.as_str())?;
+                let reason = if h.line.is_empty() { h.about.clone() } else { format!("«{}»", h.line) };
+                Some(Pick { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), duration_secs: t.duration_secs, reason })
+            })
+            .take(4)
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("La búsqueda se detuvo: {e}"))?
+}
+
 fn pick(data_dir: &Path, ai: &AiSettings, req: &PickRequest) -> Result<PickReply, String> {
-    let lib: Vec<Track> = read_library_internal(data_dir).into_iter().filter(|t| !t.disabled && (t.media_type.is_empty() || crate::settings::media_rule(&t.media_type).in_music) && !t.file.trim().is_empty()).collect();
+    let lib = playable(data_dir);
     if lib.is_empty() {
         return Err("La biblioteca está vacía".to_string());
     }
@@ -268,7 +351,13 @@ fn pick(data_dir: &Path, ai: &AiSettings, req: &PickRequest) -> Result<PickReply
         })
         .collect();
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
-    let cands: Vec<&Track> = scored.iter().take(80).map(|x| x.2).collect();
+    // Por lo que cuenta la letra (si el maestro no contesta, se sigue sin ello)
+    let about = [heard.as_str(), req.message.trim()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join("\n");
+    let themes = theme_songs(data_dir, &about, &req.recent_ids, 25).unwrap_or_else(|e| {
+        crate::crashlog::note(&format!("Asistente, por el tema: {e}"));
+        Vec::new()
+    });
+    let cands = candidates(&themes, scored.iter().map(|x| x.2));
     if cands.is_empty() {
         return Err("No quedan canciones que no hayan sonado hace poco".to_string());
     }
@@ -293,6 +382,9 @@ fn pick(data_dir: &Path, ai: &AiSettings, req: &PickRequest) -> Result<PickReply
             }
             if !t.themes.is_empty() {
                 s += &format!(" | temas: {}", t.themes.join(", "));
+            }
+            if let Some(h) = themes.iter().find(|h| h.id == t.id && !h.about.is_empty()) {
+                s += &format!(" | de qué habla: {}", h.about.chars().take(260).collect::<String>());
             }
             s += &format!(" | {}", mmss(t.duration_secs));
             s
@@ -538,6 +630,59 @@ pub fn ai_listen_clear() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn songs_by_theme_go_first_and_unknown_ones_are_dropped() {
+        let v: Value = serde_json::from_str(r#"{"songs":[{"id":"z","sobre":"Habla de perdonar","frase":"hoy te abrazo"},{"id":"no-esta"},{"sobre":"sin id"}]}"#).unwrap();
+        let th = parse_themes(&v);
+        assert_eq!(th.len(), 2);
+        assert_eq!((th[0].about.as_str(), th[0].line.as_str()), ("Habla de perdonar", "hoy te abrazo"));
+        let lib: Vec<Track> = (0..200).map(|i| Track { id: if i == 150 { "z".into() } else { format!("n{i}") }, ..Default::default() }).collect();
+        let c = candidates(&th, lib.iter());
+        assert_eq!((c.len(), c[0].id.as_str(), c[1].id.as_str()), (80, "z", "n0"));
+        assert_eq!(candidates(&[], lib.iter()).len(), 80);
+        assert!(parse_themes(&serde_json::json!({ "error": "x" })).is_empty());
+    }
+
+    #[test]
+    fn asks_the_cloud_with_the_station_token() {
+        use std::io::{Read, Write};
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}", srv.local_addr().unwrap());
+        let h = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for reply in ["200 OK\r\ncontent-length: 48\r\n\r\n{\"songs\":[{\"id\":\"a\",\"sobre\":\"x\",\"frase\":\"y z\"}]}", "404 Not Found\r\ncontent-length: 0\r\n\r\n", "502 Bad Gateway\r\ncontent-length: 0\r\n\r\n"] {
+                let (mut c, _) = srv.accept().unwrap();
+                let mut req = String::new();
+                let mut b = [0u8; 4096];
+                while !req.contains("\"excluir\"") && !req.ends_with('}') {
+                    let n = c.read(&mut b).unwrap();
+                    if n == 0 { break; }
+                    req += &String::from_utf8_lossy(&b[..n]);
+                }
+                seen.push(req);
+                let _ = write!(c, "HTTP/1.1 {reply}");
+            }
+            seen
+        });
+        let dir = std::env::temp_dir().join(format!("oc-test-maestro-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::cloud::write_test_join(&dir, &api, "tok123");
+        let ask = || theme_songs(&dir, "perdonar a un padre", &["r1".to_string()], 5);
+        assert_eq!(ask().unwrap(), vec![Theme { id: "a".into(), about: "x".into(), line: "y z".into() }]);
+        assert_eq!(ask(), Ok(vec![]), "un maestro sin esta búsqueda no da error");
+        assert!(ask().is_err());
+        let seen = h.join().unwrap();
+        assert!(seen[0].starts_with("POST /v1/station/songs/significado") && seen[0].contains("Bearer tok123"));
+        assert!(seen[0].contains("perdonar a un padre") && seen[0].contains("\"r1\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_cloud_there_are_no_themes() {
+        let dir = std::env::temp_dir().join("oc-test-sin-maestro");
+        assert_eq!(theme_songs(&dir, "hablando de perdonar", &[], 5), Ok(vec![]));
+    }
 
     #[test]
     fn folds_accents() {

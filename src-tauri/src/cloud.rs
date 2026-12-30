@@ -236,3 +236,10 @@ mod tests {
         assert!(parse_join("hola").is_err());
     }
 }
+
+#[cfg(test)]
+pub(crate) fn write_test_join(data_dir: &Path, api: &str, token: &str) {
+    let j = JoinFile { api: api.into(), token: token.into(), ..Default::default() };
+    std::fs::create_dir_all(path(data_dir).parent().unwrap()).unwrap();
+    std::fs::write(path(data_dir), serde_json::to_string(&j).unwrap()).unwrap();
+}
