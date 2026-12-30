@@ -10,6 +10,7 @@ pub mod graph;
 #[cfg(target_os = "linux")]
 mod alsain;
 pub mod io;
+pub use io::open_reference;
 pub mod live;
 pub mod loader;
 pub mod marks;

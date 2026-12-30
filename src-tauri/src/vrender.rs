@@ -765,7 +765,8 @@ fn file_args(path: &str, at: f64, hw: bool) -> Vec<String> {
 // ------------------------------------------------------------ montaje
 
 struct Renderer {
-    latest: Mutex<(Frame, u64)>,
+    /// Imagen, su número y si es de una cámara
+    latest: Mutex<(Frame, u64, bool)>,
     used: Mutex<Instant>,
     fps: AtomicU32,
 }
@@ -784,7 +785,7 @@ fn renderer(kind: Kind, w: usize, h: usize, fps: u32) -> Arc<Renderer> {
         *r.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
         return r.clone();
     }
-    let r = Arc::new(Renderer { latest: Mutex::new((Arc::new(black(w, h)), 0)), used: Mutex::new(Instant::now()), fps: AtomicU32::new(fps) });
+    let r = Arc::new(Renderer { latest: Mutex::new((Arc::new(black(w, h)), 0, false)), used: Mutex::new(Instant::now()), fps: AtomicU32::new(fps) });
     map.insert((kind, w, h), r.clone());
     let me = r.clone();
     let _ = thread::Builder::new().name("oc-realizador".into()).spawn(move || run(kind, w, h, me));
@@ -814,6 +815,8 @@ struct Work {
     cam_try: Option<Instant>,
     ndi_seq: u64,
     fps: u32,
+    /// Lo último montado viene de una cámara (llega tarde ella sola)
+    en_camara: bool,
 }
 
 impl Work {
@@ -835,10 +838,12 @@ impl Work {
                 self.cam = None;
                 if let Some(r) = crate::ndi::fitted(name, w, h, &mut self.ndi_seq) {
                     self.forget();
+                    self.en_camara = true;
                     return r.map(|px| Arc::new(to_yuv(&px, w, h, 2, 0)));
                 }
             } else if let Some(r) = self.camera(w, h, fps) {
                 self.forget();
+                self.en_camara = true;
                 return r;
             }
             if !s.is_video || s.capture_fallback.as_deref() == Some("none") {
@@ -1034,8 +1039,11 @@ fn run(kind: Kind, w: usize, h: usize, r: Arc<Renderer>) {
         }
         let fps = r.fps.load(Ordering::SeqCst).clamp(1, 60);
         if let Some(s) = current(kind) {
-            if let Some(f) = work.step(&s, kind, w, h, fps) {
+            work.en_camara = false;
+            let f = work.step(&s, kind, w, h, fps);
+            if let Some(f) = f {
                 let mut l = r.latest.lock().unwrap_or_else(|e| e.into_inner());
+                l.2 = work.en_camara;
                 l.0 = f;
                 l.1 += 1;
             }
@@ -1063,13 +1071,15 @@ static FEDS: Mutex<Vec<(u64, std::sync::Weak<AtomicU64>)>> = Mutex::new(Vec::new
 
 /// La imagen de este FFmpeg irá al compás de su sonido (no del reloj): ni la
 /// deriva de la tarjeta ni un corte de audio los separan.
-pub fn follow_audio(args: &mut [String]) -> Fed {
+/// `video`: emisión de vídeo, con la mezcla retrasada por la webcam (src/avsync.rs):
+/// lo que no es una cámara se retrasa igual para que siga encajando.
+pub fn follow_audio(args: &mut [String], video: bool) -> Fed {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let fed: Fed = Arc::default();
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     let mut used = false;
     for a in args.iter_mut().filter(|a| a.contains("/scene?")) {
-        *a = a.replace(SPAWN, &id.to_string());
+        *a = a.replace(SPAWN, &format!("{id}{}", if video { "&av=1" } else { "" }));
         used = true;
     }
     if used {
@@ -1078,6 +1088,25 @@ pub fn follow_audio(args: &mut [String]) -> Fed {
         l.push((id, Arc::downgrade(&fed)));
     }
     fed
+}
+
+/// Retrasa las imágenes que no son de cámara lo mismo que la mezcla.
+#[derive(Default)]
+struct Cola {
+    f: std::collections::VecDeque<(Frame, bool)>,
+}
+impl Cola {
+    fn pasa(&mut self, f: Frame, camara: bool, n: usize) -> Frame {
+        self.f.push_back((f.clone(), camara));
+        while self.f.len() > n + 1 {
+            self.f.pop_front();
+        }
+        if camara {
+            return f;
+        }
+        // De la cámara a otra cosa: el tramo que falta lo llena la cámara (su sonido aún está saliendo)
+        self.f.front().map(|x| x.0.clone()).unwrap_or(f)
+    }
 }
 
 /// Entrada de FFmpeg con la imagen montada, del tamaño y ritmo de la salida.
@@ -1097,7 +1126,7 @@ pub fn ffmpeg_input(now_playing: bool, w: u32, h: u32, fps: u32) -> Result<Vec<S
 
 /// /scene?k=…&w=…&h=…&fps=…&fed=… : fotogramas yuv420p, sin fin. Con `fed`
 /// van al compás del sonido de ese FFmpeg; si no, a ritmo fijo.
-pub fn serve(req: tiny_http::Request, program: bool, w: usize, h: usize, fps: u32, fed: Option<u64>) {
+pub fn serve(req: tiny_http::Request, program: bool, w: usize, h: usize, fps: u32, fed: Option<u64>, av: bool) {
     let fed = fed.and_then(|id| FEDS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.0 == id).map(|f| f.1.clone()));
     let r = renderer(if program { Kind::Program } else { Kind::NowPlaying }, w, h, fps);
     let mut out = req.into_writer();
@@ -1108,6 +1137,7 @@ pub fn serve(req: tiny_http::Request, program: bool, w: usize, h: usize, fps: u3
     let fps = fps.max(1) as f64;
     let begin = Instant::now();
     let mut sent = 0u64;
+    let mut cola = Cola::default();
     loop {
         *r.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
         let due = match &fed {
@@ -1122,7 +1152,11 @@ pub fn serve(req: tiny_http::Request, program: bool, w: usize, h: usize, fps: u3
             thread::sleep(Duration::from_secs_f64((ahead / fps).clamp(0.002, 0.1)));
             continue;
         }
-        let f = r.latest.lock().unwrap_or_else(|e| e.into_inner()).0.clone();
+        let (f, camara) = {
+            let l = r.latest.lock().unwrap_or_else(|e| e.into_inner());
+            (l.0.clone(), l.2)
+        };
+        let f = if av { cola.pasa(f, camara, (crate::avsync::retardo_ms() / 1000.0 * fps).round() as usize) } else { f };
         if out.write_all(&f).and_then(|_| out.flush()).is_err() {
             return;
         }
@@ -1168,6 +1202,19 @@ mod tests {
         assert!((red[0] as i32 - 63).abs() <= 2 && red[5] >= 238, "{red:?}");
         // En BGRA, el mismo rojo.
         assert_eq!(red, to_yuv(&[0u8, 0, 255, 255].repeat(4), 2, 2, 2, 0));
+    }
+
+    #[test]
+    fn la_imagen_que_no_es_camara_espera_a_la_mezcla() {
+        let f = |v: u8| Arc::new(vec![v]);
+        let mut c = Cola::default();
+        let mut pasa = |v, cam, n| c.pasa(f(v), cam, n)[0];
+        assert_eq!([pasa(1, false, 0), pasa(2, false, 0)], [1, 2]);
+        // Dos imágenes de retardo
+        assert_eq!([pasa(3, false, 2), pasa(4, false, 2), pasa(5, false, 2), pasa(6, false, 2)], [2, 2, 3, 4]);
+        // La cámara sale al momento; al volver, primero lo que quedaba de ella
+        assert_eq!([pasa(7, true, 2), pasa(8, true, 2), pasa(9, false, 2), pasa(10, false, 2), pasa(11, false, 2)], [7, 8, 7, 8, 9]);
+        assert_eq!(pasa(12, false, 0), 12);
     }
 
     #[test]

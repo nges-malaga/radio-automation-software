@@ -39,7 +39,7 @@ function useDraft<T>(saved: T, onChange: (v: T) => void) {
   };
 }
 
-function Slider({
+export function Slider({
   text,
   help,
   min,

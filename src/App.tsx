@@ -75,7 +75,7 @@ import type {
   StreamMeta,
   StreamStatus,
 } from "./types";
-import { DEFAULT_ENERGY_CURVE, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
+import { DEFAULT_ENERGY_CURVE, AVSYNC_DEFAULT, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
 import { LIVE_CHECK_REPEAT_MS, firstAsk, nextAsk } from "./livecheck";
 import { moveRow, posToRow, rowToPos } from "./rowpos";
@@ -3390,6 +3390,41 @@ export default function App() {
       screen: settings.videoScreen,
     });
   }, [settings.video, settings.videoScreen]);
+  // Sincronía webcam: la mezcla se retrasa solo en las salidas de vídeo.
+  const avSuave = useRef(true);
+  const av = settings.avSync;
+  useEffect(() => {
+    const s = { ...AVSYNC_DEFAULT, ...(settingsRef.current.avSync ?? {}) };
+    const suave = avSuave.current;
+    avSuave.current = false;
+    void invoke("avsync_config", { cfg: { enabled: s.enabled, micId: s.micId, measuredMs: s.measuredMs, trimMs: s.trimMs }, suave }).catch(() => undefined);
+  }, [av?.enabled, av?.micId, av?.measuredMs, av?.trimMs]);
+  const midePorWebcam = useCallback(
+    async (secs: number, suave: boolean) => {
+      const micId = settingsRef.current.avSync?.micId ?? "";
+      const m = await invoke<{ ms: number; confianza: number }>("avsync_measure", { micId, secs });
+      const cur = { ...AVSYNC_DEFAULT, ...(settingsRef.current.avSync ?? {}) };
+      if (cur.micId !== micId) throw new Error("Has cambiado de micrófono mientras medía: repite");
+      // En automático, unos pocos ms no merecen mover nada.
+      const measuredMs = suave && Math.abs(m.ms - cur.measuredMs) < 8 ? cur.measuredMs : Math.round(m.ms);
+      if (suave && !(cur.enabled && cur.auto)) return m;
+      avSuave.current = suave && measuredMs !== cur.measuredMs;
+      updateSettings({ ...settingsRef.current, avSync: { ...cur, enabled: suave ? cur.enabled : true, measuredMs, lastAt: Date.now(), confidence: m.confianza } });
+      return m;
+    },
+    [updateSettings],
+  );
+  const avAuto = !!av?.enabled && !!av.auto && !!av.micId && videoStreamRunning;
+  useEffect(() => {
+    if (!avAuto) return;
+    const pide = () => void midePorWebcam(45, true).catch(() => undefined);
+    const primero = window.setTimeout(pide, 60_000);
+    const cada = window.setInterval(pide, Math.max(5, av?.everyMin ?? 10) * 60_000);
+    return () => {
+      window.clearTimeout(primero);
+      window.clearInterval(cada);
+    };
+  }, [avAuto, av?.everyMin, midePorWebcam]);
   const localVideoDone = useRef(false);
   useEffect(() => {
     if (!mixer) return;
@@ -4747,6 +4782,7 @@ export default function App() {
       p?.setVolume(v);
       if (p instanceof NativePlayer) mixerRef.current?.setMasterVolume(v);
     },
+    avsyncMeasure: () => midePorWebcam(30, false),
     liveGain: (key: string, db: number) => {
       mixerRef.current?.setLiveGain(key, db);
       const p = playerRef.current;

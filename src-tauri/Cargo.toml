@@ -29,6 +29,7 @@ symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "a
 ebur128-stream = "0.2"
 ureq = "2"
 rubato = "0.16"
+rustfft = "6"
 cpal = "0.16"
 rtrb = "0.3"
 tiny_http = "0.12"

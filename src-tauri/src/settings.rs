@@ -288,6 +288,8 @@ pub struct Settings {
     pub vu_source: String,
     /// Ventana de video de la emision
     pub video_screen: VideoScreenSettings,
+    /// Sincronía de la mezcla con la webcam en el vídeo; la lleva la interfaz (avsync.rs)
+    pub av_sync: serde_json::Value,
     /// Ancho del panel de musica (px); 0 = automatico
     pub left_panel_width: f64,
     /// Chat de NGRADIO
@@ -1348,6 +1350,7 @@ impl Default for Settings {
             block_layout: serde_json::Value::Null,
             vu_source: "master".into(),
             video_screen: VideoScreenSettings::default(),
+            av_sync: serde_json::Value::Null,
             left_panel_width: 0.0,
             chat: ChatSettings::default(),
             audio_engine: "web".to_string(),

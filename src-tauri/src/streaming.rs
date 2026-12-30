@@ -155,6 +155,8 @@ struct StreamProcess {
     /// SRT en modo listener: puede pasar horas esperando a que llame un
     /// receptor sin avanzar, y eso no es estar colgado.
     waits_for_caller: bool,
+    /// Emisión de vídeo: la mezcla va retrasada para encajar con la webcam
+    retardo: Option<crate::avsync::Retardo>,
     /// Marcas de sincronía hacia StreamCore (salidas FLAC con ello activado)
     sync: Option<Arc<crate::syncmarks::SyncOut>>,
 }
@@ -1358,9 +1360,10 @@ fn spawn_process_ex(
     let listener_flag = srt_listener_args(&args);
     // Cada arranque es una conexión nueva (las marcas cuentan desde cero).
     let sync = if wants_audio { crate::syncmarks::attach(&id, &mut args) } else { None };
+    let es_video = matches!(kind, "rtmp" | "whip");
     // Vídeo directo: la imagen va al compás del sonido que recibe este FFmpeg.
     let fed = if wants_audio && ndi_out.is_none() {
-        crate::vrender::follow_audio(&mut args)
+        crate::vrender::follow_audio(&mut args, es_video)
     } else {
         Default::default()
     };
@@ -1540,6 +1543,7 @@ fn spawn_process_ex(
         warned_full: false,
         fed,
         lost_bytes: 0,
+        retardo: es_video.then(Default::default),
         waits_for_caller,
         sync,
     });
@@ -3423,6 +3427,43 @@ mod tests {
         assert!(args.iter().rposition(|a| a == "-i").unwrap() < i);
     }
 
+    /// Con FFmpeg de verdad: la misma mezcla sale retrasada por el vídeo y tal cual por SRT/Icecast.
+    #[test]
+    fn la_webcam_retrasa_el_video_y_no_el_srt() {
+        let ff = PathBuf::from("ffmpeg");
+        if Command::new(&ff).arg("-version").output().is_err() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("miradio-avsync-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = |enabled| crate::avsync::Cfg { enabled, mic_id: "x".into(), measured_ms: 150.0, trim_ms: 50.0 };
+        crate::avsync::avsync_config(cfg(true), true);
+        let shared = Arc::new(Mutex::new(EngineInner::default()));
+        let args = |n: &str| -> Vec<String> {
+            ["-hide_banner", "-loglevel", "warning", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-f", "s16le", dir.join(n).to_str().unwrap()].iter().map(|s| s.to_string()).collect()
+        };
+        {
+            let mut inner = shared.lock().unwrap();
+            for kind in ["rtmp", "whip", "icecast"] {
+                spawn_process(&mut inner, &shared, &ff, args(kind), kind.into(), kind.into(), kind, true, None).unwrap();
+            }
+        }
+        // 2 s con un golpe en el segundo 0,5
+        for k in 0..100 {
+            let v: i16 = if k == 25 { 9000 } else { 0 };
+            push_pcm(&shared, &v.to_le_bytes().repeat(960 * 2)).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        stop_all(&mut shared.lock().unwrap());
+        crate::avsync::avsync_config(cfg(false), true);
+        std::thread::sleep(Duration::from_millis(500));
+        let golpe = |n: &str| std::fs::read(dir.join(n)).unwrap().chunks_exact(4).position(|f| f != [0; 4]).map(|p| p as f64 / 48.0);
+        let r = (golpe("icecast"), golpe("rtmp"), golpe("whip"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(r, (Some(500.0), Some(700.0), Some(700.0)));
+    }
+
     fn lavfi(secs: u32) -> Vec<String> {
         ["-hide_banner", "-loglevel", "warning", "-re", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=10", "-t", &secs.to_string(), "-f", "null", "-"]
             .iter()
@@ -3521,6 +3562,7 @@ fn push_pcm(shared: &Arc<Mutex<EngineInner>>, data: &[u8]) -> Result<(), String>
     crate::liverec::feed(data);
     crate::archive::feed(data);
     crate::aidj::feed(data);
+    crate::avsync::feed(data);
     let mut inner = shared
         .lock()
         .map_err(|_| "El motor de emisión no responde".to_string())?;
@@ -3533,7 +3575,10 @@ fn push_pcm(shared: &Arc<Mutex<EngineInner>>, data: &[u8]) -> Result<(), String>
         }
         let dead = process.failed.load(Ordering::SeqCst);
         let result = match process.tx.as_ref() {
-            Some(tx) if !dead => tx.try_send(data.to_vec()),
+            Some(tx) if !dead => tx.try_send(match process.retardo.as_mut() {
+                Some(r) => r.pasa(data),
+                None => data.to_vec(),
+            }),
             _ => Err(TrySendError::Disconnected(Vec::new())),
         };
         match result {

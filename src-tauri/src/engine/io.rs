@@ -685,6 +685,18 @@ fn opener(card: &str, id: &str) -> Option<Opener> {
     find_input(id).map(|(d, asio)| Opener::Cpal(d, asio))
 }
 
+/// Abre una entrada solo para escucharla y medir (no llega a la consola).
+pub fn open_reference<P>(id: &str, push: P, failed: Arc<AtomicBool>) -> Result<(Box<dyn std::any::Any>, u32), String>
+where
+    P: FnMut(&[f32], usize) + Send + 'static,
+{
+    match opener(&input_card(id), id).ok_or("El micrófono de la webcam no aparece: mira que esté conectada")? {
+        Opener::Cpal(device, asio) => open_input_raw(&device, asio, push, failed).map(|(s, r)| (Box::new(s) as Box<dyn std::any::Any>, r)),
+        #[cfg(target_os = "linux")]
+        Opener::Alsa(src) => super::alsain::open(&src, low_latency(), push, failed).map(|(s, r)| (Box::new(s) as Box<dyn std::any::Any>, r)),
+    }
+}
+
 /// Una tarjeta de entrada abierta.
 struct InCard {
     opened: Opened,

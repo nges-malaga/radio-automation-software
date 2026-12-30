@@ -24,11 +24,12 @@ import { diffSettings } from "./settingsPatch";
 import { MandoTabsCtx } from "./platform";
 import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
+import { SyncPanel } from "./components/SyncPanel";
 import { CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
-import type { MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
-import { busOutputs, NET_INPUT_PREFIX } from "./types";
+import type { AvSyncSettings, MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
+import { AVSYNC_DEFAULT, avSyncDelay, busOutputs, NET_INPUT_PREFIX } from "./types";
 import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 import { MatchMics } from "./components/MatchMics";
@@ -1577,6 +1578,8 @@ function MixerBoard({
             isMonitor={s.monitorBusId === bus.id}
             isNative={isNative}
             latency={pluginLatency(bus.plugins, lat)}
+            avSync={s.avSync}
+            onAvSync={(p) => commit({ ...s, avSync: { ...AVSYNC_DEFAULT, ...(s.avSync ?? {}), ...p } })}
             onPatch={(patch) => patchBus(bus.id, patch)}
             onRemove={() => removeBus(bus.id)}
           />
@@ -2229,6 +2232,8 @@ function BusStrip({
   isNative,
   latency,
   isMonitor,
+  avSync,
+  onAvSync,
   onPatch,
   onRemove,
 }: {
@@ -2240,10 +2245,12 @@ function BusStrip({
   /** Latencia de sus plugins (muestras) */
   latency: number;
   isMonitor: boolean;
+  avSync?: AvSyncSettings | null;
+  onAvSync: (patch: Partial<AvSyncSettings>) => void;
   onPatch: (patch: Partial<MixerBus>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "max" | "vst" | "io">("");
+  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "max" | "vst" | "io" | "sync">("");
   const close = useCallback(() => setPop(""), []);
   const out = bus.outputDeviceId || "default";
   const extras = bus.extraOutputIds ?? [];
@@ -2331,6 +2338,21 @@ function BusStrip({
         <Pop open={pop === "max"} onClose={close} wide>
           <MaximizerPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />
         </Pop>
+        {isNative && allOuts.includes("streaming") && (
+          <>
+            <button
+              type="button"
+              className={`mx-slot ${avSync?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+              title="Sincronía webcam: retrasa la mezcla solo en las salidas de vídeo (clic para ajustar)"
+              onClick={() => setPop(pop === "sync" ? "" : "sync")}
+            >
+              {avSync?.enabled ? `Webcam +${Math.round(avSyncDelay(avSync))} ms` : "Sinc. webcam"}
+            </button>
+            <Pop open={pop === "sync"} onClose={close} wide>
+              <SyncPanel value={avSync} inputs={inputs} onChange={onAvSync} />
+            </Pop>
+          </>
+        )}
         {isNative && latency > 0 && (
           <div className="mx-lat mx-lat-libre" title="Latencia de los plugins de este bus: retrasa por igual todo lo que pasa por él.">
             <span className="mx-lat-val">{ms(latency)}</span>

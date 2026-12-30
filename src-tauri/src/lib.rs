@@ -39,6 +39,7 @@ pub mod nowplaying;
 pub mod notify;
 pub mod streaming;
 mod srtoffer;
+mod avsync;
 mod permiso;
 mod relayoffer;
 pub mod update;
@@ -431,6 +432,8 @@ pub fn run() {
             archive::archive_replay,
             relayoffer::relay_offer,
             permiso::emision_ya,
+            avsync::avsync_config,
+            avsync::avsync_measure,
             permiso::emision_equipo,
             permiso::emision_comprueba,
             liverec::liverec_stop,

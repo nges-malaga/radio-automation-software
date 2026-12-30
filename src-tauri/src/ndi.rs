@@ -1129,7 +1129,7 @@ fn serve(req: tiny_http::Request) {
         let h = query_num(&url, "h").unwrap_or(720).clamp(16, 4320) & !1;
         let fps = query_num(&url, "fps").unwrap_or(25).clamp(1, 60) as u32;
         let fed = query_num(&url, "fed").map(|v| v as u64);
-        crate::vrender::serve(req, url.contains("k=program"), w, h, fps, fed);
+        crate::vrender::serve(req, url.contains("k=program"), w, h, fps, fed, url.contains("&av=1"));
         return;
     }
     if url.starts_with("/np") {

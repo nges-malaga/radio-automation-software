@@ -2534,6 +2534,7 @@ dependencies = [
  "percent-encoding",
  "rtrb",
  "rubato",
+ "rustfft",
  "serde",
  "serde_json",
  "sha1",

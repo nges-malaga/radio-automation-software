@@ -697,6 +697,25 @@ export function busOutputs(bus: Pick<MixerBus, "outputDeviceId" | "extraOutputId
   return out;
 }
 
+/** Sincronía webcam (plugin de la consola): solo afecta a las salidas de vídeo. */
+export interface AvSyncSettings {
+  enabled: boolean;
+  /** Entrada de audio de la webcam: referencia, nunca sale al aire */
+  micId: string;
+  /** Lo medido (ms) */
+  measuredMs: number;
+  /** Ajuste fino a mano (ms) */
+  trimMs: number;
+  auto: boolean;
+  everyMin: number;
+  /** Última medida buena (ms de época) y su confianza 0..1 */
+  lastAt: number;
+  confidence: number;
+}
+export const AVSYNC_DEFAULT: AvSyncSettings = { enabled: false, micId: "", measuredMs: 0, trimMs: 0, auto: false, everyMin: 10, lastAt: 0, confidence: 0 };
+export const AVSYNC_MAX_MS = 2000;
+export const avSyncDelay = (s: Pick<AvSyncSettings, "measuredMs" | "trimMs">) => Math.max(0, Math.min(AVSYNC_MAX_MS, s.measuredMs + s.trimMs));
+
 export type VideoInputKind = "file" | "rtmp" | "ndi" | "capture";
 export type VideoOutputKind = "screen" | "decklink" | "ndi" | "rtmp" | "whip";
 
@@ -1290,6 +1309,8 @@ export interface Settings {
   /** El VU de la pantalla principal mide la salida general o la de streaming */
   vuSource: "master" | "streaming";
   videoScreen: VideoScreenSettings;
+  /** Retraso de la mezcla en las emisiones de vídeo para que cuadre con la webcam */
+  avSync?: AvSyncSettings | null;
   /** Plugins VST3: carpetas extra y plugins ocultos en el selector */
   vst?: { extraFolders: string[]; hidden: string[] };
   /** Ancho del panel de musica (px); 0 = automatico */
