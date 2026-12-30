@@ -858,6 +858,8 @@ export interface IcecastStream {
   syncMarks?: boolean;
   /** Dirección de StreamCore (https://…) */
   syncUrl?: string;
+  /** Por dónde van las marcas: la nube se las pasa a StreamCore, o directas (vacío: directas si hay dirección) */
+  syncVia?: "cloud" | "direct";
   /** Clave de marcas de StreamCore */
   syncToken?: string;
 }

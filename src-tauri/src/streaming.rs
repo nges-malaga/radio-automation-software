@@ -412,7 +412,12 @@ pub fn stream_start(
         // Marcas: FLAC por Icecast o PCM por SRT (las dos cuentan muestras exactas).
         let sync_codec = if is_srt(stream) { stream.codec.eq_ignore_ascii_case("pcm") } else { stream.codec.eq_ignore_ascii_case("flac") };
         let sync_on = sync_codec && stream.sync_marks;
-        crate::syncmarks::configure(&id, if sync_on { &stream.sync_url } else { "" }, &stream.sync_token);
+        let (sync_to, sync_key) = if sync_on {
+            crate::syncmarks::destino(&stream.sync_via, &stream.sync_url, &stream.sync_token, crate::cloud::read_join(&app.state::<crate::AppState>().data_dir).map(|j| (j.api, j.token)))
+        } else {
+            Default::default()
+        };
+        crate::syncmarks::configure(&id, &sync_to, &sync_key);
         // SRT también va como "icecast" (el grupo de audio), solo cambia la salida.
         match audio_stream_args(stream) {
             Ok(args) => {
@@ -3023,6 +3028,7 @@ mod tests {
             stats: None,
             sync_marks: false,
             sync_url: String::new(),
+            sync_via: String::new(),
             sync_token: String::new(),
         }
     }

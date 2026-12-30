@@ -20,10 +20,22 @@ static CFG: Mutex<Option<HashMap<String, (String, String)>>> = Mutex::new(None);
 /// Estado de envío para que la interfaz lo enseñe: id → (ok, mensaje)
 static STATUS: Mutex<Option<HashMap<String, (bool, String)>>> = Mutex::new(None);
 
+/// A dónde van las marcas: a StreamCore a través de la nube (con el alta de
+/// este equipo, sin saber la clave de StreamCore) o directas. Con `via` vacío
+/// (ajustes de antes) siguen directas si hay dirección puesta.
+pub fn destino(via: &str, url: &str, token: &str, join: Option<(String, String)>) -> (String, String) {
+    let url = url.trim().trim_end_matches('/');
+    if via == "cloud" || (via.is_empty() && url.is_empty()) {
+        return join.map(|(api, t)| (format!("{}/v1/node/streamcore/marcas", api.trim().trim_end_matches('/')), t)).unwrap_or_default();
+    }
+    if url.is_empty() { Default::default() } else { (format!("{url}/api/sync/marks"), token.trim().to_string()) }
+}
+
+/// `url`: dirección completa a la que se mandan (vacía = no se mandan).
 pub fn configure(process_id: &str, url: &str, token: &str) {
     let mut g = CFG.lock().unwrap_or_else(|e| e.into_inner());
     let m = g.get_or_insert_with(HashMap::new);
-    let url = url.trim().trim_end_matches('/');
+    let url = url.trim();
     if url.is_empty() {
         m.remove(process_id);
     } else {
@@ -109,7 +121,7 @@ fn sender(out: std::sync::Weak<SyncOut>, pid: String, url: String, token: String
         .timeout_read(Duration::from_secs(15))
         .user_agent(concat!("OmniCaster/", env!("CARGO_PKG_VERSION")))
         .build();
-    let endpoint = format!("{url}/api/sync/marks");
+    let nube = url.ends_with("/v1/node/streamcore/marcas");
     loop {
         std::thread::sleep(Duration::from_secs(2));
         let Some(o) = out.upgrade() else { return };
@@ -124,7 +136,7 @@ fn sender(out: std::sync::Weak<SyncOut>, pid: String, url: String, token: String
         let session = o.session.clone();
         drop(o);
         let r = agent
-            .post(&endpoint)
+            .post(&url)
             .set("Authorization", &format!("Bearer {token}"))
             .set("Content-Type", "application/json")
             .send_string(&body.to_string());
@@ -135,10 +147,15 @@ fn sender(out: std::sync::Weak<SyncOut>, pid: String, url: String, token: String
                     let n = batch.len().min(q.len());
                     q.drain(..n);
                 }
-                set_status(&pid, true, format!("Marcas enviadas (conexión {session})"));
+                set_status(&pid, true, format!("Marcas enviadas{} (conexión {session})", if nube { " por la nube" } else { "" }));
+            }
+            // La nube explica qué pasa (falta la clave, StreamCore no contesta…)
+            Err(ureq::Error::Status(c, r)) if nube => {
+                let why = r.into_string().ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["error"].as_str().map(str::to_string));
+                set_status(&pid, false, why.unwrap_or_else(|| format!("La nube respondió {c}")));
             }
             Err(ureq::Error::Status(c, _)) => set_status(&pid, false, format!("StreamCore respondió {c}{}", if c == 401 || c == 403 { ": revisa la clave" } else { "" })),
-            Err(e) => set_status(&pid, false, format!("Sin conexión con StreamCore ({e})")),
+            Err(e) => set_status(&pid, false, format!("Sin conexión con {} ({e})", if nube { "la nube" } else { "StreamCore" })),
         }
     }
 }
@@ -151,6 +168,20 @@ pub fn syncmarks_status() -> HashMap<String, (bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn destino_de_las_marcas() {
+        let j = || Some(("https://cloud.example.com/".to_string(), "alta".to_string()));
+        let nube = ("https://cloud.example.com/v1/node/streamcore/marcas".to_string(), "alta".to_string());
+        let directo = ("https://sc.example.com/api/sync/marks".to_string(), "k".to_string());
+        assert_eq!(destino("cloud", "https://sc.example.com", "k", j()), nube);
+        assert_eq!(destino("", "", "", j()), nube);
+        // Ajustes de antes: directas, como estaban
+        assert_eq!(destino("", "https://sc.example.com/", " k ", j()), directo);
+        assert_eq!(destino("direct", "https://sc.example.com/", "k", None), directo);
+        assert_eq!(destino("cloud", "https://sc.example.com", "k", None).0, "");
+        assert_eq!(destino("direct", "", "k", j()).0, "");
+    }
 
     #[test]
     fn attach_and_convert() {

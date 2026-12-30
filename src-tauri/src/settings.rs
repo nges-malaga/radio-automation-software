@@ -1184,6 +1184,8 @@ pub struct IcecastStream {
     pub sync_marks: bool,
     /// Dirección de StreamCore (https://…), sin /api
     pub sync_url: String,
+    /// "cloud" (la nube las pasa a StreamCore) | "direct" | "" (ajustes de antes)
+    pub sync_via: String,
     /// Clave de marcas de StreamCore (Panel › Integraciones)
     pub sync_token: String,
 }
@@ -1194,6 +1196,7 @@ impl Default for IcecastStream {
             stats: None,
             sync_marks: false,
             sync_url: String::new(),
+            sync_via: String::new(),
             sync_token: String::new(),
             id: String::new(),
             protocol: "icecast".to_string(),

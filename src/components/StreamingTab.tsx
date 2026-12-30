@@ -17,6 +17,7 @@ import { listVideoCaptureDevices } from "../api";
 import { MonitorThumb } from "./MonitorThumb";
 import { Help } from "./Help";
 import { NetInputsFields } from "./NetInputsFields";
+import { cloudGet } from "../cloud";
 
 interface Props {
   settings: Settings;
@@ -1784,6 +1785,13 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
     const t = window.setInterval(read, 3000);
     return () => window.clearInterval(t);
   }, [stream.syncMarks, stream.id]);
+  // Ajustes de antes (con dirección puesta) siguen directos hasta que se cambie
+  const via = stream.syncVia ?? (stream.syncUrl?.trim() ? "direct" : "cloud");
+  const [joined, setJoined] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!stream.syncMarks || via !== "cloud") return;
+    void cloudGet().then((j) => setJoined(!!j)).catch(() => undefined);
+  }, [stream.syncMarks, via]);
   return (
     <div className="field stream-wide">
       <label className="check-field">
@@ -1793,11 +1801,28 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
           Manda a StreamCore, con cada canción, la muestra exacta de esta conexión en la que empieza y en qué segundo va
           (FLAC por Icecast, o PCM por SRT hacia la entrada SRT de StreamCore).
           StreamCore la sitúa en su HLS y la web/app puede llevar la letra sincronizada aunque el oyente vaya con retraso
-          o rebobine. No toca el audio. Solo con el motor nativo. La clave es la de metadatos de StreamCore
-          (METADATA_TOKEN, la misma que usa RadioBOSS para los títulos). Se aplica al reiniciar la emisión.
+          o rebobine. No toca el audio. Solo con el motor nativo. Se aplica al reiniciar la emisión.
         </Help>
       </label>
       {stream.syncMarks && (
+        <label className="field" style={{ marginTop: 6 }}>
+          <span className="field-label">
+            Enviar{" "}
+            <Help>
+              A través de OmniCaster Cloud: la nube se las pasa a StreamCore, y este equipo no necesita la clave de StreamCore
+              (se pone una vez, en el panel de Cloud › Señal). Directamente: este equipo habla con StreamCore, con su clave.
+            </Help>
+          </span>
+          <select value={via} onChange={(e) => onChange({ syncVia: e.target.value as "cloud" | "direct" })}>
+            <option value="cloud">A través de OmniCaster Cloud</option>
+            <option value="direct">Directamente a StreamCore</option>
+          </select>
+          {via === "cloud" && joined === false && (
+            <span className="hint" style={{ color: "#e74c3c" }}>Este equipo no está unido a Cloud (Ajustes › Nube): no se mandan.</span>
+          )}
+        </label>
+      )}
+      {stream.syncMarks && via === "direct" && (
         <div className="grid2" style={{ marginTop: 6 }}>
           <label className="field">
             <span className="field-label">
