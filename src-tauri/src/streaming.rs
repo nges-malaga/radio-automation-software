@@ -226,6 +226,52 @@ pub struct StreamOutputStatus {
     pub stats: Option<String>,
 }
 
+/// Espera a que la nube le dé la antena a este equipo: no es un error.
+fn waiting_output(id: &str, name: &str, kind: &str) -> StreamOutputStatus {
+    StreamOutputStatus { state: "waiting".to_string(), error: None, ..failed_output(id, name, kind, String::new()) }
+}
+
+/// ¿De verdad está saliendo alguna de estas (FFmpeg avanza, no solo lo intenta)?
+/// Con audio entre ellas manda el audio.
+pub fn saliendo(state: &StreamingState, ids: &[String]) -> bool {
+    let audio = ids.iter().any(|i| i.starts_with("icecast:"));
+    let Ok(inner) = state.inner.lock() else { return false };
+    inner.processes.iter().any(|p| {
+        p.alive
+            && ids.contains(&p.id)
+            && (!audio || p.kind == "icecast")
+            && p.progress.lock().map(|g| g.seen && g.at.elapsed() < Duration::from_secs(10)).unwrap_or(false)
+    })
+}
+
+/// Pierden la antena: se paran ya y quedan esperando.
+pub fn pon_en_espera(state: &StreamingState, ids: &[String]) {
+    let Ok(mut inner) = state.inner.lock() else { return };
+    for id in ids {
+        let Some((name, kind)) = inner
+            .processes
+            .iter()
+            .find(|p| p.id == *id)
+            .map(|p| (p.name.clone(), p.kind.clone()))
+            .or_else(|| inner.failed_outputs.iter().find(|o| o.id == *id).map(|o| (o.name.clone(), o.kind.clone())))
+        else {
+            continue;
+        };
+        stop_group(&mut inner, &grupo_de(id));
+        inner.failed_outputs.push(waiting_output(id, &name, &kind));
+    }
+    inner.last_error = None;
+}
+
+/// «icecast:x» → «stream:x»; «video:x» → «output:x».
+fn grupo_de(id: &str) -> String {
+    match id.split_once(':') {
+        Some(("icecast", x)) => format!("stream:{x}"),
+        Some((_, x)) => format!("output:{x}"),
+        None => id.to_string(),
+    }
+}
+
 fn failed_output(id: &str, name: &str, kind: &str, error: String) -> StreamOutputStatus {
     StreamOutputStatus {
         id: id.to_string(),
@@ -318,6 +364,26 @@ pub fn stream_start(
     let want_rtmp = group == "video" || group == "all" || only_output.is_some();
     let want_local = group == "local";
     let want_video = want_rtmp || want_local;
+    // Las salidas cuya dirección da la nube: se piden, y salen las que ya la tengan.
+    let mut piden: Vec<String> = Vec::new();
+    if want_audio {
+        piden.extend(settings.streaming.icecast.iter().filter(|s| s.enabled && s.via_cloud && only_stream.as_ref().map(|id| *id == s.id).unwrap_or(true)).map(|s| format!("icecast:{}", s.id)));
+    }
+    if want_rtmp && settings.video.enabled {
+        piden.extend(
+            settings
+                .video
+                .outputs
+                .iter()
+                .filter(|o| o.enabled && o.via_cloud && o.kind == "rtmp")
+                .filter(|o| match &only_output {
+                    Some(id) => o.id == *id,
+                    None => !o.only_live || settings.live_mode,
+                })
+                .map(|o| format!("video:{}", o.id)),
+        );
+    }
+    crate::permiso::cambia(|id| en_grupo_nube(id, group), piden);
     let ffmpeg = find_ffmpeg(&app)
         .or_else(|| {
             find_ndi_ffmpeg(&app, &settings.video.ndi_ffmpeg_path)
@@ -409,6 +475,17 @@ pub fn stream_start(
         };
         let output_id = id.clone();
         let output_name = name.clone();
+        let con_nube;
+        let stream = if stream.via_cloud {
+            let Some(a) = crate::permiso::datos().and_then(|d| d.audio) else {
+                inner.failed_outputs.push(waiting_output(&id, &name, "icecast"));
+                continue;
+            };
+            con_nube = con_datos(stream, a);
+            &con_nube
+        } else {
+            stream
+        };
         // Marcas: FLAC por Icecast o PCM por SRT (las dos cuentan muestras exactas).
         let sync_codec = if is_srt(stream) { stream.codec.eq_ignore_ascii_case("pcm") } else { stream.codec.eq_ignore_ascii_case("flac") };
         let sync_on = sync_codec && stream.sync_marks;
@@ -479,6 +556,17 @@ pub fn stream_start(
                 output.name.clone()
             };
             let kind = output.kind.clone();
+            let con_nube;
+            let output = if output.via_cloud && kind == "rtmp" {
+                let Some(v) = crate::permiso::datos().and_then(|d| d.video) else {
+                    inner.failed_outputs.push(waiting_output(&id, &name, &kind));
+                    continue;
+                };
+                con_nube = VideoOutput { source: v.url, ..output.clone() };
+                &con_nube
+            } else {
+                output
+            };
             let video_choice = output.video_input_id.trim();
             // "" y "program" emiten la ventana de programa (lo que suena).
             // "nowplaying": la ventana que siempre enseña lo que suena (sin camaras).
@@ -896,6 +984,7 @@ pub fn stream_start(
 #[tauri::command]
 pub fn stream_stop(state: State<StreamingState>, group: Option<String>) -> StreamStatus {
     crate::perflog::note(&format!("Emisión: el panel pide parar «{}»", group.as_deref().unwrap_or("all")));
+    crate::permiso::cambia(|id| en_grupo_nube(id, group.as_deref().unwrap_or("all")), Vec::new());
     let mut inner = match state.inner.lock() {
         Ok(inner) => inner,
         Err(_) => return empty_status(None, Some("El motor de emisión no responde".to_string())),
@@ -1111,7 +1200,12 @@ fn status_from(inner: &mut EngineInner) -> StreamStatus {
             }
         })
         .collect();
-    outputs.extend(inner.failed_outputs.iter().cloned());
+    outputs.extend(inner.failed_outputs.iter().cloned().map(|mut o| {
+        if o.state == "waiting" {
+            o.stats = Some(crate::permiso::motivo());
+        }
+        o
+    }));
     StreamStatus {
         running: outputs.iter().any(|output| output.running && !is_local_kind(&output.kind)),
         local_running: outputs.iter().any(|output| output.running && is_local_kind(&output.kind)),
@@ -1619,6 +1713,11 @@ fn in_group_id(id: &str, kind: &str, group: &str) -> bool {
     }
 }
 
+/// ¿Toca esta orden a una salida con la dirección de la nube? (audio o RTMP)
+fn en_grupo_nube(id: &str, group: &str) -> bool {
+    in_group_id(id, if id.starts_with("icecast:") { "icecast" } else { "rtmp" }, group)
+}
+
 fn in_group(kind: &str, group: &str) -> bool {
     match group {
         "audio" => kind == "icecast",
@@ -1931,6 +2030,21 @@ fn parse_ndi_sources(output: &str) -> Vec<String> {
 /// ¿Son los argumentos de un SRT en modo listener (espera a que llamen)?
 fn srt_listener_args(args: &[String]) -> bool {
     args.iter().any(|a| a.starts_with("srt://") && a.contains("mode=listener"))
+}
+
+/// La salida con el servidor que ha dado la nube.
+fn con_datos(stream: &IcecastStream, a: crate::permiso::Audio) -> IcecastStream {
+    IcecastStream {
+        protocol: "srt".into(),
+        srt_mode: "caller".into(),
+        srt_latency_ms: a.latency_ms,
+        srt_passphrase: a.passphrase,
+        srt_stream_id: String::new(),
+        host: a.host,
+        port: a.port,
+        sync_via: "cloud".into(),
+        ..stream.clone()
+    }
 }
 
 fn is_srt(stream: &IcecastStream) -> bool {
@@ -3029,6 +3143,7 @@ mod tests {
             sync_marks: false,
             sync_url: String::new(),
             sync_via: String::new(),
+            via_cloud: false,
             sync_token: String::new(),
         }
     }
@@ -3219,6 +3334,30 @@ mod tests {
         let sanitized = sanitize_error("WHIP timeout https://algo.restream.io/whip?token=re_secreto123");
         assert!(!sanitized.contains("re_secreto123"), "{sanitized}");
         assert!(sanitized.contains("https://algo.restream.io/whip?***"), "{sanitized}");
+    }
+
+    #[test]
+    fn la_nube_solo_toca_sus_salidas() {
+        assert!(en_grupo_nube("icecast:a", "audio") && en_grupo_nube("icecast:a", "all") && en_grupo_nube("icecast:a", "stream:a"));
+        assert!(!en_grupo_nube("icecast:a", "video") && !en_grupo_nube("icecast:a", "stream:b") && !en_grupo_nube("icecast:a", "local"));
+        assert!(en_grupo_nube("video:b", "video") && en_grupo_nube("video:b", "output:b") && !en_grupo_nube("video:b", "audio") && !en_grupo_nube("video:b", "local"));
+        assert_eq!((grupo_de("icecast:a"), grupo_de("video:b")), ("stream:a".into(), "output:b".into()));
+        let s = IcecastStream { codec: "pcm".into(), via_cloud: true, sample_rate: 48000, channels: 2, ..Default::default() };
+        let c = con_datos(&s, crate::permiso::Audio { host: "1.2.3.4".into(), port: 9710, passphrase: "clave-de-prueba".into(), latency_ms: 700 });
+        let args = audio_stream_args(&c).unwrap().join(" ");
+        assert!(args.contains("srt://1.2.3.4:9710") && args.contains("mode=caller") && args.contains("clave-de-prueba"), "{args}");
+    }
+
+    #[test]
+    fn perder_la_antena_para_y_deja_en_espera() {
+        let st = StreamingState::default();
+        st.inner.lock().unwrap().failed_outputs.push(failed_output("icecast:a", "Emisión", "icecast", "x".into()));
+        st.inner.lock().unwrap().failed_outputs.push(failed_output("icecast:b", "Otra", "icecast", "y".into()));
+        pon_en_espera(&st, &["icecast:a".into(), "video:nada".into()]);
+        let s = status_from(&mut st.inner.lock().unwrap());
+        let ve: Vec<_> = s.outputs.iter().map(|o| (o.id.as_str(), o.state.as_str(), o.running)).collect();
+        assert_eq!(ve, [("icecast:b", "error", false), ("icecast:a", "waiting", false)]);
+        assert!(!s.running && s.outputs[1].stats.is_some());
     }
 
     #[test]

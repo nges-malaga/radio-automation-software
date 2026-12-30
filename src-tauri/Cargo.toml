@@ -1,6 +1,6 @@
 [package]
 name = "miradio"
-version = "1.5.46"
+version = "1.6.0"
 description = "Estudio de automatizacion de radio: biblioteca por bloques, piloto automatico y crossfade"
 authors = ["MiRadio"]
 edition = "2021"
@@ -66,7 +66,7 @@ tauri-plugin-single-instance = "2"
 # Toques del monitor táctil a la página (las mismas versiones que usa Tauri)
 webview2-com = "0.39"
 windows-core = "0.62"
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Security_Cryptography"] }
 # Drivers ASIO (baja latencia). Al compilar descarga el SDK de Steinberg y
 # necesita LLVM/clang (LIBCLANG_PATH) para generar los enlaces.
 cpal = { version = "0.16", features = ["asio"] }

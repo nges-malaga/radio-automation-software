@@ -744,6 +744,11 @@ export default function App() {
     streamStatus?.outputs.some((output) => output.running && output.kind === "icecast") ?? false;
   const videoStreamRunning =
     streamStatus?.outputs.some((output) => output.running && (output.kind === "rtmp" || output.kind === "whip")) ?? false;
+  // Piden la antena a la nube: ni emiten ni es un error
+  const waitingOf = (st: StreamStatus | null | undefined, video: boolean) =>
+    st?.outputs.find((o) => o.state === "waiting" && (o.kind === "icecast") !== video);
+  const audioWaiting = !audioStreamRunning && !!waitingOf(streamStatus, false);
+  const videoWaiting = !videoStreamRunning && !!waitingOf(streamStatus, true);
   const audioStreamReady = settings.streaming.icecast.some((stream) => stream.enabled);
   const videoStreamReady =
     settings.video.enabled && settings.video.outputs.some((output) => output.enabled && (output.kind === "rtmp" || output.kind === "whip"));
@@ -3103,14 +3108,14 @@ export default function App() {
     try {
       // Solo se rearranca lo que estaba en marcha (el vídeo no se enciende solo).
       const outs = streamStatusRef.current?.outputs ?? [];
-      const audioOn = outs.some((o) => o.running && o.kind === "icecast");
-      const videoOn = outs.some((o) => o.running && (o.kind === "rtmp" || o.kind === "whip"));
+      const audioOn = outs.some((o) => (o.running || o.state === "waiting") && o.kind === "icecast");
+      const videoOn = outs.some((o) => (o.running || o.state === "waiting") && (o.kind === "rtmp" || o.kind === "whip"));
       const group = audioOn && videoOn ? "all" : videoOn ? "video" : "audio";
       await streamEncoderRef.current?.stop();
       streamEncoderRef.current = null;
       await stopStreaming().catch(() => undefined);
       const status = await startStreaming(settingsRef.current, group);
-      if (!status.running) {
+      if (!status.running && !status.outputs.some((o) => o.state === "waiting")) {
         failedStatus = status;
         setStreamStatus(status);
         throw new Error(status.lastError ?? "No se pudo iniciar la emisión");
@@ -3147,13 +3152,17 @@ export default function App() {
         if (on) {
           const status = await startStreaming(settingsRef.current, group);
           setStreamStatus(status);
-          if (!status.running) throw new Error(status.lastError ?? "No se pudo iniciar la emisión");
+          const espera = waitingOf(status, group === "video");
+          if (!status.running && !espera) throw new Error(status.lastError ?? "No se pudo iniciar la emisión");
           if (status.needsAudio && !(playerRef.current instanceof NativePlayer) && !streamEncoderRef.current) {
             const encoder = new StreamEncoder(mixer, failStreaming);
             await encoder.start();
             streamEncoderRef.current = encoder;
           }
-          showToast(status.lastError ?? (group === "audio" ? "Emisión de audio iniciada" : "Emisión de vídeo iniciada"));
+          showToast(
+            status.lastError ??
+              (espera ? `${espera.name}: pidiendo la antena a la nube` : group === "audio" ? "Emisión de audio iniciada" : "Emisión de vídeo iniciada"),
+          );
         } else {
           const status = await stopStreaming(group);
           setStreamStatus(status);
@@ -3268,11 +3277,50 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relaySendKey, mixer]);
 
+  // Permiso para emitir: la nube da (o quita) la antena a este equipo. Quitarla lo hace el motor solo; aquí se arrancan
+  // las salidas que esperaban y se enseña cómo queda.
+  const equipoRef = useRef("");
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    let alive = true;
+    let cola = Promise.resolve();
+    void listen<{ arranca: string[] }>("emision://cambio", (e) => {
+      cola = cola
+        .then(async () => {
+          for (const id of e.payload?.arranca ?? []) {
+            const [tipo, clave] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+            await startStreaming(settingsRef.current, tipo === "icecast" ? `stream:${clave}` : `output:${clave}`);
+          }
+          const status = await getStreamStatus();
+          if (!alive) return;
+          const antes = streamStatusRef.current;
+          setStreamStatus(status);
+          if (status.needsAudio && !(playerRef.current instanceof NativePlayer) && !streamEncoderRef.current && mixerRef.current) {
+            const encoder = new StreamEncoder(mixerRef.current, failStreaming);
+            await encoder.start();
+            streamEncoderRef.current = encoder;
+          }
+          const espera = status.outputs.find((o) => o.state === "waiting");
+          if (e.payload?.arranca?.length) showToast("Este equipo tiene la antena: emitiendo");
+          else if (espera && antes?.outputs.some((o) => o.id === espera.id && o.running)) showToast(`Este equipo deja la antena. ${espera.stats ?? ""}`);
+        })
+        .catch((err) => showToast(err instanceof Error ? err.message : String(err)));
+    }).then((u) => {
+      if (alive) off = u;
+      else u();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Salidas de vídeo «solo con programa»: con la emisión de vídeo en marcha,
   // se encienden al activar LIVE y se apagan al quitarlo, sin tocar las demás.
   const liveOutPrev = useRef(settings.liveMode);
   const videoRunningRef = useRef(videoStreamRunning);
-  videoRunningRef.current = videoStreamRunning;
+  videoRunningRef.current = videoStreamRunning || videoWaiting;
   useEffect(() => {
     if (liveOutPrev.current === settings.liveMode) return;
     liveOutPrev.current = settings.liveMode;
@@ -3305,7 +3353,7 @@ export default function App() {
       void getStreamStatus()
         .catch(() => null)
         .then((now) => {
-          if (now?.outputs.some((o) => o.running && o.kind === "icecast")) setStreamStatus(now);
+          if (now?.outputs.some((o) => (o.running || o.state === "waiting") && o.kind === "icecast")) setStreamStatus(now);
           else void setStreamGroupRef.current("audio", true);
         });
     }, 3000);
@@ -5748,6 +5796,7 @@ export default function App() {
     live: settings.liveMode,
     nowPlaying: songFields ? { title: songFields.title, artist: songFields.artist } : null,
     streaming: { audio: audioStreamRunning, video: videoStreamRunning },
+    equipo: equipoRef.current,
     autopilot: autopilotOn,
   });
   useEffect(() => {
@@ -5755,7 +5804,11 @@ export default function App() {
     cloudNode.onCommand = (cmd) => mobileActions.current(cmd);
     cloudNode.onFile = (name, error) =>
       showToast(error ? `No se pudo guardar «${name}»: ${error}` : `Ha llegado «${name}» a Descargas`);
-    void cloudGet()
+    // El identificador del equipo va ya en el primer latido
+    void invoke<string>("emision_equipo")
+      .then((e) => (equipoRef.current = e))
+      .catch(() => undefined)
+      .then(cloudGet)
       .then((j) => j && cloudNode.start(j))
       .catch(() => undefined);
     return () => cloudNode.stop();
@@ -6449,12 +6502,14 @@ export default function App() {
           </label>
           <button
             type="button"
-            className={`top-live ${audioStreamRunning ? "live" : ""} ${streamBusy ? "busy" : ""}`}
-            onClick={() => void setStreamGroup("audio", !audioStreamRunning)}
-            disabled={streamBusy || (!audioStreamRunning && !audioStreamReady)}
+            className={`top-live ${audioStreamRunning ? "live" : ""} ${streamBusy || audioWaiting ? "busy" : ""}`}
+            onClick={() => void setStreamGroup("audio", !audioStreamRunning && !audioWaiting)}
+            disabled={streamBusy || (!audioStreamRunning && !audioWaiting && !audioStreamReady)}
             aria-pressed={audioStreamRunning}
             title={
-              audioStreamRunning
+              audioWaiting
+                ? `En espera de la antena. ${waitingOf(streamStatus, false)?.stats ?? ""} Pulsa para dejar de esperar`
+                : audioStreamRunning
                 ? "Detener la emisión de audio"
                 : audioStreamReady
                   ? "Iniciar la emisión de audio"
@@ -6462,16 +6517,18 @@ export default function App() {
             }
           >
             <span className="top-live-dot" />
-            <span>{audioStreamRunning ? "AUDIO · EN VIVO" : "EMITIR AUDIO"}</span>
+            <span>{audioStreamRunning ? "AUDIO · EN VIVO" : audioWaiting ? "AUDIO · EN ESPERA" : "EMITIR AUDIO"}</span>
           </button>
           <button
             type="button"
-            className={`top-live ${videoStreamRunning ? "live" : ""} ${streamBusy ? "busy" : ""}`}
-            onClick={() => void setStreamGroup("video", !videoStreamRunning)}
-            disabled={streamBusy || (!videoStreamRunning && !videoStreamReady)}
+            className={`top-live ${videoStreamRunning ? "live" : ""} ${streamBusy || videoWaiting ? "busy" : ""}`}
+            onClick={() => void setStreamGroup("video", !videoStreamRunning && !videoWaiting)}
+            disabled={streamBusy || (!videoStreamRunning && !videoWaiting && !videoStreamReady)}
             aria-pressed={videoStreamRunning}
             title={
-              videoStreamRunning
+              videoWaiting
+                ? `En espera de la antena. ${waitingOf(streamStatus, true)?.stats ?? ""} Pulsa para dejar de esperar`
+                : videoStreamRunning
                 ? "Detener la emisión de vídeo"
                 : videoStreamReady
                   ? "Iniciar la emisión de vídeo"
@@ -6479,7 +6536,7 @@ export default function App() {
             }
           >
             <span className="top-live-dot" />
-            <span>{videoStreamRunning ? "VÍDEO · EN VIVO" : "EMITIR VÍDEO"}</span>
+            <span>{videoStreamRunning ? "VÍDEO · EN VIVO" : videoWaiting ? "VÍDEO · EN ESPERA" : "EMITIR VÍDEO"}</span>
           </button>
           <SysMonitor />
           <Clock />

@@ -738,6 +738,8 @@ export type VideoAudioSource = "mixer" | "input" | "device";
 export interface VideoOutput {
   /** Solo emite mientras hay programa (LIVE activado) */
   onlyLive?: boolean;
+  /** La dirección la da la nube al equipo que tiene la antena (RTMP) */
+  viaCloud?: boolean;
   id: string;
   name: string;
   kind: VideoOutputKind;
@@ -862,6 +864,8 @@ export interface IcecastStream {
   syncVia?: "cloud" | "direct";
   /** Clave de marcas de StreamCore */
   syncToken?: string;
+  /** Servidor, puerto y clave los da la nube al equipo que tiene la antena */
+  viaCloud?: boolean;
 }
 
 /** Estadísticas de oyentes de una emisión (como en RadioBOSS). */
@@ -954,7 +958,8 @@ export interface StreamOutputStatus {
   kind: string;
   running: boolean;
   /** "reconnecting": se cayó y OmniCaster la está volviendo a arrancar (o pasando al respaldo) */
-  state: "live" | "stopped" | "error" | "reconnecting";
+  /** "waiting": pide la antena a la nube; la tiene otro equipo (o aún no ha contestado) */
+  state: "live" | "stopped" | "error" | "reconnecting" | "waiting";
   error: string | null;
   /** Últimas líneas de FFmpeg para diagnosticar la salida */
   log?: string | null;

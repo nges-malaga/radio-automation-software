@@ -39,6 +39,7 @@ pub mod nowplaying;
 pub mod notify;
 pub mod streaming;
 mod srtoffer;
+mod permiso;
 mod relayoffer;
 pub mod update;
 pub mod video;
@@ -187,6 +188,7 @@ pub fn run() {
             cloudsync::on_startup(app.handle(), &data_dir);
             srtoffer::on_startup(&data_dir);
             relayoffer::on_startup(app.handle().clone(), &data_dir);
+            permiso::on_startup(app.handle().clone(), &data_dir);
             archive::on_startup();
             vrender::on_startup(app.handle().clone());
             if let Some(w) = app.get_webview_window("main") {
@@ -427,6 +429,9 @@ pub fn run() {
             archive::archive_status,
             archive::archive_replay,
             relayoffer::relay_offer,
+            permiso::emision_ya,
+            permiso::emision_equipo,
+            permiso::emision_comprueba,
             liverec::liverec_stop,
             cloud::cloud_get,
             voz::pisador_generar,

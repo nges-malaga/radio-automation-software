@@ -17,7 +17,7 @@ import { listVideoCaptureDevices } from "../api";
 import { MonitorThumb } from "./MonitorThumb";
 import { Help } from "./Help";
 import { NetInputsFields } from "./NetInputsFields";
-import { cloudGet } from "../cloud";
+import { cloudGet, emisionComprueba } from "../cloud";
 
 interface Props {
   settings: Settings;
@@ -62,6 +62,7 @@ function codecSummary(s: IcecastStream): string {
 
 /** Destino legible de una emisión, sin claves. */
 function streamTarget(s: IcecastStream): string {
+  if (s.viaCloud) return "Servidor de OmniCaster Cloud";
   if (streamProtocol(s) === "srt") {
     return s.srtMode === "listener"
       ? `srt://(escucha):${s.port}`
@@ -104,6 +105,7 @@ function newStream(codec: IcecastCodec, settings: Settings, protocol: AudioStrea
 type EmissionTone = "live" | "error" | "pending" | "idle";
 
 function icecastConfigError(s: IcecastStream): string | null {
+  if (s.viaCloud) return null;
   if (streamProtocol(s) === "srt") {
     if (s.srtMode !== "listener" && !s.host.trim()) return "Falta la dirección del receptor SRT.";
     if (!s.port) return "El puerto no es válido.";
@@ -210,7 +212,7 @@ function videoOutputSummary(original: VideoOutput, maxHeight = 0): string {
   const limited = output !== original ? " (limitado)" : "";
   const format = `${output.width}×${output.height}${limited} · ${output.fps} fps`;
   if (output.kind === "rtmp" || output.kind === "whip") {
-    const destination = output.source.trim() || "Sin destino";
+    const destination = output.viaCloud && output.kind === "rtmp" ? "Servidor de OmniCaster Cloud" : output.source.trim() || "Sin destino";
     return `${destination} · ${format}${output.bitrateKbps ? ` · ${output.bitrateKbps} kbps` : ""}`;
   }
   if (output.kind === "ndi") {
@@ -239,7 +241,7 @@ function videoOutputConfigError(settings: Settings, output: VideoOutput): string
     output.audioSourceId,
   );
   if (routing) return routing;
-  if (output.kind === "rtmp") return rtmpUrlError(output.source);
+  if (output.kind === "rtmp") return output.viaCloud ? null : rtmpUrlError(output.source);
   if (output.kind === "whip") return whipUrlError(output.source);
   if ((output.kind === "screen" || output.kind === "decklink") && !output.source.trim()) {
     return "Indica el dispositivo de salida.";
@@ -266,6 +268,7 @@ function emissionState(
   if (out?.running) {
     return { tone: "live" as EmissionTone, label: "En vivo", error: out.error ?? null };
   }
+  if (out?.state === "waiting") return { tone: "pending" as EmissionTone, label: "En espera", error: null };
   if (out?.state === "error") {
     return {
       tone: "error" as EmissionTone,
@@ -491,8 +494,8 @@ export function StreamingTab({
       : streamBusy
         ? "CONECTANDO"
         : "DETENIDA";
-  const audioRunning = streamStatus?.outputs.some((output) => output.running && output.kind === "icecast") ?? false;
-  const videoRunning = streamStatus?.outputs.some((output) => output.running && (output.kind === "rtmp" || output.kind === "whip")) ?? false;
+  const audioRunning = streamStatus?.outputs.some((output) => (output.running || output.state === "waiting") && output.kind === "icecast") ?? false;
+  const videoRunning = streamStatus?.outputs.some((output) => (output.running || output.state === "waiting") && (output.kind === "rtmp" || output.kind === "whip")) ?? false;
   const audioReady = st.icecast.some((stream) => stream.enabled);
   const videoReady = settings.video.enabled && settings.video.outputs.some((output) => output.enabled && (output.kind === "rtmp" || output.kind === "whip"));
 
@@ -651,6 +654,7 @@ export function StreamingTab({
                         updateStream(s.id, {
                           protocol,
                           codec,
+                          viaCloud: protocol === "srt" && !!s.viaCloud,
                           bitrateKbps: codec === s.codec ? s.bitrateKbps : defaultBitrate(codec),
                           port: protocol === "srt" && s.port === 8000 ? 9710 : protocol === "icecast" && s.port === 9710 ? 8000 : s.port,
                         });
@@ -760,6 +764,22 @@ export function StreamingTab({
                   <>
                     {streamProtocol(s) === "srt" && (
                       <div className="stream-grid">
+                        {s.srtMode !== "listener" && (
+                          <ViaCloud
+                            on={!!s.viaCloud}
+                            que="el servidor, el puerto y la clave"
+                            onChange={(on) =>
+                              updateStream(
+                                s.id,
+                                on
+                                  ? { viaCloud: true, srtMode: "caller", host: "", srtPassphrase: "", srtStreamId: "", codec: "pcm", bitrateKbps: 0, syncMarks: true, syncVia: "cloud", syncUrl: "", syncToken: "" }
+                                  : { viaCloud: false },
+                              )
+                            }
+                          />
+                        )}
+                        {!s.viaCloud && (
+                          <>
                         <label className="field">
                           <span className="field-label">
                             Modo de conexión
@@ -911,6 +931,8 @@ export function StreamingTab({
                             onChange={(e) => updateStream(s.id, { srtStreamId: e.target.value })}
                           />
                         </label>
+                          </>
+                        )}
                         <label className="field">
                           <span className="field-label">
               Bitrate <Help>Cuántos datos por segundo se envían. Más bitrate es más calidad, pero necesita más subida de internet.</Help>
@@ -1406,7 +1428,14 @@ export function VideoOutputsEditor({
 
                 {isOpen && (
                   <>
-                    <label className="field">
+                    {output.kind === "rtmp" && (
+                      <ViaCloud
+                        on={!!output.viaCloud}
+                        que="la dirección y la clave"
+                        onChange={(on) => updateVideoOutput(output.id, on ? { viaCloud: true, source: "" } : { viaCloud: false })}
+                      />
+                    )}
+                    {!(output.kind === "rtmp" && output.viaCloud) && <label className="field">
                       <span className="field-label">
                         {output.kind === "ndi" ? "Nombre de la fuente NDI" : "Destino"}{" "}
                         <Help>{output.kind === "ndi" ? "Con este nombre la verán los demás equipos de la red." : output.kind === "screen" ? "El número del monitor por el que sale: 0 es el principal." : output.kind === "decklink" ? "El número de la tarjeta DeckLink: 0 es la primera." : output.kind === "whip" ? "La dirección WHIP que te da la plataforma, pegada tal cual." : "A dónde se envía. Para YouTube o Facebook, la dirección del servidor, una barra y la clave de emisión."}</Help>
@@ -1418,7 +1447,7 @@ export function VideoOutputsEditor({
                           updateVideoOutput(output.id, { source: e.target.value })
                         }
                       />
-                    </label>
+                    </label>}
                     <VideoRoutingFields
                       inputs={settings.video.inputs}
                       audioDevices={audioDevices}
@@ -1773,6 +1802,37 @@ function StudioRelayFields({ settings, onChange }: { settings: Settings; onChang
 
 /** Marcas de sincronía para StreamCore: la app sabe en qué punto exacto del
  * HLS empieza cada canción (letras sincronizadas sin adivinar). */
+/** «La dirección la da la nube»: antes de borrar la de aquí se comprueba que allí está puesta. */
+function ViaCloud({ on, que, onChange }: { on: boolean; que: string; onChange: (on: boolean) => void }) {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pon = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      if (await emisionComprueba()) onChange(true);
+      else setMsg("Antes, pon los datos del servidor en el panel de Cloud: SRT y relevo › Permiso para emitir.");
+    } catch (e) {
+      setMsg(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="field stream-wide">
+      <label className="check-field">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => (e.target.checked ? void pon() : onChange(false))} />
+        Emitir al servidor de OmniCaster Cloud
+        <Help>
+          La nube da {que} solo al equipo que tiene la antena; los demás quedan en espera y no saben a dónde emitir. Al marcarlo se borran los
+          datos de este equipo. Quién tiene la antena se ve y se cambia en el panel de Cloud. Si la nube se cae, el que está emitiendo sigue.
+        </Help>
+      </label>
+      {msg && <span className="hint" style={{ color: "#e74c3c" }}>{msg}</span>}
+    </div>
+  );
+}
+
 function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange: (p: Partial<IcecastStream>) => void }) {
   const [st, setSt] = useState<[boolean, string] | null>(null);
   useEffect(() => {
@@ -1805,7 +1865,7 @@ function SyncMarksFields({ stream, onChange }: { stream: IcecastStream; onChange
         </Help>
       </label>
       {stream.syncMarks && (
-        <label className="field" style={{ marginTop: 6 }}>
+        <label className="field" style={{ marginTop: 6, display: stream.viaCloud ? "none" : undefined }}>
           <span className="field-label">
             Enviar{" "}
             <Help>

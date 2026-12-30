@@ -86,6 +86,9 @@ export function cloudSyncSet(enabled: boolean, download: SyncStatus["download"])
   return invoke<SyncStatus>("cloud_sync_set", { enabled, download });
 }
 
+/** ¿Están puestos en la nube los datos del servidor de emisión? */
+export const emisionComprueba = () => invoke<boolean>("emision_comprueba");
+
 type Listener = (s: CloudStatus) => void;
 
 /** El directo del equipo que emite, tal como lo ve una estación de trabajo. */
@@ -234,6 +237,9 @@ class CloudNode {
         this.set({ version: msg.version });
         // Hay cambios en el maestro: que la sincronización pase ya.
         void invoke("cloud_sync_now").catch(() => undefined);
+      } else if (msg.type === "emision") {
+        // La antena ha cambiado de manos (o los datos del servidor): se pregunta ya
+        void invoke("emision_ya").catch(() => undefined);
       } else if (msg.type === "reply" && typeof msg.id === "string" && this.pending.has(msg.id)) {
         const f = this.pending.get(msg.id)!;
         this.pending.delete(msg.id);

@@ -1054,6 +1054,8 @@ pub struct VideoOutput {
     pub video_delay_ms: i32,
     /// Solo emite mientras hay programa (LIVE activado); las demás, siempre
     pub only_live: bool,
+    /// La dirección la da la nube al equipo que tiene la antena (`source` vacío)
+    pub via_cloud: bool,
 }
 
 impl Default for VideoOutput {
@@ -1075,6 +1077,7 @@ impl Default for VideoOutput {
             bitrate_kbps: 6000,
             video_delay_ms: 0,
             only_live: false,
+            via_cloud: false,
         }
     }
 }
@@ -1188,6 +1191,8 @@ pub struct IcecastStream {
     pub sync_via: String,
     /// Clave de marcas de StreamCore (Panel › Integraciones)
     pub sync_token: String,
+    /// Servidor, puerto y clave los da la nube al equipo que tiene la antena
+    pub via_cloud: bool,
 }
 
 impl Default for IcecastStream {
@@ -1197,6 +1202,7 @@ impl Default for IcecastStream {
             sync_marks: false,
             sync_url: String::new(),
             sync_via: String::new(),
+            via_cloud: false,
             sync_token: String::new(),
             id: String::new(),
             protocol: "icecast".to_string(),
