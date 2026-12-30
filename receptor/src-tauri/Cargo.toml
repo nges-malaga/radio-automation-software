@@ -1,6 +1,6 @@
 [package]
 name = "omnicaster-receptor"
-version = "0.1.12"
+version = "0.1.13"
 description = "OmniCaster Receptor SRT"
 authors = ["NGRADIO"]
 edition = "2021"

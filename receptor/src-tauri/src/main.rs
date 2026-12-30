@@ -238,6 +238,8 @@ fn devices() -> Vec<String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Live {
+    /// false = en la bandeja o minimizada: la ventana no se redibuja
+    visible: bool,
     status: receiver::Status,
     /// Picos en dBFS (-90 = nada)
     l: f32,
@@ -252,7 +254,8 @@ fn meta(app: State<'_, App>) -> receiver::Meta {
 }
 
 #[tauri::command]
-fn live(app: State<'_, App>) -> Live {
+fn live(window: tauri::WebviewWindow, app: State<'_, App>) -> Live {
+    let visible = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
     let (l, r, buffer_ms, underruns) = match app.rx.meters.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         Some(m) => {
             let (l, r) = m.take_peaks();
@@ -261,7 +264,7 @@ fn live(app: State<'_, App>) -> Live {
         None => (0.0, 0.0, 0, 0),
     };
     let db = |x: f32| if x <= 1e-5 { -90.0 } else { (20.0 * x.log10()).max(-90.0) };
-    Live { status: app.rx.status(), l: db(l), r: db(r), buffer_ms, underruns }
+    Live { visible, status: app.rx.status(), l: db(l), r: db(r), buffer_ms, underruns }
 }
 
 fn apply_autostart(handle: &AppHandle, on: bool) {

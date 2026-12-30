@@ -57,9 +57,10 @@ button { font: inherit; color: inherit; }
 .lamp { width: 14px; height: 14px; border-radius: 50%; background: var(--text-faint); margin-top: 8px; flex: none; }
 .lamp.antena { background: var(--live); box-shadow: 0 0 0 5px #22c55e26, 0 0 18px #22c55e88; }
 .lamp.respaldo { background: var(--warn); box-shadow: 0 0 0 5px #f59e0b26; }
-.lamp.conectando, .lamp.ffmpeg { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.lamp.conectando, .lamp.ffmpeg { background: var(--accent); }
+/* El parpadeo lo lleva tick(): una animación continua redibuja a 60 por segundo */
+.lamp.dim { opacity: .35; }
 .lamp.error, .lamp.sinconfig { background: var(--danger); }
-@keyframes pulse { 50% { opacity: .3; } }
 .state { font-size: 24px; font-weight: 700; letter-spacing: -.3px; line-height: 1.1; text-transform: uppercase; }
 .state.antena { color: var(--live); } .state.respaldo { color: var(--warn); } .state.error, .state.sinconfig { color: var(--danger); }
 .since { color: var(--text-faint); font-size: 12px; margin-top: 3px; }
@@ -78,8 +79,8 @@ button { font: inherit; color: inherit; }
 .mrow b { font-size: 11px; color: var(--text-faint); font-weight: 700; }
 .bar { position: relative; height: clamp(16px, 5vh, 30px); border-radius: 3px; overflow: hidden;
   background: linear-gradient(90deg, #16a34a 0 70%, #eab308 70% 90%, #ef4444 90%); }
-.bar i { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; background: #0b0d11; }
-.bar s { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .8; left: 0; }
+.bar i { position: absolute; inset: 0; background: #0b0d11; transform-origin: 100% 50%; }
+.bar s { position: absolute; top: 0; bottom: 0; left: -1px; width: 100%; border-left: 2px solid #fff; opacity: .8; }
 .db { font-family: var(--mono); font-size: 12px; color: var(--text-dim); text-align: right; font-variant-numeric: tabular-nums; }
 .scale { display: grid; grid-template-columns: 16px 1fr 56px; gap: 10px; }
 .scale div { position: relative; width: 100%; height: 12px; font-family: var(--mono); font-size: 10px; color: var(--text-faint); }
@@ -383,6 +384,14 @@ const { invoke } = window.__TAURI__.core;
 const appWin = window.__TAURI__.window.getCurrentWindow();
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// Escribir solo lo que cambia: sin cambio no hay repintado.
+const txt = (id, v) => { const e = $(id); v = String(v); if (e.textContent !== v) e.textContent = v; };
+const cls = (id, v) => { const e = $(id); if (e.className !== v) e.className = v; };
+const sty = (id, k, v) => { const e = $(id); if (e.style[k] !== v) e.style[k] = v; };
+const shownHtml = {};
+const htm = (id, v) => { if (shownHtml[id] !== v) { shownHtml[id] = v; $(id).innerHTML = v; } };
+// ¿Se ve la ventana? Lo dice Windows por live() (en la bandeja o minimizada, no).
+let seen = true;
 let S = {};
 let M = {};
 
@@ -448,10 +457,10 @@ function meter(k, db) {
   hold[k] = Math.max(db, hold[k] - 2); // cae ~20 dB/s
   const now = performance.now(), p = peak[k];
   if (db >= p.v || now - p.t > 1500) { p.v = db; p.t = now; } // pico retenido 1,5 s
-  $("v" + k).style.width = 100 - pct(hold[k]) + "%";
-  $("h" + k).style.left = `calc(${pct(p.v)}% - 1px)`;
-  $("h" + k).style.display = p.v > -60 ? "" : "none";
-  $("d" + k).textContent = hold[k] <= -60 ? "-∞" : hold[k].toFixed(1);
+  sty("v" + k, "transform", `scaleX(${(1 - pct(hold[k]) / 100).toFixed(3)})`);
+  sty("h" + k, "transform", `translateX(${pct(p.v).toFixed(1)}%)`);
+  sty("h" + k, "display", p.v > -60 ? "" : "none");
+  txt("d" + k, hold[k] <= -60 ? "-∞" : hold[k].toFixed(1));
 }
 
 const NAMES = { antena: "En antena", respaldo: "Respaldo", conectando: "Conectando", ffmpeg: "Preparando", error: "Error", sinconfig: "Sin configurar" };
@@ -466,20 +475,25 @@ let offersKey = "";
 async function tick() {
   let L;
   try { L = await invoke("live"); } catch { return; }
+  const back = L.visible && !seen;
+  seen = L.visible;
+  if (!seen) return;
+  if (back) { metaTick(); loadDevices(); }
   const st = L.status;
-  $("lamp").className = "lamp " + st.state;
-  $("state").className = "state " + st.state;
-  $("state").textContent = NAMES[st.state] || st.state;
-  $("since").textContent = st.since ? ago(st.since) : "";
-  $("signal").textContent = st.label || (S.useManual ? "Conexión a mano" : S.station || "");
-  $("detail").textContent = st.detail || "";
-  $("dev").textContent = st.device || S.device || "Predeterminada de Windows";
+  const wait = st.state === "conectando" || st.state === "ffmpeg";
+  cls("lamp", "lamp " + st.state + (wait && Date.now() % 1200 >= 600 ? " dim" : ""));
+  cls("state", "state " + st.state);
+  txt("state", NAMES[st.state] || st.state);
+  txt("since", st.since ? ago(st.since) : "");
+  txt("signal", st.label || (S.useManual ? "Conexión a mano" : S.station || ""));
+  txt("detail", st.detail || "");
+  txt("dev", st.device || S.device || "Predeterminada de Windows");
   const sounding = st.state === "antena" || st.state === "respaldo";
-  $("buf").textContent = sounding ? `${L.bufferMs} ms` : "—";
+  txt("buf", sounding ? `${L.bufferMs} ms` : "—");
   $("buf").classList.toggle("bad", sounding && L.bufferMs < 80);
-  $("fUnder").innerHTML = L.underruns ? `Cortes de audio: <b>${L.underruns}</b>` : "";
+  htm("fUnder", L.underruns ? `Cortes de audio: <b>${L.underruns}</b>` : "");
   meter("l", L.l); meter("r", L.r);
-  if (!M.name && !M.slogan) $("sub").textContent = st.station ? `${st.station} · Receptor SRT` : "Receptor SRT";
+  if (!M.name && !M.slogan) txt("sub", st.station ? `${st.station} · Receptor SRT` : "Receptor SRT");
   const key = JSON.stringify(st.offers || []);
   if (key !== offersKey) {
     offersKey = key;
@@ -676,33 +690,34 @@ function backupText() {
 
 // Logo y «ahora suena» (del maestro)
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-let coverShown = "";
+let coverShown = "", logoShown = "logo.png";
 async function metaTick() {
   try { M = await invoke("meta"); } catch { return; }
-  $("logo").src = M.logo || "logo.png";
-  $("bname").textContent = M.name || "OmniCaster Receptor";
+  const logo = M.logo || "logo.png";
+  if (logo !== logoShown) { logoShown = logo; $("logo").src = logo; }
+  txt("bname", M.name || "OmniCaster Receptor");
   const sub = M.slogan ? `${M.slogan} · Receptor SRT` : "Receptor SRT";
-  if (M.name || M.slogan) $("sub").textContent = sub;
+  if (M.name || M.slogan) txt("sub", sub);
   const song = M.song;
-  $("npTitle").textContent = song ? song.title || "—" : S.hasCredential && !S.useManual ? "Sin datos del maestro" : "Solo con credencial del maestro";
-  $("npArtist").textContent = song ? [song.artist, song.album].filter(Boolean).join(" · ") : "";
-  $("livePill").innerHTML = M.live ? '<span class="pill">DIRECTO</span>' : "";
+  txt("npTitle", song ? song.title || "—" : S.hasCredential && !S.useManual ? "Sin datos del maestro" : "Solo con credencial del maestro");
+  txt("npArtist", song ? [song.artist, song.album].filter(Boolean).join(" · ") : "");
+  htm("livePill", M.live ? '<span class="pill">DIRECTO</span>' : "");
   if (M.cover !== coverShown) {
     coverShown = M.cover;
     $("cover").style.backgroundImage = M.cover ? `url("${M.cover}")` : "";
     $("cover").firstElementChild.style.display = M.cover ? "none" : "";
   }
-  $("npNext").innerHTML = M.next && M.next.title ? `Después<b>${esc(M.next.title)}</b>${esc(M.next.artist)}` : "";
+  htm("npNext", M.next && M.next.title ? `Después<b>${esc(M.next.title)}</b>${esc(M.next.artist)}` : "");
   backupText();
   nfPreview();
   progress();
 }
 function progress() {
   const s = M.song;
-  if (!s || !s.duration || !s.startedAt) { $("npPos").textContent = ""; $("npDur").textContent = ""; $("npBar").style.width = "0"; return; }
+  if (!s || !s.duration || !s.startedAt) { txt("npPos", ""); txt("npDur", ""); sty("npBar", "width", "0%"); return; }
   const pos = Math.min(s.duration, (Date.now() - s.startedAt) / 1000);
-  $("npPos").textContent = fmt(pos); $("npDur").textContent = fmt(s.duration);
-  $("npBar").style.width = (pos / s.duration) * 100 + "%";
+  txt("npPos", fmt(pos)); txt("npDur", fmt(s.duration));
+  sty("npBar", "width", ((pos / s.duration) * 100).toFixed(1) + "%");
 }
 
 // Actualizaciones
@@ -748,12 +763,16 @@ $("updPill").onclick = installUpd;
   await loadDevices();
   // Sin configurar: se abren los ajustes directamente.
   if (!S.hasCredential && !S.useManual) openS(true);
-  tick();
-  setInterval(tick, 100);
-  setInterval(loadDevices, 15000);
+  // Escondida solo pregunta una vez por segundo si ya se ve; al enfocarla, al momento.
+  let last = 0;
+  const step = () => { const n = Date.now(); if (seen || n - last >= 1000) { last = n; tick(); } };
+  step();
+  setInterval(step, 100);
+  addEventListener("focus", tick);
+  setInterval(() => { if (seen) loadDevices(); }, 15000);
   metaTick();
-  setInterval(metaTick, 2000);
-  setInterval(progress, 500);
+  setInterval(() => { if (seen) metaTick(); }, 2000);
+  setInterval(() => { if (seen) progress(); }, 500);
   setTimeout(() => checkUpd(false), 5000);
   setInterval(() => checkUpd(false), 6 * 3600 * 1000);
 })();
