@@ -528,6 +528,30 @@ pub fn cover_lookup(api: &PlatformApi, isrc: &str, title: &str, artist: &str, al
     None
 }
 
+/// Portada de un disco concreto (iTunes): solo si coinciden la canción, el
+/// artista y el álbum. `Err` = no se ha podido preguntar.
+pub fn album_cover(title: &str, artist: &str, album: &str) -> Result<Option<String>, String> {
+    let main = artist.split([',', '&', ';']).next().unwrap_or(artist).trim();
+    let v = get_json(
+        &agent(),
+        "https://itunes.apple.com/search",
+        &[("term", &format!("{main} {}", title_core(title).trim())), ("entity", "song"), ("limit", "50"), ("country", "ES")],
+        None,
+    )?;
+    Ok(pick_album_cover(&v, title, artist, album))
+}
+
+fn pick_album_cover(v: &Value, title: &str, artist: &str, album: &str) -> Option<String> {
+    let s = |it: &Value, k: &str| it.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let album = norm(album);
+    v.get("results")?
+        .as_array()?
+        .iter()
+        .find(|it| !album.is_empty() && norm(&s(it, "collectionName")) == album && same_song(title, artist, &s(it, "trackName"), &s(it, "artistName")))
+        .map(|it| itunes_big(&s(it, "artworkUrl100")))
+        .filter(|u| u.starts_with("https://"))
+}
+
 /// Busca los enlaces de una canción de la biblioteca (rellena solo lo vacío).
 #[tauri::command]
 pub async fn track_links_lookup(state: tauri::State<'_, crate::AppState>, id: String) -> Result<Lookup, String> {
@@ -575,6 +599,18 @@ mod tests {
             "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/ab/cd/x.jpg/1200x1200bb.jpg"
         );
         assert_eq!(itunes_big("https://x/otra.jpg"), "https://x/otra.jpg");
+    }
+
+    #[test]
+    fn album_cover_needs_song_artist_and_album() {
+        let v = serde_json::json!({ "results": [
+            { "trackName": "Legado", "artistName": "Marcos Witt", "collectionName": "Legado", "artworkUrl100": "https://x/w/100x100bb.jpg" },
+            { "trackName": "Legado", "artistName": "Planetshakers", "collectionName": "Otro", "artworkUrl100": "https://x/o/100x100bb.jpg" },
+            { "trackName": "Legado (En Vivo)", "artistName": "Planetshakers", "collectionName": "Legado (En Vivo)", "artworkUrl100": "https://x/p/100x100bb.jpg" },
+        ]});
+        assert_eq!(pick_album_cover(&v, "Legado", "Planetshakers", "Legado").as_deref(), Some("https://x/p/1200x1200bb.jpg"));
+        assert_eq!(pick_album_cover(&v, "Legado", "Marcos Witt", "Legado").as_deref(), Some("https://x/w/1200x1200bb.jpg"));
+        assert_eq!(pick_album_cover(&v, "Legado", "Planetshakers", "Tercero"), None);
     }
 
     #[test]

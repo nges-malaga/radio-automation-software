@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -478,8 +478,17 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// La portada de la música pertenece al album: todas las pistas del mismo
-/// album comparten un unico archivo en `covers/`. Lo que no es música
+/// Artista del álbum para la portada: el de su etiqueta o, si falta, el
+/// principal de la canción (sin colaboraciones, mayúsculas ni acentos).
+fn cover_artist(track: &Track) -> String {
+    let who = if track.album_artist.trim().is_empty() { &track.artist } else { &track.album_artist };
+    let who = normalize_artists(who);
+    normalize_cover_album(&crate::aidj::fold(who.split(',').next().unwrap_or("")))
+}
+
+/// La portada de la música pertenece al álbum de un artista: todas las pistas
+/// de ese álbum comparten un único archivo en `covers/`. El artista cuenta:
+/// «Legado» de Planetshakers y «Legado» de Marcos Witt son dos discos. Lo que no es música
 /// (programas, cuñas, jingles…) lleva cada uno la suya aunque compartan
 /// album (p. ej. todos los episodios de un programa). Sin album no hay forma
 /// de agrupar, asi que tambien se guarda una por cancion.
@@ -488,8 +497,13 @@ fn cover_key(track: &Track) -> String {
     if album.is_empty() || !track.media_type.trim().is_empty() {
         format!("track-{}", track.id)
     } else {
-        format!("album-{:016x}", fnv1a(album.as_bytes()))
+        format!("album-{:016x}", fnv1a(format!("{}\u{1}{album}", cover_artist(track)).as_bytes()))
     }
+}
+
+/// Clave de antes de la 1.5.42, solo con el nombre del álbum.
+fn legacy_cover_key(album: &str) -> String {
+    format!("album-{:016x}", fnv1a(normalize_cover_album(album).as_bytes()))
 }
 
 fn file_image_ext(path: &Path) -> Option<&'static str> {
@@ -545,6 +559,20 @@ fn extract_cover(data_dir: &Path, audio: &Path, stem: &str) -> Option<String> {
     if let Some((_, existing)) = find_cover(data_dir, stem) {
         return Some(existing);
     }
+    let (data, ext) = file_cover(audio)?;
+    write_cover(data_dir, stem, &data, &ext)
+}
+
+fn write_cover(data_dir: &Path, stem: &str, data: &[u8], ext: &str) -> Option<String> {
+    let dir = covers_dir(data_dir);
+    fs::create_dir_all(&dir).ok()?;
+    let name = format!("{stem}.{ext}");
+    fs::write(dir.join(&name), data).ok()?;
+    Some(name)
+}
+
+/// La portada que trae el propio archivo (o la imagen que lo acompaña).
+fn file_cover(audio: &Path) -> Option<(Vec<u8>, String)> {
     let mut found: Option<(Vec<u8>, String)> = None;
     let mut fallback: Option<(Vec<u8>, String)> = None;
     if let Ok(tagged) = read_from_path(audio) {
@@ -575,12 +603,7 @@ fn extract_cover(data_dir: &Path, audio: &Path, stem: &str) -> Option<String> {
     if found.is_none() {
         found = sidecar_cover(audio);
     }
-    let (data, ext) = found?;
-    let dir = covers_dir(data_dir);
-    fs::create_dir_all(&dir).ok()?;
-    let name = format!("{stem}.{ext}");
-    fs::write(dir.join(&name), data).ok()?;
-    Some(name)
+    found
 }
 
 /// Copia la carátula de una canción (esté donde esté) al nombre del álbum.
@@ -614,6 +637,11 @@ fn sync_album_cover(data_dir: &Path, tracks: &mut [Track], key: &str) -> bool {
         .filter(|(_, track)| cover_key(track) == key)
         .map(|(index, _)| index)
         .collect();
+    sync_cover_group(data_dir, tracks, key, indices)
+}
+
+/// Lo mismo, sabiendo ya qué canciones son del grupo.
+fn sync_cover_group(data_dir: &Path, tracks: &mut [Track], key: &str, indices: Vec<usize>) -> bool {
     if indices.is_empty() {
         return false;
     }
@@ -689,6 +717,122 @@ fn sync_album_cover(data_dir: &Path, tracks: &mut [Track], key: &str) -> bool {
         }
     }
     changed
+}
+
+/// Canciones de cada portada: clave → posiciones.
+fn cover_groups(tracks: &[Track]) -> std::collections::BTreeMap<String, Vec<usize>> {
+    let mut groups = std::collections::BTreeMap::<String, Vec<usize>>::new();
+    for (i, t) in tracks.iter().enumerate() {
+        groups.entry(cover_key(t)).or_default().push(i);
+    }
+    groups
+}
+
+/// Reparte las portadas que hasta la 1.5.41 compartían los álbumes de igual
+/// nombre y distinto artista. Cada uno se queda la que trae su archivo; si no
+/// trae o no aclara de quién es (al pasar a FLAC se guardaba dentro la
+/// compartida), se deja como está y se devuelve su clave para buscarla fuera.
+fn split_shared_covers(data_dir: &Path, tracks: &mut [Track], groups: &std::collections::BTreeMap<String, Vec<usize>>) -> Vec<String> {
+    let mut albums = std::collections::BTreeMap::<String, Vec<&String>>::new();
+    for (key, list) in groups.iter().filter(|(k, _)| k.starts_with("album-")) {
+        albums.entry(normalize_cover_album(&tracks[list[0]].album)).or_default().push(key);
+    }
+    let mut pending = Vec::new();
+    for keys in albums.values() {
+        // Los que ya tienen la suya no se tocan.
+        let news: Vec<&String> = keys.iter().copied().filter(|k| find_cover(data_dir, k).is_none()).collect();
+        if news.len() < 2 {
+            // Álbum de un solo artista: el archivo de antes cambia de nombre.
+            if let ([key], true) = (news.as_slice(), keys.len() == 1) {
+                let old = legacy_cover_key(&tracks[groups[*key][0]].album);
+                if let Some((path, name)) = find_cover(data_dir, &old) {
+                    let next = name.replace(&old, key);
+                    if groups[*key].iter().all(|&i| tracks[i].cover == name) && fs::rename(&path, path.with_file_name(&next)).is_ok() {
+                        for &i in &groups[*key] {
+                            tracks[i].cover = next.clone();
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        let mut shared = HashMap::<u64, Vec<&String>>::new();
+        for k in news {
+            let img = groups[k].iter().find_map(|&i| fs::read(cover_source(data_dir, &tracks[i].cover)?).ok());
+            if let Some(b) = img {
+                shared.entry(fnv1a(&b)).or_default().push(k);
+            }
+        }
+        for (hash, keys) in shared.into_iter().filter(|(_, k)| k.len() > 1) {
+            let mut same = Vec::new();
+            for k in keys {
+                let own = groups[k].iter().find_map(|&i| file_cover(Path::new(tracks[i].file.trim())));
+                match own {
+                    Some((data, ext)) if fnv1a(&data) != hash => {
+                        write_cover(data_dir, k, &data, &ext);
+                    }
+                    Some(_) => same.push(k),
+                    None => pending.push(k.clone()),
+                }
+            }
+            // Si solo uno la lleva dentro, es suya.
+            if same.len() > 1 {
+                pending.extend(same.into_iter().cloned());
+            }
+        }
+    }
+    pending
+}
+
+const COVERS_PENDING: &str = "portadas-pendientes.json";
+
+/// Busca fuera las portadas que no se han podido repartir, sin prisa y solo si
+/// coinciden canción, artista y álbum. Lo que no aparece se queda como estaba.
+fn find_pending_covers(data_dir: &Path, on_change: impl Fn()) {
+    let file = data_dir.join(COVERS_PENDING);
+    let read = || fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default();
+    let done = |key: &str| {
+        let left: Vec<String> = read().into_iter().filter(|k| k != key).collect();
+        let _ = if left.is_empty() { fs::remove_file(&file) } else { fs::write(&file, serde_json::to_vec(&left).unwrap_or_default()) };
+    };
+    for key in read() {
+        let songs: Vec<Track> = read_library_internal(data_dir).into_iter().filter(|t| cover_key(t) == key).take(3).collect();
+        let mut url = None;
+        for t in &songs {
+            match crate::platforms::album_cover(&t.title, &t.artist, &t.album) {
+                Ok(Some(u)) => {
+                    url = Some(u);
+                    break;
+                }
+                Ok(None) => {}
+                // Sin conexión: la próxima vez que se abra.
+                Err(_) => return,
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+        if let Some(u) = url {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            let got = ureq::get(&u).timeout(std::time::Duration::from_secs(20)).call().is_ok_and(|r| r.into_reader().take(12_000_000).read_to_end(&mut buf).is_ok());
+            if !got {
+                return;
+            }
+            if let Some(ext) = sniff_image_ext(&buf) {
+                let _guard = lock_library();
+                let mut tracks = read_library_internal(data_dir);
+                remove_key_covers(data_dir, &key);
+                if let Some(name) = write_cover(data_dir, &key, &buf, ext) {
+                    for t in tracks.iter_mut().filter(|t| cover_key(t) == key) {
+                        t.cover = name.clone();
+                        t.cover_checked = true;
+                    }
+                    let _ = write_library(data_dir, &tracks);
+                    on_change();
+                }
+            }
+        }
+        done(&key);
+    }
 }
 
 /// Elimina portadas que ya no referencia ninguna pista.
@@ -2318,25 +2462,37 @@ pub fn relink_track(state: State<'_, AppState>, id: String, new_path: String) ->
 }
 
 #[tauri::command]
-pub async fn backfill_covers(state: State<'_, AppState>) -> Result<usize, String> {
+pub async fn backfill_covers(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
     let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock_library();
         let mut tracks = read_library_internal(&data_dir);
-        let mut keys: Vec<String> = {
-            let unique: HashSet<String> = tracks.iter().map(cover_key).collect();
-            unique.into_iter().collect()
-        };
-        keys.sort();
+        let before: Vec<String> = tracks.iter().map(|t| t.cover.clone()).collect();
+        let groups = cover_groups(&tracks);
+        let pending = split_shared_covers(&data_dir, &mut tracks, &groups);
         let mut changed = 0usize;
-        for key in &keys {
-            if sync_album_cover(&data_dir, &mut tracks, key) {
+        for (key, list) in groups {
+            if sync_cover_group(&data_dir, &mut tracks, &key, list) {
                 changed += 1;
             }
+        }
+        changed = changed.max(tracks.iter().zip(&before).filter(|(t, b)| t.cover != **b).count());
+        if !pending.is_empty() {
+            let _ = fs::write(data_dir.join(COVERS_PENDING), serde_json::to_vec(&pending).unwrap_or_default());
         }
         cleanup_covers(&data_dir, &tracks);
         if changed > 0 {
             write_library(&data_dir, &tracks)?;
+        }
+        if data_dir.join(COVERS_PENDING).is_file() {
+            let dir = data_dir.clone();
+            std::thread::spawn(move || {
+                crate::perflog::background_thread();
+                find_pending_covers(&dir, || {
+                    let _ = app.emit("library://changed", ());
+                    let _ = app.emit("cloud://library", ());
+                });
+            });
         }
         Ok::<usize, String>(changed)
     })
@@ -3395,6 +3551,91 @@ mod tests {
         let key = cover_key(&tracks[0]);
         sync_album_cover(&data, &mut tracks, &key);
         assert_eq!(tracks[0].cover, "/no/existe/caratula.jpg");
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    /// «Legado» de Planetshakers y «Legado» de Marcos Witt: dos discos.
+    #[test]
+    fn el_artista_del_album_cuenta_para_la_portada() {
+        let t = |id: &str, artist: &str, aa: &str| Track { artist: artist.into(), album_artist: aa.into(), ..track(id, "Legado", "") };
+        let (p, w) = (t("1", "Planetshakers", ""), t("2", "Marcos Witt", ""));
+        assert_ne!(cover_key(&p), cover_key(&w));
+        // Del mismo disco: con o sin la etiqueta, con colaboraciones, con otras mayúsculas.
+        for same in [t("3", "Marcos Witt, Coalo Zamorano", ""), t("4", "Coalo Zamorano", "MARCOS WITT"), t("5", "Márcos Witt feat. Otro", "")] {
+            assert_eq!(cover_key(&same), cover_key(&w), "{} / {}", same.artist, same.album_artist);
+        }
+    }
+
+    /// Un FLAC mínimo con (o sin) su portada dentro.
+    fn flac_with(path: &std::path::Path, pic: Option<&[u8]>) {
+        let mut v = b"fLaC".to_vec();
+        v.extend([if pic.is_some() { 0 } else { 0x80 }, 0, 0, 34]);
+        let mut si = vec![0u8; 34];
+        si[..4].copy_from_slice(&[0x10, 0, 0x10, 0]);
+        si[10..14].copy_from_slice(&[0x0A, 0xC4, 0x42, 0xF0]);
+        v.extend(si);
+        if let Some(p) = pic {
+            let mut b = 3u32.to_be_bytes().to_vec();
+            b.extend(10u32.to_be_bytes());
+            b.extend(b"image/jpeg");
+            b.extend([0u8; 20]);
+            b.extend((p.len() as u32).to_be_bytes());
+            b.extend(p);
+            v.push(0x86);
+            v.extend(&(b.len() as u32).to_be_bytes()[1..]);
+            v.extend(b);
+        }
+        fs::write(path, v).unwrap();
+    }
+
+    #[test]
+    fn se_reparten_las_portadas_que_estaban_mezcladas() {
+        let data = cover_test_dir("reparto");
+        let covers = data.join("covers");
+        let jpg = |n: u8| vec![0xFF, 0xD8, 0xFF, 0xE0, n, n, n, n];
+        let mk = |id: &str, artist: &str, album: &str, pic: Option<Vec<u8>>| {
+            let f = data.join(format!("{id}.flac"));
+            flac_with(&f, pic.as_deref());
+            let old = format!("{}.jpg", super::legacy_cover_key(album));
+            Track { artist: artist.into(), file: f.display().to_string(), ..track(id, album, &old) }
+        };
+        for (album, n) in [("Legado", 1), ("Solo", 5), ("Vivo", 7), ("Doble", 9)] {
+            fs::write(covers.join(format!("{}.jpg", super::legacy_cover_key(album))), jpg(n)).unwrap();
+        }
+        let mut tracks = vec![
+            // Cada uno lleva la suya dentro; la compartida es la de Witt.
+            mk("p", "Planetshakers", "Legado", Some(jpg(2))),
+            mk("w", "Marcos Witt", "Legado", Some(jpg(1))),
+            // Un solo artista: se conserva la que se eligió a mano.
+            mk("s", "Ana", "Solo", Some(jpg(6))),
+            // Uno la trae y el otro no: el segundo queda por buscar.
+            mk("v1", "Ana", "Vivo", Some(jpg(7))),
+            mk("v2", "Luz", "Vivo", None),
+            // Los dos llevan dentro la compartida: no se sabe de quién es.
+            mk("d1", "Ana", "Doble", Some(jpg(9))),
+            mk("d2", "Luz", "Doble", Some(jpg(9))),
+        ];
+        let run = |tracks: &mut Vec<Track>| {
+            let groups = super::cover_groups(tracks);
+            let pending = super::split_shared_covers(&data, tracks, &groups);
+            for (k, l) in groups {
+                super::sync_cover_group(&data, tracks, &k, l);
+            }
+            cleanup_covers(&data, tracks);
+            pending
+        };
+        let mut want: Vec<String> = [4, 5, 6].iter().map(|&i: &usize| cover_key(&tracks[i])).collect();
+        want.sort();
+        let mut pending = run(&mut tracks);
+        pending.sort();
+        assert_eq!(pending, want);
+        let img = |t: &Track| fs::read(covers.join(&t.cover)).unwrap()[4];
+        assert_eq!(tracks.iter().map(img).collect::<Vec<_>>(), [2, 1, 5, 7, 7, 9, 9]);
+        assert_eq!(fs::read_dir(&covers).unwrap().count(), 7, "una por disco y ninguna de las de antes");
+        // La segunda vez no hay nada que hacer.
+        let covers_now: Vec<String> = tracks.iter().map(|t| t.cover.clone()).collect();
+        assert!(run(&mut tracks).is_empty());
+        assert_eq!(tracks.iter().map(|t| t.cover.clone()).collect::<Vec<_>>(), covers_now);
         fs::remove_dir_all(data).unwrap();
     }
 

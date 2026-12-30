@@ -94,7 +94,7 @@ Devuelve SOLO un objeto JSON válido, sin texto adicional:
 {"reply":"una o dos frases para el operador","picks":[{"n":12,"reason":"..."}]}
 Reglas: "n" es el número de la lista. No inventes canciones que no estén en la lista. Si ninguna encaja bien, dilo en "reply" y propón las más cercanas."#;
 
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
         .map(|c| match c {
