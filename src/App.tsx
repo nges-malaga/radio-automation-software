@@ -1541,7 +1541,7 @@ export default function App() {
       for (let i = Math.max(0, cur + 1); i < out.length && i <= cur + 4; i++) {
         const t = out[i];
         const prev = i > 0 ? out[i - 1] : undefined;
-        const slot: PisadorSlot | undefined = elegirSlot(t, prev, pcfg, psince, new Date(eta), !!t.introOverlay);
+        const slot: PisadorSlot | undefined = elegirSlot(t, prev, pcfg, psince, new Date(eta), !!t.introOverlay, settingsRef.current.fadeSeconds);
         const before = psince;
         if (slot) {
           pplan.set(t.id, slot.key);
@@ -1601,7 +1601,7 @@ export default function App() {
         playRowRef.current(idx);
       }
     }
-  }, [active, rows, tracks, nextPick, pickRows, playingRow, settings.intros, settings.pisadores, pisadorTick]);
+  }, [active, rows, tracks, nextPick, pickRows, playingRow, settings.intros, settings.pisadores, settings.fadeSeconds, pisadorTick]);
 
   // Indice del reproductor -> lista y fila. Al llegar a una siguiente de otra
   // lista, esa lista pasa a ser la activa.

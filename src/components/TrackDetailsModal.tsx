@@ -168,6 +168,10 @@ export function TrackDetailsModal({ trackId, onClose, onEdit, navIds, onNavigate
                 <span className="prop-v">
                   {details.introPoint > 0 ? fmtTime(details.introPoint) : "Sin marcar"}
                 </span>
+                <span className="prop-k">Outro</span>
+                <span className="prop-v">
+                  {(details.outroPoint ?? 0) > 0 ? fmtTime(details.outroPoint ?? 0) : "Sin marcar"}
+                </span>
                 <span className="prop-k">Segue</span>
                 <span className="prop-v">
                   {details.mixPoint > 0 ? fmtTime(details.mixPoint) : "Sin marcar"}

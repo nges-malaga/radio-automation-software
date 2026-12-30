@@ -95,6 +95,13 @@ pub struct Track {
     /// 0 = sin fade out.
     #[serde(default)]
     pub fade_out_start: f64,
+    /// Outro: donde deja de haber voz (0 = sin marcar). No cambia la mezcla:
+    /// es el sitio para los pisadores del final.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub outro_point: f64,
+    /// El outro se puso (o se quitó) a mano: la nube no lo recalcula.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outro_manual: bool,
     /// Las marcas (intro, mix, fade out) las puso el análisis automático:
     /// se pueden recalcular. Al guardarlas a mano deja de estarlo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -206,6 +213,10 @@ impl HourWindow {
 /// ¿Puede sonar la canción en ese momento? (sin franjas, siempre)
 pub fn hours_allow(hours: &[HourWindow], wd: u8, min: u32) -> bool {
     hours.is_empty() || hours.iter().any(|w| w.allows(wd, min))
+}
+
+fn is_zero_f64(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn is_zero_u8(v: &u8) -> bool {
@@ -1331,6 +1342,7 @@ pub struct TrackResolved {
     pub intro_point: f64,
     pub mix_point: f64,
     pub fade_out_start: f64,
+    pub outro_point: f64,
     pub analyzed_at: u64,
     pub cover: String,
     pub language: String,
@@ -1388,6 +1400,7 @@ impl TrackResolved {
             intro_point: t.intro_point,
             mix_point: t.mix_point,
             fade_out_start: t.fade_out_start,
+            outro_point: t.outro_point,
             analyzed_at: t.analyzed_at,
             cover: cover_abs(data_dir, &t.cover),
             format,
@@ -2333,6 +2346,7 @@ pub struct TrackDetails {
     pub intro_point: f64,
     pub mix_point: f64,
     pub fade_out_start: f64,
+    pub outro_point: f64,
     pub cover: String,
 }
 
@@ -2421,6 +2435,7 @@ pub fn track_details(state: State<'_, AppState>, id: String) -> Result<TrackDeta
         intro_point: t.intro_point,
         mix_point: t.mix_point,
         fade_out_start: t.fade_out_start,
+        outro_point: t.outro_point,
         cover: cover_abs(&state.data_dir, &t.cover),
         energy: t.energy,
         mood: t.mood.clone(),
@@ -2546,6 +2561,8 @@ pub(crate) fn apply_merge(
     m.intro_point = c.intro_point;
     m.mix_point = c.mix_point;
     m.fade_out_start = c.fade_out_start;
+    m.outro_point = c.outro_point;
+    m.outro_manual = c.outro_manual;
     m.markers_auto = c.markers_auto;
     m.chapters = c.chapters.clone();
     m.title = from("title").title.clone();
@@ -2747,8 +2764,9 @@ pub fn save_track_markers(
     intro_point: f64,
     mix_point: f64,
     fade_out_start: f64,
+    outro_point: Option<f64>,
 ) -> Result<(), String> {
-    if !intro_point.is_finite() || !mix_point.is_finite() || !fade_out_start.is_finite() {
+    if !outro_point.unwrap_or(0.0).is_finite() || !intro_point.is_finite() || !mix_point.is_finite() || !fade_out_start.is_finite() {
         return Err("Puntos no validos".to_string());
     }
     let _guard = lock_library();
@@ -2772,6 +2790,14 @@ pub fn save_track_markers(
     } else {
         0.0
     };
+    if let Some(o) = outro_point {
+        let o = if o > 0.0 { (o.min(duration) * 1000.0).round() / 1000.0 } else { 0.0 };
+        // También cuenta quitarlo: si no, volvería a ponerse solo.
+        if (o - t.outro_point).abs() > 0.001 {
+            t.outro_point = o;
+            t.outro_manual = true;
+        }
+    }
     t.markers_auto = false;
     write_library(&state.data_dir, &tracks)
 }
@@ -3637,6 +3663,21 @@ mod tests {
         assert!(run(&mut tracks).is_empty());
         assert_eq!(tracks.iter().map(|t| t.cover.clone()).collect::<Vec<_>>(), covers_now);
         fs::remove_dir_all(data).unwrap();
+    }
+
+    /// Sin outro, la ficha es la de siempre (al actualizar no se vuelve a subir
+    /// toda la biblioteca); con él, va y vuelve de la nube.
+    #[test]
+    fn el_outro_viaja_en_la_ficha_solo_si_lo_hay() {
+        let mut t = track("a", "", "");
+        let v = serde_json::to_value(&t).unwrap();
+        assert!(v.get("outroPoint").is_none() && v.get("outroManual").is_none());
+        t.outro_point = 185.0;
+        t.outro_manual = true;
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!((v["outroPoint"].as_f64(), v["outroManual"].as_bool()), (Some(185.0), Some(true)));
+        let back: Track = serde_json::from_value(v).unwrap();
+        assert_eq!((back.outro_point, back.outro_manual), (185.0, true));
     }
 
     #[test]

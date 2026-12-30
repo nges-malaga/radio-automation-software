@@ -109,7 +109,7 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
           <label className="field">
             <span className="field-label">Máximo en el paso: {cfg.outroSecs} s</span>
             <input type="range" min={3} max={20} step={1} value={cfg.outroSecs} onChange={(e) => set({ outroSecs: Number(e.target.value) })} />
-            <Help>Solo cuando la canción que entra no tiene la intro marcada; si la tiene, cabe hasta que empiezan a cantar.</Help>
+            <Help>Solo cuando la canción que entra no tiene la intro marcada; si la tiene, cabe hasta que empiezan a cantar. Con el outro marcado en la que termina, el pisador empieza cuando ya no hay voz.</Help>
           </label>
           <label className="field">
             <span className="field-label">
@@ -144,12 +144,12 @@ export function PisadoresSection({ settings: s, onChange }: { settings: Settings
               </label>
               <label className="field">
                 <span className="field-label">
-              Posición <Help>Rampa: sobre el comienzo instrumental de la canción. Transición: mientras termina una y empieza la siguiente.</Help>
+              Posición <Help>Rampa: sobre el comienzo instrumental de la canción. Transición: en el outro (final sin voz) de la que termina y sobre el comienzo de la siguiente; sin outro marcado, desde el segue.</Help>
             </span>
                 <select value={p.momento} onChange={(e) => setItem(p.id, { momento: e.target.value as Pisador["momento"] })}>
                   <option value="ambos">Rampa o transición</option>
                   <option value="intro">Solo rampa (intro)</option>
-                  <option value="outro">Solo transición (segue)</option>
+                  <option value="outro">Solo transición (outro)</option>
                 </select>
               </label>
               {p.modo === "plantilla" ? (

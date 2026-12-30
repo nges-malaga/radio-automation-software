@@ -14,6 +14,10 @@ export interface PisadorSlot {
   item: Pisador;
   /** Segundos que caben */
   maxSecs: number;
+  /** Outro marcado: desde aquí (s del archivo de `prev`) ya no hay voz */
+  desde?: number;
+  /** Cuándo entra la siguiente (s del archivo de `prev`) */
+  paso?: number;
 }
 
 export interface PisadorAudio {
@@ -63,6 +67,17 @@ export function puntoSalida(t: Track): number {
 
 const MARGEN = 0.3;
 
+/** Outro marcado que sirve: dentro de lo que suena. 0 = sin marcar. */
+export function outroDe(t: Track): number {
+  const o = t.outroPoint ?? 0;
+  return o > Math.max(0, t.trimStart || 0) && o < (t.trimEnd ?? t.durationSecs) ? o : 0;
+}
+
+/** Cuándo entra la siguiente (s del archivo): el segue, el fade out o el crossfade del final. */
+function pasoDe(t: Track, crossfade: number): number {
+  return puntoSalida(t) || Math.max(0, (t.trimEnd ?? t.durationSecs) - Math.max(0, crossfade));
+}
+
 function esMusica(t: Track): boolean {
   return !t.mediaType || /^(music|m[uú]sica)$/i.test(t.mediaType);
 }
@@ -78,6 +93,8 @@ export function elegirSlot(
   since: number,
   at: Date,
   introOcupado: boolean,
+  /** Segundos de crossfade (para las que no tienen segue) */
+  crossfade = 0,
 ): PisadorSlot | undefined {
   if (!cfg.enabled || since < cfg.gapSongs) return undefined;
   if (!esMusica(track)) return undefined;
@@ -92,13 +109,23 @@ export function elegirSlot(
       opciones.push({ key, momento: "intro", host: track, track, item: items[hash(key) % items.length], maxSecs: Math.min(20, gap - MARGEN) });
     }
   }
-  if (prev && esMusica(prev) && puntoSalida(prev) > 0) {
+  const outro = prev ? outroDe(prev) : 0;
+  if (prev && esMusica(prev) && (outro > 0 || puntoSalida(prev) > 0)) {
     const items = activos.filter((p) => p.momento !== "intro");
     // Hasta que empiezan a cantar en la siguiente; si no está marcado, lo de Ajustes.
-    const cabe = gap >= 2 ? Math.min(20, gap - MARGEN) : cfg.outroSecs;
+    const sigue = gap >= 2 ? gap - MARGEN : 0;
+    let cabe = sigue || cfg.outroSecs;
+    let desde: number | undefined;
+    if (outro > 0) {
+      // Desde que calla la que termina hasta que cantan en la que entra.
+      const cola = pasoDe(prev, crossfade) - (outro + MARGEN);
+      cabe = sigue ? cola + sigue : Math.max(cola, cfg.outroSecs);
+      desde = outro + MARGEN;
+    }
+    cabe = Math.min(20, cabe);
     if (items.length && cabe >= 2) {
       const key = `o|${prev.id}|${track.id}|${since}`;
-      opciones.push({ key, momento: "outro", host: prev, track, prev, item: items[hash(key) % items.length], maxSecs: cabe });
+      opciones.push({ key, momento: "outro", host: prev, track, prev, item: items[hash(key) % items.length], maxSecs: cabe, desde, paso: pasoDe(prev, crossfade) });
     }
   }
   if (opciones.length === 0) return undefined;
@@ -158,7 +185,9 @@ export function overlayDe(slot: PisadorSlot, audio: PisadorAudio, cfg: PisadorSe
     const at = Math.max(start, t.introPoint - MARGEN / 2 - dur);
     return { file: audio.file, durationSecs: dur, at, gainDb: cfg.gainDb || 0 };
   }
-  const at = puntoSalida(slot.host);
+  // Sin outro marcado, desde el segue. Con él, en el final sin voz: si es largo,
+  // acabando justo cuando entra la siguiente; si es corto, en cuanto calla.
+  const at = slot.desde === undefined ? puntoSalida(slot.host) : Math.max(slot.desde, (slot.paso ?? 0) - dur);
   return { file: audio.file, durationSecs: dur, at, gainDb: cfg.gainDb || 0 };
 }
 

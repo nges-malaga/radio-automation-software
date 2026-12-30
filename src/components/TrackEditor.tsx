@@ -9,7 +9,7 @@ import { Help } from "./Help";
 /** Lo que el editor necesita para el cue. */
 type PreviewLike = Pick<SoundMixer, "playPreview" | "stopPreview">;
 
-type MarkerId = "start" | "end" | "intro" | "mix" | "fade";
+type MarkerId = "start" | "end" | "intro" | "outro" | "mix" | "fade";
 
 interface TrackEditorProps {
   track: Track;
@@ -23,6 +23,7 @@ const MARKER_COLORS: Record<MarkerId, string> = {
   start: "#59d98c",
   end: "#ffb84d",
   intro: "#4dd6ff",
+  outro: "#ff8f5c",
   mix: "#ff7ab6",
   fade: "#c08bff",
 };
@@ -55,6 +56,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
   const [start, setStart] = useState(track.trimStart || 0);
   const [end, setEnd] = useState(track.trimEnd ?? track.durationSecs);
   const [intro, setIntro] = useState(track.introPoint || 0);
+  const [outro, setOutro] = useState(track.outroPoint || 0);
   const [mix, setMix] = useState(track.mixPoint || 0);
   const [fade, setFade] = useState(track.fadeOutStart || 0);
   const [drag, setDrag] = useState<MarkerId | null>(null);
@@ -76,8 +78,8 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pan = useRef<{ x: number; view: [number, number] } | null>(null);
 
-  const snapshot = (s = start, e = end, i = intro, m = mix, f = fade) =>
-    JSON.stringify([s, e, i, m, f].map((v) => Math.round(v * 1000)));
+  const snapshot = (s = start, e = end, i = intro, m = mix, f = fade, o = outro) =>
+    JSON.stringify([s, e, i, m, f, o].map((v) => Math.round(v * 1000)));
 
   useEffect(() => {
     let alive = true;
@@ -94,14 +96,16 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
         const i = track.introPoint > 0 ? Math.min(w.durationSecs, track.introPoint) : 0;
         const m = track.mixPoint > 0 ? Math.min(w.durationSecs, track.mixPoint) : 0;
         const f = track.fadeOutStart > 0 ? Math.min(w.durationSecs, track.fadeOutStart) : 0;
+        const o = (track.outroPoint ?? 0) > 0 ? Math.min(w.durationSecs, track.outroPoint ?? 0) : 0;
         setStart(s);
         setEnd(e);
         setIntro(i);
+        setOutro(o);
         setMix(m);
         setFade(f);
         setCursor(s);
         setView([0, w.durationSecs || 1]);
-        setSaved(snapshot(s, e, i, m, f));
+        setSaved(snapshot(s, e, i, m, f, o));
       })
       .catch((e) => {
         if (alive) setError(String(e));
@@ -223,6 +227,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
     handle(start, MARKER_COLORS.start);
     handle(end, MARKER_COLORS.end);
     if (intro > 0) handle(intro, MARKER_COLORS.intro);
+    if (outro > 0) handle(outro, MARKER_COLORS.outro);
     if (mix > 0) handle(mix, MARKER_COLORS.mix);
     if (fade > 0) handle(fade, MARKER_COLORS.fade);
 
@@ -241,7 +246,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
     };
     line(cursor, "#ffffff99", [4, 3]);
     if (playing && playPos >= 0) line(playPos, "#ffffff", []);
-  }, [wave, view, start, end, intro, mix, fade, cursor, playPos, playing]);
+  }, [wave, view, start, end, intro, outro, mix, fade, cursor, playPos, playing]);
 
   // Al sonar, la vista sigue a la reproducción si se sale.
   useEffect(() => {
@@ -382,6 +387,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
     if (nearCut(start)) setDrag("start");
     else if (nearCut(end)) setDrag("end");
     else if (near(intro)) setDrag("intro");
+    else if (near(outro)) setDrag("outro");
     else if (near(mix)) setDrag("mix");
     else if (near(fade)) setDrag("fade");
     else {
@@ -433,7 +439,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
     setSaving(true);
     try {
       await saveTrackTrim(track.id, start, end);
-      await saveTrackMarkers(track.id, intro, mix, fade);
+      await saveTrackMarkers(track.id, intro, mix, fade, outro);
       onSaved({
         ...track,
         trimStart: start,
@@ -442,6 +448,7 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
         introPoint: intro,
         mixPoint: mix,
         fadeOutStart: fade,
+        outroPoint: outro,
       });
       setSaved(snapshot());
       setSavedFlash((n) => n + 1);
@@ -499,12 +506,13 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
     if (which === "start") setStart(Math.max(0, Math.min(end - 0.3, value)));
     else if (which === "end") setEnd(Math.min(duration, Math.max(start + 0.3, value)));
     else if (which === "intro") setIntro(Math.max(start, Math.min(end, value)));
+    else if (which === "outro") setOutro(Math.max(start, Math.min(end, value)));
     else if (which === "mix") setMix(Math.max(start, Math.min(end, value)));
     else setFade(Math.max(start, Math.min(end, value)));
   }
 
   const valueOf = (which: MarkerId): number =>
-    which === "start" ? start : which === "end" ? end : which === "intro" ? intro : which === "mix" ? mix : fade;
+    which === "start" ? start : which === "end" ? end : which === "intro" ? intro : which === "outro" ? outro : which === "mix" ? mix : fade;
 
   const markerProps = (id: MarkerId) => ({
     id,
@@ -617,10 +625,11 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
 
           <div className="mark-bar">
             <Marker label="Cue In" fixed {...markerProps("start")} />
-            <Marker label="Cue Out" fixed {...markerProps("end")} />
             <Marker label="Intro" {...markerProps("intro")} />
+            <Marker label="Outro" {...markerProps("outro")} />
             <Marker label="Segue" {...markerProps("mix")} />
             <Marker label="Fade out" {...markerProps("fade")} />
+            <Marker label="Cue Out" fixed {...markerProps("end")} />
           </div>
 
           <div className="mark-tools">
@@ -632,10 +641,11 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
               className="ghost-btn"
               onClick={() => {
                 setIntro(0);
+                setOutro(0);
                 setMix(0);
                 setFade(0);
               }}
-              title="Quitar los puntos de intro, mezcla y fade out"
+              title="Quitar los puntos de intro, outro, segue y fade out"
             >
               <IconTrash size={13} />
               Quitar puntos
@@ -659,7 +669,8 @@ export function TrackEditor({ track, mixer, onClose, onSaved, showToast }: Track
             Clic en la onda para poner el cursor; <strong>rueda</strong> para acercar o alejar y{" "}
             <strong>botón central</strong> para arrastrar la vista. Con el cursor en su sitio, pulsa{" "}
             <strong>Asignar</strong> en el punto que quieras. La <strong>intro</strong> es donde empieza a cantar; el{" "}
-            <strong>mix</strong>, donde entra la siguiente canción; el <strong>fade out</strong>, donde baja hasta el
+            <strong>outro</strong>, donde deja de haber voz (ahí van los pisadores del final; no cambia la mezcla); el{" "}
+            <strong>segue</strong>, donde entra la siguiente canción; el <strong>fade out</strong>, donde baja hasta el
             final. Se escucha por el cue.
           </Help>
         </div>

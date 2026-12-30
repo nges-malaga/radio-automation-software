@@ -108,6 +108,8 @@ export interface Track {
   mixPoint: number;
   /** Punto donde empieza el fade out hacia el final (0 = ninguno) */
   fadeOutStart: number;
+  /** Outro: donde deja de haber voz (0 = ninguno). Para los pisadores; no cambia la mezcla */
+  outroPoint?: number;
   analyzedAt: number;
   /** Se calcula al listar: el registro vive aunque falte el archivo */
   missing: boolean;
@@ -356,6 +358,7 @@ export interface TrackDetails {
   introPoint: number;
   mixPoint: number;
   fadeOutStart: number;
+  outroPoint?: number;
   cover: string;
 }
 

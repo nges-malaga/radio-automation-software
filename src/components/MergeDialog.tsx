@@ -24,7 +24,7 @@ const fmtTime = (s: number) => {
     .padStart(2, "0")}`;
 };
 
-const hasCuts = (t: Track) => t.trimManual || t.analyzedAt > 0 || t.introPoint > 0 || t.mixPoint > 0 || t.fadeOutStart > 0;
+const hasCuts = (t: Track) => t.trimManual || t.analyzedAt > 0 || t.introPoint > 0 || t.mixPoint > 0 || t.fadeOutStart > 0 || (t.outroPoint ?? 0) > 0;
 
 function cutsText(t: Track): ReactNode {
   if (!hasCuts(t)) return <em className="mg-muted">Sin cortes</em>;
@@ -35,7 +35,7 @@ function cutsText(t: Track): ReactNode {
         {fmtTime(t.trimStart)} → {fmtTime(end)}
       </span>
       <span className="mg-muted">
-        {[t.introPoint > 0 && `intro ${fmtTime(t.introPoint)}`, t.mixPoint > 0 && `mix ${fmtTime(t.mixPoint)}`, t.fadeOutStart > 0 && `fade ${fmtTime(t.fadeOutStart)}`]
+        {[t.introPoint > 0 && `intro ${fmtTime(t.introPoint)}`, (t.outroPoint ?? 0) > 0 && `outro ${fmtTime(t.outroPoint ?? 0)}`, t.mixPoint > 0 && `mix ${fmtTime(t.mixPoint)}`, t.fadeOutStart > 0 && `fade ${fmtTime(t.fadeOutStart)}`]
           .filter(Boolean)
           .join(" · ") || "sin marcas"}
       </span>

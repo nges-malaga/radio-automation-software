@@ -277,8 +277,9 @@ export function saveTrackMarkers(
   introPoint: number,
   mixPoint: number,
   fadeOutStart: number,
+  outroPoint: number,
 ): Promise<void> {
-  return invoke("save_track_markers", { id, introPoint, mixPoint, fadeOutStart });
+  return invoke("save_track_markers", { id, introPoint, mixPoint, fadeOutStart, outroPoint });
 }
 
 export function autoTrackTrim(id: string): Promise<void> {

@@ -528,7 +528,7 @@ const commands: Record<string, (a: Args) => unknown | Promise<unknown>> = {
     patchTracks([str(a.id)], (d) => {
       const dur = Number(d.durationSecs) || 0;
       const pt = (v: unknown) => (Number(v) > 0 ? Math.round(Math.min(Number(v), dur) * 1000) / 1000 : 0);
-      return { ...d, introPoint: pt(a.introPoint), mixPoint: pt(a.mixPoint), fadeOutStart: pt(a.fadeOutStart) };
+      return { ...d, introPoint: pt(a.introPoint), mixPoint: pt(a.mixPoint), fadeOutStart: pt(a.fadeOutStart), outroPoint: pt(a.outroPoint) };
     }).then(() => undefined),
   auto_track_trim: (a) =>
     patchTracks([str(a.id)], (d) => ({ ...d, trimStart: d.autoTrimStart ?? 0, trimEnd: d.autoTrimEnd ?? null, trimManual: false })).then(() => undefined),
