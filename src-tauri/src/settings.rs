@@ -1285,8 +1285,10 @@ pub struct StudioCallsSettings {
 pub struct StreamingSettings {
     pub icecast: Vec<IcecastStream>,
     pub rtmp: RtmpOutput,
-    /// Empezar a emitir al abrir OmniCaster
+    /// Empezar a emitir el audio al abrir OmniCaster
     pub auto_start: bool,
+    /// Lo mismo con el vídeo
+    pub auto_start_video: bool,
 }
 
 impl Default for StreamingSettings {
@@ -1295,6 +1297,7 @@ impl Default for StreamingSettings {
             icecast: Vec::new(),
             rtmp: RtmpOutput::default(),
             auto_start: false,
+            auto_start_video: false,
         }
     }
 }

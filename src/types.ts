@@ -967,8 +967,10 @@ export interface RtmpOutput {
 export interface StreamingSettings {
   icecast: IcecastStream[];
   rtmp: RtmpOutput;
-  /** Empezar a emitir al abrir OmniCaster */
+  /** Empezar a emitir el audio al abrir OmniCaster */
   autoStart?: boolean;
+  /** Empezar a emitir el vídeo al abrir OmniCaster */
+  autoStartVideo?: boolean;
 }
 
 export interface StreamOutputStatus {

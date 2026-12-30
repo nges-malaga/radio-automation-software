@@ -66,7 +66,7 @@ export function Welcome({
           autopilotEnabled: false,
           eventsEnabled: false,
           autoPlayOnStart: false,
-          streaming: next.streaming ? { ...next.streaming, autoStart: false } : next.streaming,
+          streaming: next.streaming ? { ...next.streaming, autoStart: false, autoStartVideo: false } : next.streaming,
         };
       }
       if (cloudDir) {

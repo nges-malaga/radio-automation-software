@@ -596,13 +596,15 @@ export function StreamingTab({
       </Help>
 
       <label className="check-row">
-        <input
-          type="checkbox"
-          checked={!!st.autoStart}
-          onChange={(e) => set({ autoStart: e.target.checked })}
-        />
+        <input type="checkbox" checked={!!st.autoStart} onChange={(e) => set({ autoStart: e.target.checked })} />
         <span>
-          Emitir el audio al iniciar OmniCaster (el vídeo nunca arranca solo) <Help>Al abrir el programa se conecta solo a los servidores de audio, sin pulsar EMITIR AUDIO. Útil si el equipo se reinicia sin nadie delante.</Help>
+          Emitir el audio al iniciar OmniCaster <Help>Al abrir el programa se conecta solo a los servidores de audio, sin pulsar EMITIR AUDIO. Útil si el equipo se reinicia sin nadie delante.</Help>
+        </span>
+      </label>
+      <label className="check-row">
+        <input type="checkbox" checked={!!st.autoStartVideo} onChange={(e) => set({ autoStartVideo: e.target.checked })} />
+        <span>
+          Emitir el vídeo al iniciar OmniCaster <Help>Al abrir el programa empiezan solas las salidas de vídeo RTMP y WHIP activadas, sin pulsar EMITIR VÍDEO. Tarda unos segundos más que el audio, para que la cámara ya esté abierta. Ojo: si la cámara está puesta en antena, se verá en cuanto arranque.</Help>
         </span>
       </label>
 

@@ -735,12 +735,6 @@ export default function App() {
   const defaultBlockId = blocks.some((block) => block.id === settings.defaultBlockId)
     ? settings.defaultBlockId
     : "";
-  const hasStreamOutputs = useMemo(
-    () =>
-      settings.streaming.icecast.some((stream) => stream.enabled) ||
-      (settings.video.enabled && settings.video.outputs.some((output) => output.enabled && (output.kind === "rtmp" || output.kind === "whip"))),
-    [settings.streaming.icecast, settings.video.enabled, settings.video.outputs],
-  );
   const audioStreamRunning =
     streamStatus?.outputs.some((output) => output.running && output.kind === "icecast") ?? false;
   const videoStreamRunning =
@@ -3346,26 +3340,32 @@ export default function App() {
     }
   }, [settings.liveMode, showToast]);
 
-  // Emitir al iniciar: una sola vez, cuando la consola y el motor estan listos.
+  // Emitir al iniciar (audio, vídeo o los dos): una sola vez, cuando la consola y el motor estan listos.
   const autoStreamDone = useRef(false);
   const setStreamGroupRef = useRef(setStreamGroup);
   setStreamGroupRef.current = setStreamGroup;
+  const streamBusyRef = useRef(streamBusy);
+  streamBusyRef.current = streamBusy;
+  const autoAudio = !!settings.streaming?.autoStart && audioStreamReady;
+  const autoVideo = !!settings.streaming?.autoStartVideo && videoStreamReady;
   useEffect(() => {
-    if (autoStreamDone.current || !mixer || !settings.streaming?.autoStart || !hasStreamOutputs || workstation) return;
+    // Solo cuenta lo marcado al abrir: marcarlo después no pone a emitir de golpe.
+    if (autoStreamDone.current || !mixer || !settingsLoaded || workstation) return;
     autoStreamDone.current = true;
+    const pon = async (group: "audio" | "video") => {
+      // De uno en uno: mientras arranca otra emisión, la orden se perdería.
+      for (let k = 0; k < 120 && streamBusyRef.current; k++) await new Promise((r) => window.setTimeout(r, 500));
+      // Se pregunta al motor: si el panel solo se ha recargado, ya se está emitiendo.
+      const now = await getStreamStatus().catch(() => null);
+      if (now?.outputs.some((o) => (o.running || o.state === "waiting" || o.state === "reconnecting") && (o.kind === "icecast") === (group === "audio"))) setStreamStatus(now);
+      else await setStreamGroupRef.current(group, true);
+    };
     // Sin limpiar el temporizador: si cambian los ajustes en esos segundos,
     // la emision tiene que arrancar igual (y solo una vez).
-    window.setTimeout(() => {
-      // Solo el audio: el vídeo nunca arranca solo (se lanza con EMITIR VÍDEO).
-      // Se pregunta al motor: si el panel solo se ha recargado, ya se está emitiendo.
-      void getStreamStatus()
-        .catch(() => null)
-        .then((now) => {
-          if (now?.outputs.some((o) => (o.running || o.state === "waiting") && o.kind === "icecast")) setStreamStatus(now);
-          else void setStreamGroupRef.current("audio", true);
-        });
-    }, 3000);
-  }, [mixer, settings.streaming?.autoStart, hasStreamOutputs]);
+    if (autoAudio) window.setTimeout(() => void pon("audio"), 3000);
+    // El vídeo, un poco después: la ventana de emisión y la cámara tienen que estar abiertas.
+    if (autoVideo) window.setTimeout(() => void pon("video"), 8000);
+  }, [mixer, settingsLoaded, workstation, autoAudio, autoVideo]);
 
   // Salidas del estudio (pantalla/HDMI, NDI, SDI): encendidas siempre que el
   // motor de vídeo esté activo, sin esperar a EMITIR. Se reinician solas al
