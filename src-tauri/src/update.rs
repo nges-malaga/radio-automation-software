@@ -98,6 +98,7 @@ pub async fn update_install_now(app: AppHandle) -> Result<(), String> {
         // /P sin preguntas · /UPDATE actualización · /R abrir OmniCaster al terminar
         win::shell_execute(&path, "/P /UPDATE /R").map_err(|e| {
             trace(&app, &format!("instalacion fallida: {e}"));
+            crate::settings::SESSION_FROZEN.store(false, std::sync::atomic::Ordering::SeqCst);
             format!("No se pudo arrancar el instalador: {e}")
         })?;
         // «OK» al final: al arrancar, App.tsx avisa solo si falta
@@ -110,6 +111,7 @@ pub async fn update_install_now(app: AppHandle) -> Result<(), String> {
         let _ = tauri::async_runtime::spawn_blocking(move || crate::prepare_shutdown(&app2)).await;
         update.install(bytes).map_err(|e| {
             trace(&app, &format!("instalacion fallida: {e}"));
+            crate::settings::SESSION_FROZEN.store(false, std::sync::atomic::Ordering::SeqCst);
             format!("La instalación falló: {e}")
         })?;
         trace(&app, &format!("instalada; reiniciando OK {version}"));

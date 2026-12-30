@@ -1688,10 +1688,24 @@ pub struct SessionState {
 
 #[tauri::command]
 pub fn save_session(state: State<'_, AppState>, session: SessionState) -> Result<(), String> {
+    // Cerrando para actualizar: el motor ya está parado y lo que diga el panel
+    // («no suena nada») borraría dónde iba.
+    if SESSION_FROZEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
+    }
     let mut session = session;
     session.updated_at = now_epoch();
-    let json = serde_json::to_vec_pretty(&session).map_err(|e| e.to_string())?;
-    std::fs::write(state.data_dir.join(SESSION_FILE), json).map_err(|e| e.to_string())
+    write_session(&state.data_dir, &session)
+}
+
+/// Se activa al empezar a cerrar para actualizar; se suelta si la instalación falla.
+pub static SESSION_FROZEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Entera o nada: un corte a mitad dejaba el archivo a medias y se perdía el punto.
+fn write_session(dir: &std::path::Path, session: &SessionState) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(session).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("{SESSION_FILE}.tmp"));
+    std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, dir.join(SESSION_FILE))).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

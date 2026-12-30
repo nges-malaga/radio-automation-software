@@ -81,6 +81,7 @@ async fn prepare_for_update(app: tauri::AppHandle) {
 /// Para lo que no debe quedar colgando al cerrar para actualizar: emisiones
 /// (FFmpeg), VNC, el ratón y el sonido. Los plugins se quedan cargados.
 pub(crate) fn prepare_shutdown(app: &tauri::AppHandle) {
+    settings::SESSION_FROZEN.store(true, std::sync::atomic::Ordering::SeqCst);
     liverec::shutdown();
     archive::shutdown();
     cursor::release();

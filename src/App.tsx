@@ -130,6 +130,7 @@ import {
 import type { VideoState } from "./videoSurface";
 import { closeTouch, getTouch, monitorKey, openTouch, placeTouch, touchMonitor, touchScreen } from "./touchWindow";
 import { checkForUpdate, installUpdate } from "./update";
+import { filaDeArranque } from "./arranque";
 import { IS_LINUX, appVersion } from "./api";
 import { isDragging } from "./dnd";
 import { apiApply, apiPublish, backupLastImportLog, confirmAsk, confirmBypass, NO_GUARD, cursorWall, type CursorGuard, type ScreenRect, notifyFire, showLastCrash } from "./api";
@@ -1880,16 +1881,20 @@ export default function App() {
   // Guardar la sesion para poder continuar donde se quedo al reabrir.
   useEffect(() => {
     let last = "";
+    let ultima = { id: "", pos: 0 };
     const save = () => {
       const index = playingRowRef.current;
       // Mientras arranca (aún no ha continuado ni suena nada) no se pisa la
       // sesión guardada: si se cierra en ese momento, se pierde dónde estaba.
       if (index < 0 && ((!sessionRestoredRef.current && !autoPlayStartedRef.current) || restoringRef.current)) return;
       const row = index >= 0 ? rowsRef.current[index] : null;
+      if (row) ultima = { id: row.id, pos: posRef.current.cur };
+      // Parado con el AutoDJ: se recuerda la última que sonó, no «nada» (al abrir se
+      // empezaría la lista desde arriba, con lo ya emitido).
       const session: SessionState = {
         playlistId: activeIdRef.current,
-        trackId: row?.id ?? "",
-        positionSecs: posRef.current.cur,
+        trackId: row || autopilotOnRef.current ? ultima.id : "",
+        positionSecs: ultima.pos,
         playing: index >= 0 && !pausedStateRef.current,
         updatedAt: Date.now(),
       };
@@ -2798,7 +2803,7 @@ export default function App() {
       return;
     }
     autoPlayStartedRef.current = true;
-    void playRowRef.current(0);
+    void playRowRef.current(filaDeArranque(rows.map((r) => r.id), "", historyRef.current, autopilotOnRef.current));
   }, [settings.autoPlayOnStart, active, rows.length]);
 
   // Red de seguridad al abrir: con «Reproducir al iniciar», si a los 25 s no
@@ -2813,7 +2818,7 @@ export default function App() {
       if (userPausedRef.current || playingRowRef.current >= 0 || playerRef.current?.isPlaying) return;
       const session = sessionRef.current;
       const list = rowsRef.current;
-      const at = Math.max(0, session?.trackId ? list.findIndex((r) => r.id === session.trackId) : 0);
+      const at = filaDeArranque(list.map((r) => r.id), session?.trackId ?? "", historyRef.current, autopilotOnRef.current);
       void invoke("crash_note", { text: `Al abrir no arrancó la reproducción sola; se arranca la fila ${at + 1}` }).catch(() => undefined);
       showToast("No arrancó solo al abrir: empieza a sonar ahora");
       void playRowRef.current(at);
@@ -2827,11 +2832,14 @@ export default function App() {
     if (!settings.silenceDetection) return;
     if (playingRow >= 0 || userPausedRef.current) return;
     if (!active || rows.length === 0) return;
+    // Recién abierto, la canción donde se quedó puede tardar en cargar (tarjetas,
+    // plugins): se le da tiempo. Antes, a los 3 s empezaba la lista desde arriba.
     const timer = window.setTimeout(() => {
       if (userPausedRef.current || playingRowRef.current >= 0) return;
       void notifyFire("silence", { message: "silencio detectado" }).catch(() => undefined);
-      void playRowRef.current(0);
-    }, 3000);
+      const sesion = restoringRef.current ? sessionRef.current?.trackId ?? "" : "";
+      void playRowRef.current(filaDeArranque(rowsRef.current.map((r) => r.id), sesion, historyRef.current, autopilotOnRef.current));
+    }, restoringRef.current ? 20000 : 3000);
     return () => window.clearTimeout(timer);
   }, [settings.silenceDetection, playingRow, active, rows.length]);
 
