@@ -1052,8 +1052,10 @@ function AutoDjTab({
         </div>
         <h4 style={{ marginTop: 12 }}>Probabilidad en el AutoDJ</h4>
         <Help>
-          Porcentaje de canciones de cada idioma que elige el AutoDJ. Con todos a 0 no filtra por idioma. Las
-          canciones sin idioma solo entran si no hay porcentajes.
+          Porcentaje de canciones de cada idioma que elige el AutoDJ. Lleva la cuenta de lo que ha sonado: pone la del
+          idioma que va más por detrás de su parte, así no se juntan muchas seguidas de los demás. Con todos a 0 no
+          filtra por idioma. Las canciones sin idioma solo entran si no hay porcentajes o si no queda otra que cumpla
+          la separación de tema, título y artista.
         </Help>
         {langs.map((c) => (
           <label key={c} className="field field-inline">

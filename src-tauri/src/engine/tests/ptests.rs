@@ -290,6 +290,32 @@ fn commercial_keeps_manual_fade_out() {
     assert!(x.1 < 0.3, "bajando por su fade out {}", x.1);
 }
 
+/// Caso real: anuncio con Segue y el fade out después. Al entrar la siguiente
+/// se olvidaba su fade y sonaba entero hasta el Cue Out, cortado en seco.
+#[test]
+fn fade_out_after_the_segue_is_not_lost() {
+    for (media, fade) in [("commercial", 7.0), ("", 7.0), ("commercial", 5.5)] {
+        let mut c = track("c", 12.0);
+        c.media_type = media.into();
+        c.trim_end = Some(10.0);
+        c.mix_point = 6.0;
+        c.fade_out_start = fade;
+        // La siguiente, en silencio: lo que se mide es solo el anuncio.
+        let mut s = Sim::new(vec![(c, tone(12.0, 0.5)), (track("b", 20.0), tone(20.0, 0.0))]);
+        s.p.fade_seconds = 2.0;
+        s.p.play_at(0, &mut s.core, &mut s.ld);
+        s.run(12.0);
+        assert_eq!(s.indexes(), vec![-1, 0, 1]);
+        if fade > 6.0 {
+            assert!((s.at(6.8).0 - 0.5).abs() < 0.02, "hasta su punto, entero {}", s.at(6.8).0);
+        }
+        let mid = s.at((fade + 10.0) / 2.0).0;
+        assert!((mid - 0.25).abs() < 0.04, "{media} {fade}: a medio bajar {mid}");
+        assert!(s.at(9.8).0 < 0.05, "llega al Cue Out casi en silencio {}", s.at(9.8).0);
+        assert_eq!(s.at(10.5).1, 1, "acabó");
+    }
+}
+
 #[test]
 fn whole_tracks_cross_with_constant_power() {
     // Dos jingles seguidos: cruce de 1 s de potencia constante (sin bajón).

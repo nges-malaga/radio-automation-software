@@ -945,7 +945,19 @@ impl Player {
                     v.stop_at = Some(v.stop_at.map(|s| s.min(stop)).unwrap_or(stop));
                 }
             }
-            // Con punto de mezcla la actual sigue hasta su final (se corta sola).
+            // Con punto de mezcla la actual sigue hasta su final. Desde aquí ya no
+            // es la pista actual: si su fade out va después del Segue hay que
+            // dejarlo programado, o se quedaba sin hacer y se cortaba en seco.
+            let fade_out = self.fade_out_of(self.index);
+            if keep_current && !d.fade_out_set && fade_out > 0.0 && fade_out < d.end {
+                let pos = self.deck_pos(&d, core);
+                let from = now + core.frames((fade_out - pos).max(0.0));
+                let until = now + core.frames(d.end - pos);
+                if let Some(v) = core.voices.get_mut(d.voice) {
+                    let cur = v.gain.value_at(now);
+                    v.gain.schedule(from, cur, until, 0.0);
+                }
+            }
         }
         let voice = core.voices.add(Voice {
             id: 0,

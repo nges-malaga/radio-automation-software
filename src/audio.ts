@@ -975,6 +975,13 @@ export class RadioPlayer {
           deck.source.onended = () => {
             this.decks[oldSlot] = null;
           };
+          // Su fade out puede ir después del Segue: ya no es la actual, se deja programado.
+          const fadeOut = this.fadeOutOf(this.index);
+          const here = deck.end - remaining;
+          if (fadeOut > here && fadeOut < deck.end) {
+            deck.gain.gain.setValueAtTime(Math.max(deck.gain.gain.value, 0.001), now + (fadeOut - here));
+            deck.gain.gain.linearRampToValueAtTime(0.001, now + remaining);
+          }
         } else {
           deck.gain.gain.cancelScheduledValues(now);
           if (eq) {

@@ -1908,6 +1908,47 @@ fn energy_cost(e: u8, (lo, hi): (u8, u8), want: u8, prev: u8, smooth: bool) -> u
     c
 }
 
+/// Reparto de idiomas: cuánto pesa cada canción según hace cuánto sonó (las
+/// de hace unas 25 ya casi no cuentan).
+const LANG_DECAY: f64 = 0.9;
+
+/// Lleva la cuenta de los idiomas que han sonado y dice cuál toca. No es un
+/// sorteo suelto en cada canción (con un 50 % salían a menudo cuatro o cinco
+/// seguidas del resto): toca el que va más por detrás de su porcentaje.
+struct LangTurns {
+    /// Idioma → parte que le corresponde (0..1)
+    share: HashMap<String, f64>,
+    /// Idioma → canciones recientes suyas (las viejas valen menos)
+    count: HashMap<String, f64>,
+    total: f64,
+}
+
+impl LangTurns {
+    fn new(weights: &HashMap<String, f64>) -> Self {
+        let sum: f64 = weights.values().sum();
+        Self { share: weights.iter().map(|(k, w)| (k.clone(), w / sum)).collect(), count: HashMap::new(), total: 0.0 }
+    }
+
+    fn played(&mut self, lang: &str) {
+        self.count.values_mut().for_each(|c| *c *= LANG_DECAY);
+        self.total = self.total * LANG_DECAY + 1.0;
+        *self.count.entry(lang.to_string()).or_insert(0.0) += 1.0;
+    }
+
+    /// Los idiomas, del que más falta hace al que menos. `rand` da un poco de
+    /// variedad para que el orden no sea siempre el mismo.
+    fn order(&self, rand: &mut dyn FnMut() -> f64) -> Vec<String> {
+        let mut langs: Vec<(&String, &f64)> = self.share.iter().collect();
+        langs.sort_by(|a, b| a.0.cmp(b.0));
+        let mut v: Vec<(f64, &String)> = langs
+            .into_iter()
+            .map(|(l, p)| (p * (self.total + 1.0) - self.count.get(l).copied().unwrap_or(0.0) + rand() * 0.25, l))
+            .collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        v.into_iter().map(|(_, l)| l.clone()).collect()
+    }
+}
+
 /// Eleccion del AutoDJ (sin estado: se puede probar).
 #[allow(clippy::too_many_arguments)]
 pub fn pick_tracks(
@@ -2054,8 +2095,26 @@ pub fn pick_tracks(
         .filter(|(_, w)| w.is_finite() && **w > 0.0)
         .map(|(k, w)| (k.trim().to_ascii_lowercase(), *w))
         .collect();
-    let lang_of = |id: &str| -> String { by_id.get(id).map(|t| t.language.clone()).unwrap_or_default() };
-    let mut rng = salt | 1;
+    let lang_of = |id: &str| -> String { by_id.get(id).map(|t| t.language.trim().to_ascii_lowercase()).unwrap_or_default() };
+    // Lo que ha sonado hace poco y lo que ya espera en la lista también cuenta
+    // para el reparto. Las cuñas, jingles y programas, no.
+    let mut turns0 = LangTurns::new(&weights);
+    if !weights.is_empty() {
+        let mut recent: Vec<&HistoryEntry> = history.iter().collect();
+        recent.sort_by_key(|h| h.played_at);
+        let mut ids: Vec<&str> = recent.iter().rev().take(60).rev().map(|h| h.track_id.as_str()).collect();
+        // La que suena está en el historial y es la primera de la lista: una vez.
+        let skip = usize::from(ids.last().is_some_and(|l| playlist_track_ids.first().is_some_and(|f| f == l)));
+        ids.extend(playlist_track_ids.iter().skip(skip).map(String::as_str));
+        for t in ids.iter().filter_map(|id| by_id.get(id)) {
+            if t.media_type.is_empty() || s.media_rule(&t.media_type).autodj {
+                turns0.played(&t.language.trim().to_ascii_lowercase());
+            }
+        }
+    }
+    // La hora sin revolver daba siempre casi el mismo primer número (0,105):
+    // el idioma de la primera de cada tanda no se sorteaba de verdad.
+    let mut rng = hash_with_salt("idiomas", salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1;
     let mut next_rand = move || {
         // xorshift64: suficiente para repartir idiomas
         rng ^= rng << 13;
@@ -2085,6 +2144,7 @@ pub fn pick_tracks(
         // Lo nuevo entra detrás de lo que queda en la lista (unos minutos).
         let mut at = now as f64 + (s.autopilot_min_upcoming as f64) * 60.0;
         let mut seq = seq0.clone();
+        let mut turns = LangTurns { share: turns0.share.clone(), count: turns0.count.clone(), total: turns0.total };
         // Lo elegido en esta misma tanda también cuenta para no repetir
         // artista ni título (si no, un mismo artista podía salir cada 2-3).
         let mut batch_artist: HashMap<String, f64> = HashMap::new();
@@ -2124,37 +2184,25 @@ pub fn pick_tracks(
             let Some(first) = eligible.first() else { break };
             let mut chosen: &Candidate = first;
             if !weights.is_empty() {
-                // Idiomas disponibles ahora mismo, con su peso. Solo entre las
-                // que mejor cumplen las reglas de repetición (y la curva): si no,
-                // con pocas canciones con idioma puesto, el AutoDJ daba vueltas a
-                // esas pocas aunque acabaran de sonar.
-                let best = (first.ok_rules, energy_key(first));
-                let top: Vec<&&Candidate> = eligible.iter().take_while(|c| (c.ok_rules, energy_key(c)) == best).collect();
-                let mut avail: Vec<(String, f64)> = Vec::new();
-                for c in &top {
-                    let l = lang_of(&c.id);
-                    if avail.iter().any(|(x, _)| *x == l) {
-                        continue;
-                    }
-                    if let Some(w) = weights.get(&l) {
-                        avail.push((l, *w));
-                    }
-                }
-                let total: f64 = avail.iter().map(|(_, w)| w).sum();
-                if total > 0.0 {
-                    let mut r = next_rand() * total;
-                    let mut lang = avail[0].0.clone();
-                    for (l, w) in &avail {
-                        if r < *w {
-                            lang = l.clone();
-                            break;
-                        }
-                        r -= w;
-                    }
-                    if let Some(c) = top.iter().find(|c| lang_of(&c.id) == lang) {
+                // El idioma que toca, entre las que mejor cumplen las reglas de
+                // repetición (si no, con pocas canciones de un idioma se daba
+                // vueltas a esas pocas). Con curva de energía no hace falta el
+                // nivel exacto: vale cualquiera dentro del rango de la hora. Antes
+                // solo se miraba el nivel exacto y, si ahí no quedaban en español,
+                // sonaban las de los demás idiomas.
+                let best = energy_key(first);
+                let max = if best < 10 { 9 } else { best + 2 };
+                let good: Vec<&&Candidate> =
+                    eligible.iter().take_while(|c| c.ok_rules == first.ok_rules && energy_key(c) <= max).collect();
+                for lang in turns.order(&mut next_rand) {
+                    if let Some(c) = good.iter().find(|c| lang_of(&c.id) == lang) {
                         chosen = c;
+                        break;
                     }
                 }
+            }
+            if !weights.is_empty() {
+                turns.played(&lang_of(&chosen.id));
             }
             used.insert(chosen.id.as_str());
             picked.push(chosen.id.clone());
@@ -2283,6 +2331,65 @@ mod language_tests {
         assert!(none == 0, "sin idioma con peso 0 no entra mientras haya otros: {none}");
         let pct = es as f64 / total * 100.0;
         assert!((70.0..90.0).contains(&pct), "es {pct:.1}% (en {en})");
+    }
+
+    /// Caso real: 50 % español y el resto repartido, biblioteca con más
+    /// canciones de fuera que españolas, y el AutoDJ añadiendo de `tanda` en
+    /// `tanda`. Devuelve los idiomas en el orden en que suenan.
+    fn emision(s: &Settings, library: &[Track], tanda: u32, canciones: usize) -> Vec<String> {
+        let mut history: Vec<HistoryEntry> = Vec::new();
+        let mut queue: Vec<String> = Vec::new();
+        let mut now = 1_798_616_000u64;
+        while history.len() < canciones {
+            if queue.len() < 4 {
+                let p = pick_tracks(s, library, &history, &queue, tanda.max(4 - queue.len() as u32), None, None, now);
+                assert!(!p.is_empty());
+                queue.extend(p);
+            }
+            history.push(HistoryEntry { track_id: queue[0].clone(), played_at: now });
+            now += 200;
+            // La que suena sigue la primera mientras se elige
+            if history.len() > 1 {
+                queue.remove(0);
+            }
+        }
+        history.iter().map(|h| library.iter().find(|t| t.id == h.track_id).unwrap().language.clone()).collect()
+    }
+
+    fn peor_racha(langs: &[String], fuera_de: &str) -> usize {
+        langs.split(|l| l == fuera_de).map(|r| r.len()).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn el_idioma_principal_no_desaparece() {
+        let mut library: Vec<Track> = Vec::new();
+        for i in 0..1500 {
+            let mut t = lib()[0].clone();
+            t.id = format!("t{i}");
+            t.title = format!("T{i}");
+            t.artist = format!("A{}", i % 700);
+            t.language = ["es", "en", "en", "en", "pt", "fr", "it", "es", "en", ""][i % 10].into();
+            t.energy = (i / 10 % 5 + 1) as u8;
+            library.push(t);
+        }
+        let mut s = Settings::default();
+        for (l, w) in [("es", 50.0), ("en", 25.0), ("pt", 15.0), ("fr", 5.0), ("it", 5.0)] {
+            s.language_weights.insert(l.into(), w);
+        }
+        for energia in [false, true] {
+            s.energy_curve.enabled = energia;
+            for tanda in [1, 7] {
+                let v = emision(&s, &library, tanda, 1000);
+                let pct = |l: &str| v.iter().filter(|x| *x == l).count() as f64 / 10.0;
+                let r = peor_racha(&v, "es");
+                let seguidas_es = v.split(|l| l != "es").map(|x| x.len()).max().unwrap();
+                println!("energía {energia}, tanda {tanda}: es {} en {} pt {} fr {} it {} · sin español seguidas {r} · español seguidas {seguidas_es}", pct("es"), pct("en"), pct("pt"), pct("fr"), pct("it"));
+                assert!((46.0..=54.0).contains(&pct("es")), "{}", pct("es"));
+                assert!((20.0..=30.0).contains(&pct("en")) && (10.0..=20.0).contains(&pct("pt")), "en {} pt {}", pct("en"), pct("pt"));
+                assert!(pct("fr") > 2.0 && pct("it") > 2.0);
+                assert!(r <= 2 && seguidas_es <= 3, "sin español {r}, español {seguidas_es}");
+            }
+        }
     }
 
     #[test]
