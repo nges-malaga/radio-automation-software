@@ -131,7 +131,7 @@ fn post(url: &str, body: serde_json::Value) -> Result<serde_json::Value, String>
     }
 }
 
-fn machine_name() -> String {
+pub fn machine_name() -> String {
     std::env::var("COMPUTERNAME")
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())

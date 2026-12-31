@@ -442,6 +442,8 @@ pub fn run() {
             cloud::cloud_join,
             cloud::cloud_pair_start,
             cloud::cloud_pair_poll,
+            cloudsync::cloud_config_get,
+            cloudsync::cloud_config_done,
             filedrop::file_download,
             catalog::catalog_download,
             urlimport::url_download,

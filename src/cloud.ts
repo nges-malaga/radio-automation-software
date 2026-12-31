@@ -82,8 +82,8 @@ export interface SyncStatus {
 export function cloudSyncStatus(): Promise<SyncStatus> {
   return invoke<SyncStatus>("cloud_sync_status");
 }
-export function cloudSyncSet(enabled: boolean, download: SyncStatus["download"]): Promise<SyncStatus> {
-  return invoke<SyncStatus>("cloud_sync_set", { enabled, download });
+export function cloudSyncSet(enabled: boolean, download: SyncStatus["download"], adopt?: boolean): Promise<SyncStatus> {
+  return invoke<SyncStatus>("cloud_sync_set", { enabled, download, adopt: adopt ?? null });
 }
 
 /** ¿Están puestos en la nube los datos del servidor de emisión? */

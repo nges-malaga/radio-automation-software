@@ -50,10 +50,13 @@ pub struct SyncCfg {
     /// Qué música bajar del maestro si falta aquí: "needed" (solo la de las
     /// listas y los eventos), "all" (toda) o "none".
     pub download: String,
+    /// La primera vez, quedarse con lo del maestro y no subir lo de aquí (equipo
+    /// que empieza con la configuración de otro)
+    pub adopt: bool,
 }
 impl Default for SyncCfg {
     fn default() -> Self {
-        SyncCfg { enabled: false, download: "needed".into() }
+        SyncCfg { enabled: false, download: "needed".into(), adopt: false }
     }
 }
 
@@ -194,6 +197,7 @@ fn nap(sh: &Shared, secs: u64) {
 
 fn worker(sh: Arc<Shared>) {
     let mut last_sig = String::new();
+    let mut conf = Conf::default();
     loop {
         let cfg = sh.cfg.lock().map(|c| c.clone()).unwrap_or_default();
         if !cfg.enabled {
@@ -229,6 +233,7 @@ fn worker(sh: Arc<Shared>) {
         if cfg.download != "none" {
             start_downloads(&sh, &join);
         }
+        guarda_config(&sh, &join, &mut conf);
         nap(&sh, PASS_SECS);
         // Un cambio en la nube llega en varios avisos seguidos (ficha, audio,
         // carátula…): se espera un momento y se hace una sola pasada.
@@ -875,7 +880,7 @@ fn pass(sh: &Shared, join: &crate::cloud::JoinFile, last_sig: &mut String) -> Re
     }
     let mut need_images: HashMap<String, PathBuf> = HashMap::new();
     let locals = collect_local(sh, &st.items, &mut need_images);
-    let adopt = first && role != "main";
+    let adopt = first && (role != "main" || sh.cfg.lock().map(|c| c.adopt).unwrap_or(false));
     let mut push: Vec<(String, Value, String)> = Vec::new(); // (clave, elemento, huella)
     let mut reemit: Vec<Value> = Vec::new();
     let pending = sh.pending.lock().map(|p| p.clone()).unwrap_or_default();
@@ -1360,16 +1365,168 @@ fn shared() -> Result<Arc<Shared>, String> {
     SHARED.get().cloned().ok_or_else(|| "La sincronización aún no ha arrancado".to_string())
 }
 
+// ------------------------------------------------------------ configuración del equipo
+//
+// Los ajustes de este equipo (mesa, streaming, AutoDJ, sonido…) se guardan en la
+// nube, cifrados, para que un equipo nuevo pueda empezar con ellos al unirse con
+// su código: lo mismo que traería una copia de seguridad, pero con alta propia.
+
+/// Lo que es solo de este equipo, o ya se sincroniza por su cuenta.
+const CONF_LOCAL: [&str; 17] = [
+    "stationMode", "cloudMediaDir", "musicPath", "nowPlayingPath", "liveFilePath", "uiScale", "leftPanelWidth", "touch",
+    "remote", "talkActive", "programs", "events", "campaigns", "blockLayout", "liveMode", "liveProgramId", "chat",
+];
+const CONF_CADA: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+struct Conf {
+    h: String,
+    at: Option<std::time::Instant>,
+}
+
+fn conf_limpia(v: &mut Value) {
+    if let Value::Object(m) = v {
+        for k in CONF_LOCAL {
+            m.remove(k);
+        }
+    }
+}
+
+/// Lo que nunca se copia tal cual: un equipo recién unido no suena ni emite solo,
+/// y las carpetas que aquí no existen no valen.
+fn conf_segura(v: &mut Value, mismo_sistema: bool) {
+    conf_limpia(v);
+    let Value::Object(m) = v else { return };
+    m.insert("autoPlayOnStart".into(), Value::Bool(false));
+    if let Some(Value::Object(s)) = m.get_mut("streaming") {
+        s.insert("autoStart".into(), Value::Bool(false));
+        s.insert("autoStartVideo".into(), Value::Bool(false));
+    }
+    for k in ["liveRecord", "broadcastArchive"] {
+        if let Some(Value::Object(s)) = m.get_mut(k) {
+            if !s.get("folder").and_then(|f| f.as_str()).map(|f| Path::new(f).is_dir()).unwrap_or(false) {
+                s.insert("folder".into(), Value::String(String::new()));
+            }
+        }
+    }
+    if !mismo_sistema {
+        m.insert("audioDriver".into(), Value::String(String::new()));
+    }
+}
+
+fn guarda_config(sh: &Shared, join: &crate::cloud::JoinFile, conf: &mut Conf) {
+    if join.node.role == "receptor" || conf.at.map(|t| t.elapsed() < CONF_CADA).unwrap_or(false) {
+        return;
+    }
+    let s = crate::settings::read_settings_public(&sh.dir);
+    // Aún sin configurar (el asistente no ha terminado): no hay nada que copiar.
+    if s.station_mode.is_empty() {
+        return;
+    }
+    let Ok(mut v) = serde_json::to_value(&s) else { return };
+    conf_limpia(&mut v);
+    let mut need = HashMap::new();
+    if let Some(r) = v.get("logoPath").and_then(|x| x.as_str()).and_then(|p| image_ref(sh, p, &mut need)) {
+        v["logoPath"] = Value::String(r);
+    }
+    let h = digest(&v);
+    if h == conf.h {
+        return;
+    }
+    conf.at = Some(std::time::Instant::now());
+    let _ = upload_images(sh, join, &need);
+    let body = json!({
+        "equipo": crate::permiso::equipo(&sh.dir),
+        "nombre": crate::cloud::machine_name(),
+        "os": std::env::consts::OS,
+        "app": env!("CARGO_PKG_VERSION"),
+        "config": v,
+    });
+    let r = agent()
+        .put(&format!("{}/v1/node/config", join.api))
+        .set("Authorization", &format!("Bearer {}", join.token))
+        .set("content-type", "application/json")
+        .send_string(&body.to_string());
+    match r {
+        Ok(_) => conf.h = h,
+        // (sin el contenido: lleva claves)
+        Err(ureq::Error::Status(c, _)) => crate::crashlog::note(&format!("La nube no ha guardado la configuración ({c})")),
+        Err(_) => {}
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigDe {
+    pub config: Value,
+    /// Equipo del que viene
+    pub de: String,
+}
+
+/// La configuración que el propietario ha elegido para este equipo al aceptarlo (None = ninguna).
+#[tauri::command]
+pub async fn cloud_config_get() -> Result<Option<ConfigDe>, String> {
+    let sh = shared()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(join) = crate::cloud::read_join(&sh.dir) else { return Ok(None) };
+        if join.node.role == "receptor" {
+            return Ok(None);
+        }
+        let r = agent()
+            .get(&format!("{}/v1/node/config/inicial", join.api))
+            .set("Authorization", &format!("Bearer {}", join.token))
+            .call();
+        let mut v = match r {
+            Ok(r) => body_json(r)?,
+            // Una nube que aún no lo tiene
+            Err(ureq::Error::Status(404, _)) => return Ok(None),
+            Err(e) => return Err(net_err(e)),
+        };
+        let mut config = v.get_mut("config").map(Value::take).unwrap_or(Value::Null);
+        if !config.is_object() {
+            return Ok(None);
+        }
+        images_in(&sh, &join, &mut config);
+        // El logo que no se pudo bajar, o que era de otra carpeta
+        if !config.get("logoPath").and_then(|x| x.as_str()).map(|p| Path::new(p).is_file()).unwrap_or(false) {
+            config["logoPath"] = Value::String(String::new());
+        }
+        conf_segura(&mut config, v["os"].as_str() == Some(std::env::consts::OS));
+        Ok(Some(ConfigDe { config, de: v["de"].as_str().unwrap_or("otro equipo").to_string() }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Ya está puesta (o no se quiere): la nube deja de ofrecerla.
+#[tauri::command]
+pub async fn cloud_config_done() -> Result<(), String> {
+    let sh = shared()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(join) = crate::cloud::read_join(&sh.dir) {
+            agent()
+                .delete(&format!("{}/v1/node/config/inicial", join.api))
+                .set("Authorization", &format!("Bearer {}", join.token))
+                .call()
+                .map_err(net_err)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn cloud_sync_status() -> SyncStatus {
     shared().ok().and_then(|s| s.status.lock().ok().map(|g| g.clone())).unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn cloud_sync_set(state: State<'_, AppState>, enabled: bool, download: String) -> Result<SyncStatus, String> {
+pub fn cloud_sync_set(state: State<'_, AppState>, enabled: bool, download: String, adopt: Option<bool>) -> Result<SyncStatus, String> {
     let sh = shared()?;
     let download = if ["all", "needed", "none"].contains(&download.as_str()) { download } else { "needed".into() };
-    let cfg = SyncCfg { enabled, download };
+    let adopt = adopt.unwrap_or_else(|| sh.cfg.lock().map(|c| c.adopt).unwrap_or(false));
+    let cfg = SyncCfg { enabled, download, adopt };
     fs::write(state.data_dir.join(CFG_FILE), serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     if let Ok(mut c) = sh.cfg.lock() {
         *c = cfg.clone();
@@ -1398,6 +1555,26 @@ pub fn forget(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_configuracion_copiada_no_emite_sola_ni_trae_lo_de_otro_equipo() {
+        let mut v = json!({ "stationMode": "broadcast", "musicPath": "M:\\Musica", "programs": [1], "radioName": "NG", "autoPlayOnStart": true, "audioDriver": "ASIO4ALL",
+            "streaming": { "autoStart": true, "autoStartVideo": true, "icecast": [{ "password": "x" }] },
+            "liveRecord": { "enabled": true, "folder": "M:\\no-existe" }, "broadcastArchive": { "folder": std::env::temp_dir().to_string_lossy() } });
+        conf_segura(&mut v, false);
+        assert_eq!(v["streaming"], json!({ "autoStart": false, "autoStartVideo": false, "icecast": [{ "password": "x" }] }));
+        assert_eq!(v["autoPlayOnStart"], false);
+        assert_eq!((&v["radioName"], &v["audioDriver"], &v["liveRecord"]["folder"]), (&json!("NG"), &json!(""), &json!("")));
+        assert_eq!(v["broadcastArchive"]["folder"], json!(std::env::temp_dir().to_string_lossy()));
+        for k in CONF_LOCAL {
+            assert!(v.get(k).is_none(), "{k}");
+        }
+        // Los nombres siguen siendo los de los ajustes: si alguno cambia, se copiaría lo que no toca.
+        let s = serde_json::to_value(crate::settings::Settings::default()).unwrap();
+        for k in CONF_LOCAL.iter().chain(&["autoPlayOnStart", "streaming", "audioDriver", "logoPath", "broadcastArchive"]) {
+            assert!(s.get(k).is_some(), "ajuste {k}");
+        }
+    }
 
     #[test]
     fn digest_ignores_key_order() {

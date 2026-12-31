@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "miradio"
-version = "1.6.2"
+version = "1.6.3"
 dependencies = [
  "ab_glyph",
  "alsa",

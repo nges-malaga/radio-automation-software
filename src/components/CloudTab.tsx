@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Settings } from "../types";
 import { pickFolder } from "../api";
 import { formatBytes } from "./cloudFmt";
-import { cloudGet, cloudJoinPick, cloudLeave, cloudMediaSet, cloudMediaStatus, cloudNode, cloudSyncSet, cloudSyncStatus, cloudLocalUsage, cloudFreeSpace, cloudSetMediaDir, cloudMediaDir, type CloudStatus, type MediaStatus, type SyncStatus } from "../cloud";
+import { activaDatos, cloudConfigDone, cloudConfigGet, conConfig } from "../unirse";
+import { cloudGet, cloudJoinPick, cloudLeave, cloudMediaSet, cloudMediaStatus, cloudNode, cloudSyncSet, cloudSyncStatus, cloudLocalUsage, cloudFreeSpace, cloudSetMediaDir, cloudMediaDir, type CloudJoin, type CloudStatus, type MediaStatus, type SyncStatus } from "../cloud";
 import { Help } from "./Help";
 import { PairCodeBox } from "./PairCodeBox";
 import { newSrtKey } from "./StreamingTab";
@@ -28,16 +29,34 @@ export function CloudTab({
 }) {
   const [st, setSt] = useState<CloudStatus>(cloudNode.status);
   const [busy, setBusy] = useState(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   useEffect(() => cloudNode.subscribe(setSt), []);
 
+  // Con código o con archivo, lo mismo: conecta, trae la configuración elegida en el panel y los datos.
+  const joined = async (j: CloudJoin) => {
+    cloudNode.start(j);
+    let traida = "";
+    try {
+      const c = await cloudConfigGet();
+      if (c) {
+        if (window.confirm(`¿Traer a este equipo la configuración de «${c.de}»? Sustituye la mesa, el sonido, el streaming y el AutoDJ de aquí, y corta el sonido un momento si está sonando.`)) {
+          onChange(conConfig(settingsRef.current, c));
+          traida = c.de;
+        }
+        await cloudConfigDone();
+      }
+      await activaDatos(j, !!traida);
+      showToast(`Unido a ${j.station.name} como «${j.node.name}»${traida ? `, con la configuración de «${traida}». Revisa las tarjetas de sonido antes de emitir` : ""}`);
+    } catch (e) {
+      showToast(`Unido a ${j.station.name}, pero falta traer la configuración: ${String(e)}. Se vuelve a intentar al abrir OmniCaster`);
+    }
+  };
   const join = async () => {
     setBusy(true);
     try {
       const j = await cloudJoinPick();
-      if (j) {
-        cloudNode.start(j);
-        showToast(`Unido a ${j.station.name} como «${j.node.name}»`);
-      }
+      if (j) await joined(j);
     } catch (e) {
       showToast(String(e));
     } finally {
@@ -45,7 +64,7 @@ export function CloudTab({
     }
   };
   const leave = async () => {
-    if (!window.confirm("¿Dejar el maestro? Este equipo dejará de conectarse (podrás volver a unirlo con su archivo de alta).")) return;
+    if (!window.confirm("¿Dejar el maestro? Este equipo dejará de conectarse (podrás volver a unirlo con un código).")) return;
     await cloudLeave().catch(() => undefined);
     cloudNode.start(null);
     showToast("Este equipo ya no está unido al maestro");
@@ -72,15 +91,13 @@ export function CloudTab({
         <Help>
           El maestro reúne los datos de la emisora, avisa si un equipo se cae y permite manejarlo
           desde su panel web. Para unir este equipo, pide un código y acéptalo en el panel (Nodos ›
-          Conectar con código), o abre un archivo de alta creado allí.
+          Conectar con código): allí eliges si empieza con la configuración de otro estudio. El archivo de alta hace lo
+          mismo, pero el código es más seguro.
         </Help>
         {!j ? (
           <>
             <PairCodeBox
-              onJoined={(n) => {
-                cloudNode.start(n);
-                showToast(`Unido a ${n.station.name} como «${n.node.name}»`);
-              }}
+              onJoined={(n) => void joined(n)}
             />
             <button type="button" className="ghost-btn welcome-file" disabled={busy} onClick={() => void join()}>
               Tengo un archivo de alta…

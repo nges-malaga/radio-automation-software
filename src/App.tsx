@@ -131,6 +131,7 @@ import type { VideoState } from "./videoSurface";
 import { closeTouch, getTouch, monitorKey, openTouch, placeTouch, touchMonitor, touchScreen } from "./touchWindow";
 import { checkForUpdate, installUpdate } from "./update";
 import { filaDeArranque } from "./arranque";
+import { activaDatos, cloudConfigDone, cloudConfigGet, conConfig } from "./unirse";
 import { IS_LINUX, appVersion } from "./api";
 import { isDragging } from "./dnd";
 import { apiApply, apiPublish, backupLastImportLog, confirmAsk, confirmBypass, NO_GUARD, cursorWall, type CursorGuard, type ScreenRect, notifyFire, showLastCrash } from "./api";
@@ -3339,6 +3340,24 @@ export default function App() {
         .catch((e) => showToast(`${o.name || "Salida de vídeo"}: ${String(e)}`));
     }
   }, [settings.liveMode, showToast]);
+
+  // Unido fuera de la app (el instalador de Linux), o se cortó al unirse: la configuración elegida en el panel, ahora.
+  const configVista = useRef(false);
+  useEffect(() => {
+    if (configVista.current || !settingsLoaded) return;
+    configVista.current = true;
+    // (con el asistente abierto, se encarga él)
+    if (showWelcome || !settingsRef.current.stationMode) return;
+    void (async () => {
+      const j = await cloudGet();
+      const c = j && (await cloudConfigGet());
+      if (!j || !c) return;
+      updateSettings(conConfig(settingsRef.current, c));
+      await cloudConfigDone();
+      await activaDatos(j, true);
+      showToast(`Este equipo tiene ahora la configuración de «${c.de}». Revisa las tarjetas de sonido antes de emitir`);
+    })().catch(() => undefined);
+  }, [settingsLoaded, showWelcome, updateSettings, showToast]);
 
   // Emitir al iniciar (audio, vídeo o los dos): una sola vez, cuando la consola y el motor estan listos.
   const autoStreamDone = useRef(false);

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "../types";
 import { pickFolder, pickScanFolder, scanFolder } from "../api";
-import { cloudGet, cloudJoinPick, cloudNode, cloudSetMediaDir, cloudSyncSet, type CloudJoin } from "../cloud";
+import { activaDatos, cloudConfigDone, cloudConfigGet, conConfig, type ConfigDe } from "../unirse";
+import { cloudGet, cloudJoinPick, cloudNode, cloudSetMediaDir, type CloudJoin } from "../cloud";
 import { Help } from "./Help";
 import { PairCodeBox } from "./PairCodeBox";
 
@@ -29,6 +30,14 @@ export function Welcome({
   const [busy, setBusy] = useState(false);
   const ws = mode === "workstation";
 
+  // La configuración de otro estudio, si se eligió en el panel al aceptar este equipo.
+  const [conf, setConf] = useState<ConfigDe | null>(null);
+  const [confError, setConfError] = useState("");
+  const traeConfig = () => {
+    setConfError("");
+    void cloudConfigGet().then(setConf).catch((e) => setConfError(String(e)));
+  };
+
   // Ya unido (con el código, al instalar el quiosco): no se vuelve a pedir.
   useEffect(() => {
     void cloudGet()
@@ -36,6 +45,7 @@ export function Welcome({
         if (!j) return;
         setJoin(j);
         if (j.node.role === "studio") setMode("workstation");
+        traeConfig();
       })
       .catch(() => undefined);
   }, []);
@@ -43,6 +53,7 @@ export function Welcome({
   const joined = (j: CloudJoin) => {
     setJoin(j);
     cloudNode.start(j);
+    traeConfig();
     if (ws && j.node.role !== "studio") {
       showToast("Ojo: en el panel este equipo no tiene el papel «Estudio (edita, sin emisión)», que es el de una estación de trabajo.");
     }
@@ -59,7 +70,7 @@ export function Welcome({
   const finish = async () => {
     setBusy(true);
     try {
-      let next: Settings = { ...settings, stationMode: mode };
+      let next: Settings = { ...conConfig(settings, conf), stationMode: mode };
       if (ws) {
         next = {
           ...next,
@@ -73,13 +84,15 @@ export function Welcome({
         await cloudSetMediaDir(cloudDir);
         next = { ...next, cloudMediaDir: cloudDir };
       }
-      if (join) await cloudSyncSet(true, ws ? "none" : "needed").catch(() => undefined);
       let rescan = false;
       if (!ws && musicDir) {
         await scanFolder(musicDir).catch((e) => showToast(String(e)));
         rescan = true;
       }
       onDone(next, rescan);
+      // Después de guardar los ajustes: los programas y eventos de la nube llegan encima de ellos.
+      if (conf) await cloudConfigDone();
+      if (join) await activaDatos(join, !!conf).catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -111,6 +124,8 @@ export function Welcome({
       {join ? (
         <p className="okc">
           Unido a <b>{join.station.name}</b> como «{join.node.name}».
+          {conf ? <> Empezará con la configuración de <b>«{conf.de}»</b>, sin emitir: revisa las tarjetas de sonido antes de salir al aire.</> : null}
+          {confError ? <> No se ha podido traer la configuración: {confError}. <button type="button" className="ghost-btn" onClick={traeConfig}>Reintentar</button></> : null}
         </p>
       ) : (
         <>

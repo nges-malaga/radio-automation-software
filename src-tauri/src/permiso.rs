@@ -196,7 +196,7 @@ pub fn motivo() -> String {
 
 /// Identifica a este ordenador, no a su alta: si se copia la carpeta de datos a
 /// otro, los dos comparten alta pero no pueden tener la antena a la vez.
-fn equipo(dir: &Path) -> String {
+pub fn equipo(dir: &Path) -> String {
     use sha2::{Digest, Sha256};
     static ID: Mutex<String> = Mutex::new(String::new());
     let mut g = ID.lock().unwrap_or_else(|e| e.into_inner());
