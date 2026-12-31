@@ -244,13 +244,17 @@ export function PrompterControl({
           Letra en español con los micros cerrados
         </label>
         <label className="pmt-check">
+          <input type="checkbox" checked={state.notes} onChange={(e) => act({ do: "notes", value: e.target.checked })} />
+          Notas para comentar la canción
+        </label>
+        <label className="pmt-check">
           <input type="checkbox" checked={state.full} onChange={(e) => act({ do: "full", value: e.target.checked })} />
           Texto y guion a pantalla completa
         </label>
       </div>
-      {seEmite && (state.song || state.lyrics) && (
+      {seEmite && (state.song || state.lyrics || state.notes) && (
         <p className="pmt-warn" role="note">
-          Canción y letra no se muestran: esa pantalla es la misma que se emite y se verían en el vídeo. Elige una cámara fija para el monitor en Ajustes › Vídeo.
+          Canción, letra y notas no se muestran: esa pantalla es la misma que se emite y se verían en el vídeo. Elige una cámara fija para el monitor en Ajustes › Vídeo.
         </p>
       )}
     </div>

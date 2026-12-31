@@ -1459,12 +1459,22 @@ fn guarda_config(sh: &Shared, join: &crate::cloud::JoinFile, conf: &mut Conf) {
 /// si falta la traducción, la nube la hace y la guarda.
 #[tauri::command]
 pub async fn cloud_letra(state: State<'_, AppState>, id: String, traduce: bool) -> Result<Option<Value>, String> {
-    let dir = state.data_dir.clone();
+    de_cancion(state.data_dir.clone(), "letra-es", id, traduce).await
+}
+
+/// Notas de la base de conocimiento para comentar una canción. `prepara`: si
+/// faltan, la nube las hace y las guarda.
+#[tauri::command]
+pub async fn cloud_apuntes(state: State<'_, AppState>, id: String, prepara: bool) -> Result<Option<Value>, String> {
+    de_cancion(state.data_dir.clone(), "apuntes", id, prepara).await
+}
+
+async fn de_cancion(dir: PathBuf, que: &'static str, id: String, haz: bool) -> Result<Option<Value>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(join) = crate::cloud::read_join(&dir) else { return Ok(None) };
-        let url = format!("{}/v1/station/songs/letra-es", join.api);
-        let ag = ureq::AgentBuilder::new().timeout(Duration::from_secs(if traduce { 90 } else { 15 })).build();
-        let r = if traduce { ag.post(&url) } else { ag.get(&url) }.query("id", &id).set("Authorization", &format!("Bearer {}", join.token)).call();
+        let url = format!("{}/v1/station/songs/{que}", join.api);
+        let ag = ureq::AgentBuilder::new().timeout(Duration::from_secs(if haz { 90 } else { 15 })).build();
+        let r = if haz { ag.post(&url) } else { ag.get(&url) }.query("id", &id).set("Authorization", &format!("Bearer {}", join.token)).call();
         match r {
             Ok(r) => body_json(r).map(Some),
             // Una nube anterior no la tiene

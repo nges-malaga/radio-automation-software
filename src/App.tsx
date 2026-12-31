@@ -5273,7 +5273,7 @@ export default function App() {
   // monitor si no hay cámara fija: cuando FFmpeg la captura (sin vídeo directo,
   // o con una cámara de este equipo) saldría al aire, así que no se manda.
   const monitorSeEmite = !ownMonitor && programUsed && (!directVideo || localCam);
-  const songOnMonitor = videoScreen.enabled && !monitorSeEmite && (prompter.song || prompter.lyrics);
+  const songOnMonitor = videoScreen.enabled && !monitorSeEmite && (prompter.song || prompter.lyrics || prompter.notes);
   useEffect(() => {
     if (!songOnMonitor) return;
     const send = () => {
@@ -5285,7 +5285,7 @@ export default function App() {
       const st = ownMonitor ? null : videoSource();
       const entera = !!st && (!st.capture || st.capture.standby) && !st.isVideo && !st.programImage && st.audioMode === "cover";
       const song: LocutorSong = lr
-        ? { id: "", title: lr.meta.title, artist: lr.meta.artist, cover: lr.meta.cover, pos: 0, dur: 0, playing: true, card: !entera }
+        ? { id: "", title: lr.meta.title, artist: lr.meta.artist, cover: lr.meta.cover, pos: 0, dur: 0, playing: true, next: "", card: !entera }
         : {
             id: t!.id,
             title: row!.title || t!.title,
@@ -5294,6 +5294,7 @@ export default function App() {
             pos: Math.max(0, t!.trimStart || 0) + exactPosRef.current.cur,
             dur: t!.durationSecs || 0,
             playing: !pausedNowRef.current,
+            next: rowsRef.current[playingRowRef.current + 1]?.id ?? "",
             card: !entera,
           };
       void emitEvent("locutor://song", song);
@@ -5302,6 +5303,10 @@ export default function App() {
     const id = window.setInterval(send, 500);
     return () => window.clearInterval(id);
   }, [songOnMonitor, ownMonitor, videoSource]);
+  // Si esa ventana pasa a emitirse (al abrir micros puede entrar la cámara), todo eso se quita ya.
+  useEffect(() => {
+    if (!songOnMonitor) void emitEvent("locutor://song", null);
+  }, [songOnMonitor]);
 
   // ---- Mando táctil: el mando en su ventana, para un monitor táctil de este equipo ----
   const touch: TouchSettings = { ...TOUCH_OFF, ...settings.touch };

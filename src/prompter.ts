@@ -40,6 +40,8 @@ export interface PrompterState {
   song: boolean;
   /** Letra en español de lo que suena, con los micros cerrados */
   lyrics: boolean;
+  /** Notas de la base de conocimiento para comentar la canción */
+  notes: boolean;
   /** Cuenta atrás: ms (reloj de Studio) en que llega a cero; 0 = aviso normal */
   countEnd: number;
   /** Texto encima de la cuenta atrás («Entras en») */
@@ -63,10 +65,15 @@ export const PROMPTER_DEFAULT: PrompterState = {
   clock: true,
   song: true,
   lyrics: true,
+  notes: true,
   countEnd: 0,
   countLabel: "",
   rev: 0,
 };
+
+/** Cuánto está cada nota, y cuánto se queda la última al abrir los micros. */
+export const NOTE_MS = 20_000;
+export const NOTE_HOLD_MS = 15_000;
 
 export const SPEED_MIN = 0.1;
 export const SPEED_MAX = 3;
@@ -81,6 +88,8 @@ export interface LocutorSong {
   pos: number;
   dur: number;
   playing: boolean;
+  /** La que viene después: sus notas se van preparando */
+  next: string;
   /** El monitor ya enseña la portada a toda pantalla: sin tarjeta */
   card: boolean;
 }
@@ -107,7 +116,8 @@ export type PrompterAction =
   | { do: "full"; value: boolean }
   | { do: "clock"; value: boolean }
   | { do: "song"; value: boolean }
-  | { do: "lyrics"; value: boolean };
+  | { do: "lyrics"; value: boolean }
+  | { do: "notes"; value: boolean };
 
 /** Aplica una orden del operador. `now` = reloj de Studio. */
 export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Date.now()): PrompterState {
@@ -149,6 +159,8 @@ export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Dat
       return { ...s, song: a.value };
     case "lyrics":
       return { ...s, lyrics: a.value };
+    case "notes":
+      return { ...s, notes: a.value };
   }
   return s;
 }

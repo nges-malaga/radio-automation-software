@@ -5,6 +5,7 @@ import { callMain } from "../bridge";
 import { PROMPTER_DEFAULT, countLeft, fmtCount, prompterPos, type LocutorSong, type PrompterState } from "../prompter";
 import { versosDe, versosEn, type Verso } from "../letra";
 import { canvasUrl } from "../videoSurface";
+import { OnAirNotes } from "./OnAirNotes";
 
 /**
  * Apuntador en el monitor de los locutores: hora y fecha (de Internet, no del
@@ -23,7 +24,7 @@ export function PrompterOverlay({ onAir = false }: { onAir?: boolean }) {
   const showText = s.mode === "texto" || s.mode === "guion";
   return (
     <div className={`pro ${showText ? (s.full ? "pro-full" : "pro-half") : ""}`} aria-live="polite">
-      <NowPlaying card={s.song && !(showText && s.full)} lyrics={s.lyrics && s.mode === "off" && !onAir} />
+      <NowPlaying card={s.song && !(showText && s.full)} lyrics={s.lyrics && s.mode === "off" && !onAir} notes={s.notes && s.mode === "off"} onAir={onAir} />
       {s.clock && <Clock big={!showText || !s.full} />}
       {s.mode === "aviso" && s.countEnd > 0 && <Countdown s={s} />}
       {s.mode === "aviso" && !s.countEnd && s.aviso && (
@@ -42,15 +43,22 @@ export function PrompterOverlay({ onAir = false }: { onAir?: boolean }) {
  * cerrados, la letra en español abajo. Solo se pinta si la ventana principal
  * lo manda: no lo hace cuando esta pantalla es la que se emite.
  */
-function NowPlaying({ card, lyrics }: { card: boolean; lyrics: boolean }) {
+function NowPlaying({ card, lyrics, notes, onAir }: { card: boolean; lyrics: boolean; notes: boolean; onAir: boolean }) {
   const [song, setSong] = useState<LocutorSong | null>(null);
   const last = useRef<{ s: LocutorSong; at: number } | null>(null);
+  /** false = el programa ha dicho que aquí no se pinte nada (esta ventana se emite) */
+  const [allowed, setAllowed] = useState(false);
   useEffect(() => {
-    const off = listen<LocutorSong>("locutor://song", (e) => {
+    const off = listen<LocutorSong | null>("locutor://song", (e) => {
       const n = e.payload;
+      setAllowed(!!n);
+      if (!n) {
+        last.current = null;
+        return setSong(null);
+      }
       const p = last.current?.s;
       last.current = { s: n, at: performance.now() };
-      if (!p || p.id !== n.id || p.title !== n.title || p.artist !== n.artist || p.cover !== n.cover || p.card !== n.card) setSong(n);
+      if (!p || p.id !== n.id || p.title !== n.title || p.artist !== n.artist || p.cover !== n.cover || p.card !== n.card || p.next !== n.next) setSong(n);
     });
     const t = window.setInterval(() => {
       if (last.current && performance.now() - last.current.at > 2500) {
@@ -70,9 +78,12 @@ function NowPlaying({ card, lyrics }: { card: boolean; lyrics: boolean }) {
     const t = window.setTimeout(() => setOpen(true), 1200);
     return () => window.clearTimeout(t);
   }, [lyrics]);
-  if (!song) return null;
+  // (las notas siguen aunque la canción acabe: puede que se esté hablando de ella)
+  const apuntes = <OnAirNotes id={song?.id ?? ""} next={song?.next ?? ""} title={song?.title ?? ""} onAir={onAir} show={notes && allowed && (!!song || onAir)} />;
+  if (!song) return <>{apuntes}</>;
   return (
     <>
+      {apuntes}
       {card && song.card && song.title && (
         <div className="pro-song" key={`${song.id}|${song.title}`}>
           {song.cover && <img src={canvasUrl(song.cover)} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />}
