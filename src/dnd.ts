@@ -14,6 +14,10 @@ export type DragPayload =
   | { kind: "track"; trackId: string; label: string }
   /** Fila de la lista de emision */
   | { kind: "row"; index: number; trackId: string; label: string }
+  /** Acción de la botonera, para ponerla en la lista */
+  | { kind: "action"; actionId: string; label: string }
+  /** Acción que ya está en la lista */
+  | { kind: "act"; uid: string; label: string }
   /** Bloque o separador de la lista de bloques */
   | { kind: "blockItem"; key: string; blockId: string; label: string }
   /** Archivos del Explorador (pueden no estar en la biblioteca) */

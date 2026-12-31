@@ -57,6 +57,8 @@ pub struct VideoScreenSettings {
     pub auto_talk: bool,
     /// Camara fija en el monitor de los locutores (vacio = lo mismo que se emite)
     pub monitor_input_id: String,
+    /// Canción sobre la imagen del programa en LIVE: "br" | "bl" | "tr" | "tl" | "off"
+    pub song_corner: String,
 }
 
 impl Default for VideoScreenSettings {
@@ -72,6 +74,7 @@ impl Default for VideoScreenSettings {
             cursor_wall: false,
             auto_talk: false,
             monitor_input_id: String::new(),
+            song_corner: "br".into(),
         }
     }
 }
@@ -290,6 +293,8 @@ pub struct Settings {
     pub video_screen: VideoScreenSettings,
     /// Sincronía de la mezcla con la webcam en el vídeo; la lleva la interfaz (avsync.rs)
     pub av_sync: serde_json::Value,
+    /// Presets propios de los efectos de la consola
+    pub fx_presets: Vec<serde_json::Value>,
     /// Ancho del panel de musica (px); 0 = automatico
     pub left_panel_width: f64,
     /// Chat de NGRADIO
@@ -460,6 +465,8 @@ pub struct AiSettings {
     /// Interruptor general de las funciones de IA de este equipo (asistente,
     /// fichas, escucha del directo). Apagado de serie: gastan recursos.
     pub enabled: bool,
+    /// No buscar solas sugerencias para la playlist durante el directo
+    pub suggest_off: bool,
 }
 
 impl Default for AiSettings {
@@ -475,6 +482,7 @@ impl Default for AiSettings {
             listen_live: false,
             enrich_auto: false,
             enabled: false,
+            suggest_off: false,
         }
     }
 }
@@ -1354,6 +1362,7 @@ impl Default for Settings {
             vu_source: "master".into(),
             video_screen: VideoScreenSettings::default(),
             av_sync: serde_json::Value::Null,
+            fx_presets: Vec::new(),
             left_panel_width: 0.0,
             chat: ChatSettings::default(),
             audio_engine: "web".to_string(),
@@ -1726,6 +1735,8 @@ struct Candidate {
     id: String,
     ok_rules: u8, // 3 = cumple pista+titulo+artista
     salt: u64,
+    /// Cuándo sonó, si aún no ha pasado el tiempo de repetición (0 = se puede poner)
+    again: u64,
 }
 
 /// Motor de rotacion estilo RadioDJ/RadioBOSS: elige `count` pistas
@@ -2087,6 +2098,7 @@ pub fn pick_tracks(
             id: t.id.clone(),
             ok_rules: ok_track as u8 + ok_title as u8 + ok_artist as u8,
             salt: hash_with_salt(&t.id, salt),
+            again: if ok_track { 0 } else { *last_track.get(t.id.as_str()).unwrap_or(&0) },
         });
     }
 
@@ -2108,12 +2120,14 @@ pub fn pick_tracks(
                 id: t.id.clone(),
                 ok_rules: 0,
                 salt: hash_with_salt(&t.id, salt),
+                again: 0,
             });
         }
     }
 
     // Orden: mas reglas cumplidas primero, luego pseudoaleatorio.
-    candidates.sort_by(|a, b| b.ok_rules.cmp(&a.ok_rules).then(a.salt.cmp(&b.salt)));
+    // Si hay que repetir alguna, la que hace más que sonó: no la de hace un rato.
+    candidates.sort_by(|a, b| (a.again > 0).cmp(&(b.again > 0)).then(b.ok_rules.cmp(&a.ok_rules)).then(a.again.cmp(&b.again)).then(a.salt.cmp(&b.salt)));
 
     let artist_of = |id: &str| -> Vec<String> { by_id.get(id).map(|t| artists_of(&t.artist)).unwrap_or_default() };
 
@@ -2208,7 +2222,7 @@ pub fn pick_tracks(
             };
             if target.0 > 0 {
                 // Primero las reglas de repetición; luego lo que encaja con la curva.
-                eligible.sort_by_key(|c| (std::cmp::Reverse(c.ok_rules), energy_key(c), c.salt));
+                eligible.sort_by_key(|c| (c.again > 0, std::cmp::Reverse(c.ok_rules), c.again, energy_key(c), c.salt));
             }
             let Some(first) = eligible.first() else { break };
             let mut chosen: &Candidate = first;
@@ -2222,7 +2236,7 @@ pub fn pick_tracks(
                 let best = energy_key(first);
                 let max = if best < 10 { 9 } else { best + 2 };
                 let good: Vec<&&Candidate> =
-                    eligible.iter().take_while(|c| c.ok_rules == first.ok_rules && energy_key(c) <= max).collect();
+                    eligible.iter().take_while(|c| c.ok_rules == first.ok_rules && (c.again > 0) == (first.again > 0) && energy_key(c) <= max).collect();
                 for lang in turns.order(&mut next_rand) {
                     if let Some(c) = good.iter().find(|c| lang_of(&c.id) == lang) {
                         chosen = c;
@@ -2338,6 +2352,22 @@ mod language_tests {
 
     fn count(picked: &[String], lib: &[Track], lang: &str) -> usize {
         picked.iter().filter(|id| lib.iter().any(|t| &t.id == *id && t.language == lang)).count()
+    }
+
+    /// Lista pequeña y todo sonado hace poco: vuelve la que más hace, no la recién puesta a mano.
+    #[test]
+    fn if_it_must_repeat_the_oldest_goes_first() {
+        let library: Vec<Track> = lib().into_iter().take(5).collect();
+        let now = 1_000_000;
+        // t0 sonó hace 10 min; t4, hace 50
+        let history: Vec<HistoryEntry> = library.iter().enumerate().map(|(i, t)| HistoryEntry { track_id: t.id.clone(), played_at: now - 600 * (i as u64 + 1) }).collect();
+        for k in 0..20 {
+            let p = pick_tracks(&Settings::default(), &library, &history, &[], 1, None, None, now + k);
+            assert_eq!(p, vec![library[4].id.clone()]);
+        }
+        // Con una sin sonar, esa
+        let p = pick_tracks(&Settings::default(), &library, &history[..4], &[], 1, None, None, now);
+        assert_eq!(p, vec![library[4].id.clone()]);
     }
 
     #[test]

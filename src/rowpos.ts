@@ -56,3 +56,13 @@ export function moveRow(ids: string[], tracks: Track[] | Map<string, Track>, fro
   copy.splice(Math.max(0, Math.min(copy.length, t)), 0, moved);
   return copy;
 }
+
+/** Posición de `id` más cercana a `near` (una pista puede repetirse en la lista). */
+export function nearestIndex(ids: string[], id: string, near: number): number {
+  let best = -1;
+  for (let i = 0; i < ids.length; i++) {
+    if (ids[i] !== id) continue;
+    if (best < 0 || Math.abs(i - near) < Math.abs(best - near) || (Math.abs(i - near) === Math.abs(best - near) && i > best)) best = i;
+  }
+  return best;
+}

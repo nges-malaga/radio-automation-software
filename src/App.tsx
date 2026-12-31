@@ -78,8 +78,8 @@ import type {
 import { DEFAULT_ENERGY_CURVE, AVSYNC_DEFAULT, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
 import { LIVE_CHECK_REPEAT_MS, firstAsk, nextAsk } from "./livecheck";
-import { moveRow, posToRow, rowToPos } from "./rowpos";
-import { elegirSlot, overlayDe, peticion, pisadoresDe, puntoSalida, type PisadorAudio, type PisadorSlot } from "./pisadores";
+import { nearestIndex, moveRow, posToRow, rowToPos } from "./rowpos";
+import { elegirSlot, overlayDe, peticion, pisadoresDe, pasoDe, puntoSalida, type PisadorAudio, type PisadorSlot } from "./pisadores";
 import { pisadorGenerar } from "./api";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
@@ -104,8 +104,13 @@ import {
   renderNowPlaying,
   type NowPlayingFields,
 } from "./nowplaying";
+import { withProgram } from "./programCard";
+import { SHOWN, useSuggest } from "./useSuggest";
+import type { SuggestActions } from "./components/SuggestDock";
+import { actsByRow, alignActs, holdsList, newActUid, putAct } from "./listActs";
+import { FX_NAMES, setSceneFx, withSceneFx } from "./fxPresets";
 import { MusicBrowser } from "./components/MusicBrowser";
-import { mediaRule, setMediaTypes } from "./mediaTypes";
+import { inMusic, mediaRule, setMediaTypes } from "./mediaTypes";
 import { PlaylistZone } from "./components/PlaylistZone";
 import { VuMeter } from "./components/VuMeter";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
@@ -147,7 +152,7 @@ import { ActionPad } from "./components/Actions";
 import { actionProblem, padActions, runSteps, stepText } from "./actions";
 import { addScene, currentScene, deleteScene, markScene, protectScene, recallNow, renameScene, scenesOf, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
 import { applyPatch, type SettingsPatch } from "./settingsPatch";
-import type { ActionRun, StudioAction, TalkScene, TouchSettings } from "./types";
+import type { ActionRun, FxKind, ListAct, ListActView, StudioAction, SuggestView, TalkScene, TouchSettings } from "./types";
 import { DeckZoneLive, LiveBarLive, PlayerBarLive, cueTicker, posTicker, recTicker, useEndsAt, useTicker } from "./ticker";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -486,14 +491,14 @@ function alignSlots(
   return out.some(Boolean) ? out : undefined;
 }
 
-/** Posición de `id` más cercana a `near` (una pista puede repetirse en la lista). */
-function nearestIndex(ids: string[], id: string, near: number): number {
-  let best = -1;
-  for (let i = 0; i < ids.length; i++) {
-    if (ids[i] !== id) continue;
-    if (best < 0 || Math.abs(i - near) < Math.abs(best - near) || (Math.abs(i - near) === Math.abs(best - near) && i > best)) best = i;
+const AUTO_EN = "omnicaster-autodj-en-lista";
+function leeAutoEn(): Record<string, string[]> {
+  try {
+    const v = JSON.parse(localStorage.getItem(AUTO_EN) ?? "{}") as Record<string, string[]>;
+    return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => Array.isArray(x))) : {};
+  } catch {
+    return {};
   }
-  return best;
 }
 
 function rowsOf(pl: Playlist | undefined, tracks: Track[]): PlaylistRow[] {
@@ -1018,11 +1023,15 @@ export default function App() {
     player.onIndexChange = (i) => onPlayerIndexRef.current(i);
     player.onDiag = (msg) => showToast(msg);
     player.onEnded = () => {
+      // Con una acción en la lista, la canción que acaba no es el final.
+      if (heldRef.current || reachActsRef.current(true)) return;
+      holdFloorRef.current = -1;
       setPlayingRow(-1);
       setPaused(true);
     };
     player.onTick = (cur, total) => {
       exactPosRef.current = { cur, total };
+      if (holdRef.current && cur >= holdRef.current.exit && total > 0) reachActsRef.current(false);
       const curS = Math.floor(cur);
       const totalS = Math.floor(total);
       if (curS !== posRef.current.cur || totalS !== posRef.current.total) {
@@ -1053,7 +1062,7 @@ export default function App() {
   const loopWanted = !!active?.loop && !autopilotOn;
   loopWantedRef.current = loopWanted;
   useEffect(() => {
-    if (playerRef.current) playerRef.current.loop = loopWanted;
+    if (playerRef.current) playerRef.current.loop = loopWanted && !holdRef.current;
   }, [loopWanted, native]);
 
   // Evento de franja AutoDJ activo. Si varios coinciden, manda el que
@@ -1500,7 +1509,18 @@ export default function App() {
   const [pisadorTick, setPisadorTick] = useState(0);
   const lastStartedIdRef = useRef("");
   const pendingPlayRef = useRef<{ listId: string; row: number } | null>(null);
-  useEffect(() => {
+  const actionById = (id: string) => (settingsRef.current.actions ?? []).find((x) => x.id === id);
+  const actsActive = useMemo(() => actsByRow(active?.trackIds ?? [], active?.acts, tracks), [active, tracks]);
+  const pickList = nextPick ? playlists.find((p) => p.id === nextPick.listId) : undefined;
+  const actsPick = useMemo(() => actsByRow(pickList?.trackIds ?? [], pickList?.acts, tracks), [pickList, tracks]);
+  /** Acciones que esperan delante de la entrada `at` del motor, y cuándo se lanzan (segundo de la canción anterior) */
+  const holdRef = useRef<{ at: number; acts: ListAct[]; exit: number } | null>(null);
+  /** Se está en ellas: la música no sigue sola hasta que terminan */
+  const heldRef = useRef<{ stopped: boolean; followed: boolean } | null>(null);
+  /** Entrada que se ha mandado sonar a propósito: las acciones de hasta ahí no la frenan */
+  const holdFloorRef = useRef(-1);
+  const pushListRef = useRef<() => void>(() => undefined);
+  pushListRef.current = () => {
     if (!active) return;
     const byId = new Map(tracks.map((t) => [t.id, t]));
     const cur = playingRow;
@@ -1510,6 +1530,27 @@ export default function App() {
         pickRows.slice(nextPick.index).map((r, k) => ({ listId: nextPick.listId, row: nextPick.index + k, id: r.id })),
       );
     }
+    // Acciones en la lista. La que para la música o suena ella corta aquí lo que
+    // ve el motor: al llegar se lanza y, cuando termina, sigue la lista.
+    const from = Math.max(cur, holdFloorRef.current);
+    const vecina = (i: number) => i > 0 && entries[i].listId === entries[i - 1].listId && entries[i].row === entries[i - 1].row + 1;
+    const lista = (e: { listId: string }) => (e.listId === active.id ? actsActive : actsPick);
+    let hold = entries.findIndex((e, i) => i > from && vecina(i) && !!lista(e).get(e.row)?.some((a) => holdsList(actionById(a.actionId))));
+    const lastE = entries[entries.length - 1];
+    const cola = lastE ? [...(lista(lastE).get(lastE.row + 1) ?? []), ...(loopWanted ? actsActive.get(0) ?? [] : [])] : [];
+    const total = entries.length;
+    if (hold < 0 && cola.length && cur >= 0 && from < total && holdFloorRef.current < total) hold = total;
+    if (cur < 0) hold = -1;
+    const antes = hold > 0 ? byId.get(entries[hold - 1].id) : undefined;
+    holdRef.current = hold > 0 && antes
+      ? {
+          at: hold,
+          acts: hold < total ? lista(entries[hold]).get(entries[hold].row) ?? [] : cola,
+          exit: Math.max(0, pasoDe(antes, settingsRef.current.fadeSeconds) - Math.max(0, antes.trimStart || 0) - 0.4),
+        }
+      : null;
+    if (hold > 0) entries = entries.slice(0, hold);
+    if (playerRef.current) playerRef.current.loop = loopWantedRef.current && hold < 0;
     virtMapRef.current = entries.map(({ listId, row }) => ({ listId, row }));
     // Intros: se reparten por adelantado; la pista que ya suena conserva el suyo.
     const cfg = settingsRef.current.intros;
@@ -1602,7 +1643,10 @@ export default function App() {
         playRowRef.current(idx);
       }
     }
-  }, [active, rows, tracks, nextPick, pickRows, playingRow, settings.intros, settings.pisadores, settings.fadeSeconds, pisadorTick]);
+  };
+  useEffect(() => {
+    pushListRef.current();
+  }, [active, rows, tracks, nextPick, pickRows, playingRow, settings.intros, settings.pisadores, settings.fadeSeconds, settings.actions, loopWanted, native, pisadorTick]);
 
   // Indice del reproductor -> lista y fila. Al llegar a una siguiente de otra
   // lista, esa lista pasa a ser la activa.
@@ -1610,13 +1654,23 @@ export default function App() {
   onPlayerIndexRef.current = (i: number) => {
     const m = i >= 0 ? virtMapRef.current[i] : undefined;
     if (!m) {
-      setPlayingRow(-1);
+      if (!heldRef.current) setPlayingRow(-1);
       return;
     }
+    const seguida = m.listId === activeIdRef.current && m.row === playingRowRef.current + 1 && holdFloorRef.current !== i;
     if (m.listId !== activeIdRef.current) setActiveId(m.listId);
     const startedId = virtIdsRef.current[i] ?? "";
+    let anota = false;
+    // (el motor repite su índice al recibir la lista: eso no es que haya entrado)
+    if (holdFloorRef.current === i || (startedId && startedId !== lastStartedIdRef.current)) holdFloorRef.current = -1;
     if (startedId && startedId !== lastStartedIdRef.current) {
+      heldRef.current = null;
+      // Acciones sin audio: a la vez que entra la canción que las sigue.
+      if (seguida) void runListActs(actsActive.get(m.row) ?? []);
       lastStartedIdRef.current = startedId;
+      // Al continuar donde se quedó no es una emisión nueva.
+      if (restoringRef.current) restoringRef.current = false;
+      else anota = true;
       if (pisadorPlanRef.current.has(startedId)) pisadorSinceRef.current = 0;
       else pisadorSinceRef.current += 1;
       const ov = introPlanRef.current.get(startedId);
@@ -1628,6 +1682,7 @@ export default function App() {
       }
     }
     setPlayingRow(m.row);
+    if (anota) window.setTimeout(() => anotaEmitidaRef.current(startedId), 0);
     const pick = nextPickRef.current;
     if (pick && pick.listId === m.listId && pick.index === m.row) setNextPick(null);
   };
@@ -1638,7 +1693,7 @@ export default function App() {
     if (p) {
       p.fadeSeconds = settings.fadeSeconds;
       p.fadeInNext = settings.fadeInNext === true;
-      p.loop = loopWantedRef.current;
+      p.loop = loopWantedRef.current && !holdRef.current;
       p.silenceSkip = settings.silenceDetection;
       p.silenceThresholdDb = settings.silenceThresholdDb ?? -55;
       p.setVolume(settings.masterVolume);
@@ -1907,19 +1962,51 @@ export default function App() {
   }, []);
 
   // Historial: cada pista que empieza se anota para las reglas de rotación
-  useEffect(() => {
-    if (playingRow < 0) return;
-    const r = rowsRef.current[playingRow];
-    if (!r) return;
-    if (restoringRef.current) {
-      restoringRef.current = false;
-      return;
-    }
-    void reportStarted(r.id)
+  // (al entrar en antena, no al cambiar de fila: al pasar a otra lista la fila
+  // podía ser la misma y la canción no constaba como emitida).
+  const anotaEmitidaRef = useRef<(id: string) => void>(() => undefined);
+  anotaEmitidaRef.current = (id) => {
+    quitaRepetidasRef.current(id);
+    void reportStarted(id)
       .then(() => listHistory())
       .then((entries) => setHistory(entries))
       .catch(() => undefined);
-  }, [playingRow]);
+  };
+  /** Lo que el AutoDJ ha dejado en cada lista y aún no ha sonado */
+  const autoEnRef = useRef<Record<string, string[]>>(null as unknown as Record<string, string[]>);
+  if (!autoEnRef.current) autoEnRef.current = leeAutoEn();
+  const guardaAutoEn = (listId: string, ids: string[]) => {
+    autoEnRef.current = { ...autoEnRef.current, [listId]: ids };
+    try {
+      localStorage.setItem(AUTO_EN, JSON.stringify(autoEnRef.current));
+    } catch {
+      /* solo es una ayuda para después de reiniciar */
+    }
+  };
+  /**
+   * Suena una canción (puesta a mano, de otra lista, de una acción…): si el
+   * AutoDJ la tenía esperando en alguna lista, se quita. Antes volvía a sonar
+   * al retomar esa lista.
+   */
+  const quitaRepetidasRef = useRef<(id: string) => void>(() => undefined);
+  quitaRepetidasRef.current = (id) => {
+    const t = tracksRef.current.find((x) => x.id === id);
+    if (!t || !inMusic(t.mediaType)) return;
+    const clave = (x: Track) => `${x.title}|${x.artist}`.trim().toLowerCase();
+    const misma = new Set(tracksRef.current.filter((x) => x.id === id || clave(x) === clave(t)).map((x) => x.id));
+    for (const [listId, autos] of Object.entries(autoEnRef.current)) {
+      const pl = playlistsRef.current.find((p) => p.id === listId);
+      const fuera = new Set(autos.filter((x) => misma.has(x)));
+      if (!fuera.size) continue;
+      guardaAutoEn(listId, autos.filter((x) => !fuera.has(x)));
+      if (!pl || pl.loop) continue;
+      const enAntena = listId === activeIdRef.current && playingRowRef.current >= 0;
+      void mutateById(listId, (ids) => {
+        const desde = enAntena ? rowToPos(ids, tracksRef.current, playingRowRef.current) : -1;
+        return ids.filter((x, i) => i <= desde || !fuera.has(x) || (enAntena && x === id));
+      });
+    }
+  };
 
   // Arrastrar archivos desde el escritorio
   const mutateViewRef = useRef<((fn: (ids: string[]) => string[]) => Promise<void>) | null>(null);
@@ -2202,6 +2289,15 @@ export default function App() {
         trackIds: ids,
         meta: alignPlaylistMeta(pl.trackIds, pl.meta, ids, overrides),
         slots: alignSlots(pl.trackIds, pl.slots, ids, slotOverrides),
+        acts:
+          extra?.acts ??
+          alignActs(
+            pl.trackIds,
+            pl.acts,
+            ids,
+            // En bucle lo ya emitido vuelve a sonar: sus acciones se quedan.
+            listId === activeIdRef.current && playingRowRef.current >= 0 && !pl.loop ? rowToPos(pl.trackIds, tracksRef.current, playingRowRef.current) : -1,
+          ),
       };
       // La referencia se actualiza ya: dos cambios seguidos (ordenar mientras
       // el AutoDJ añade) parten cada uno del anterior y no se pisan.
@@ -2544,6 +2640,55 @@ export default function App() {
       return placeIds(ids, [id], at, activeIdRef.current);
     });
   };
+  // Sugerencias en la playlist, según lo que se habla en el directo.
+  const sug = useSuggest({
+    live: !!settings.liveMode && !workstation,
+    auto: !settings.ai?.suggestOff,
+    talking: !!settings.talkActive,
+    // Los subtítulos los hace la web de la emisora (la misma de Llamadas y Chat).
+    ccUrl: () => settingsRef.current.studioCalls.serverUrl.trim() || (/ngradio/i.test(settingsRef.current.radioName ?? "") ? "https://ngradio.es" : ""),
+    recent: () => aiContext().recentIds,
+  });
+  const sugView: SuggestView = useMemo(() => {
+    const known = new Map(tracks.map((t) => [t.id, t]));
+    // Lo que ya se ha puesto en la lista a mano deja de ser una sugerencia
+    const puestas = new Set(rows.slice(Math.max(0, playingRow)).map((r) => r.id));
+    return {
+      open: sug.open,
+      busy: sug.busy,
+      auto: !settings.ai?.suggestOff,
+      note: sug.note,
+      cueId: preview?.playing ? preview.track.id : "",
+      cards: sug.picks
+        .filter((p) => known.has(p.id) && !puestas.has(p.id))
+        .slice(0, SHOWN)
+        .map((p) => ({ id: p.id, title: p.title, artist: p.artist, cover: known.get(p.id)?.cover ?? "", durationSecs: p.durationSecs, reason: p.reason })),
+    };
+  }, [sug.open, sug.busy, sug.note, sug.picks, tracks, rows, playingRow, settings.ai?.suggestOff, preview?.playing, preview?.track.id]);
+  const onSuggest: SuggestActions = {
+    ask: () => void sug.look(true),
+    close: () => sug.setOpen(false),
+    auto: (on) => updateSettings({ ...settingsRef.current, ai: { ...(settingsRef.current.ai ?? DEFAULT_SETTINGS.ai), suggestOff: !on } }),
+    cue: (id) => {
+      if (previewRef.current?.track.id === id) return togglePreview();
+      const t = tracksRef.current.find((x) => x.id === id);
+      if (t) startPreview(t);
+    },
+    next: (id) => {
+      const t = tracksRef.current.find((x) => x.id === id);
+      void aiInsert(id, "next")
+        .then(() => {
+          if (previewRef.current?.track.id === id && previewRef.current.playing) togglePreview();
+          sug.drop(id);
+          showToast(`«${t?.title ?? ""}» suena a continuación`);
+        })
+        .catch((e) => showToast(e instanceof Error ? e.message : String(e)));
+    },
+    drop: (id) => {
+      if (previewRef.current?.track.id === id && previewRef.current.playing) togglePreview();
+      sug.drop(id);
+    },
+  };
   // Escucha del directo: encendida mientras el directo está activo (si se quiere).
   const aiOn = !!settings.ai?.enabled;
   const listenOn = aiOn && !!settings.ai?.listenLive && !!settings.liveMode && !workstation;
@@ -2654,6 +2799,39 @@ export default function App() {
     [mutateView],
   );
 
+  /** Pone una acción (o mueve la que ya está) delante de la fila `row` de una lista. */
+  const putInList = (listId: string, act: { uid: string; actionId: string }, row: number) => {
+    const pl = playlistsRef.current.find((p) => p.id === listId);
+    if (!pl) return;
+    const actionId = act.actionId || pl.acts?.find((x) => x.uid === act.uid)?.actionId;
+    if (!actionId || !actionById(actionId)) throw new Error("Esa acción ya no existe");
+    const acts = putAct(pl.trackIds, pl.acts, { uid: act.uid, actionId }, row <= 0 ? 0 : rowToPos(pl.trackIds, tracksRef.current, row));
+    void mutateById(listId, (ids) => ids, undefined, undefined, { acts });
+  };
+  const dropAct = (listId: string, uid: string) => {
+    const pl = playlistsRef.current.find((p) => p.id === listId);
+    if (pl?.acts) void mutateById(listId, (ids) => ids, undefined, undefined, { acts: pl.acts.filter((x) => x.uid !== uid) });
+  };
+  const actViews: ListActView[] = useMemo(() => {
+    const out: ListActView[] = [];
+    if (!view?.acts?.length) return out;
+    const known = new Set(tracks.filter((t) => !t.missing).map((t) => t.id));
+    for (const [row, list] of actsByRow(view.trackIds, view.acts, tracks))
+      for (const a of list) {
+        const def = (settings.actions ?? []).find((x) => x.id === a.actionId);
+        out.push({
+          uid: a.uid,
+          name: def?.name ?? "Acción borrada",
+          color: def?.color ?? "#64748b",
+          row,
+          holds: holdsList(def),
+          problem: def ? actionProblem(def, settings, (id) => known.has(id)) : "ya no existe",
+        });
+      }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, tracks, settings.actions, settings.programs, settings.talk, settings.video]);
+
   const renamePlaylist = useCallback(
     (name: string) => {
       if (!view) return;
@@ -2686,19 +2864,19 @@ export default function App() {
   const clearActivePlaylist = useCallback(async () => {
     if (!active) return;
     if (view && view.id !== active.id) {
-      if (view.trackIds.length === 0) return showToast("La lista ya está vacía");
+      if (view.trackIds.length === 0 && !view.acts?.length) return showToast("La lista ya está vacía");
       if (!(await confirmAsk(`¿Vaciar la lista «${view.name}»? Se quitan todas sus pistas.`, "Vaciar"))) return;
       if (nextPickRef.current?.listId === view.id) setNextPick(null);
-      await mutateById(view.id, () => []);
+      await mutateById(view.id, () => [], undefined, undefined, { acts: [] });
       showToast(`Lista «${view.name}» vaciada`);
       return;
     }
-    if (active.trackIds.length === 0) {
+    if (active.trackIds.length === 0 && !active.acts?.length) {
       showToast("La lista ya está vacía");
       return;
     }
     const playing = playingRowRef.current;
-    const keepId = playing >= 0 ? active.trackIds[playing] : undefined;
+    const keepId = playing >= 0 ? rowsRef.current[playing]?.id : undefined;
     const msg = keepId
       ? `¿Vaciar la lista «${active.name}»? Se quitan todas las pistas menos la que está sonando, que termina con normalidad.`
       : `¿Vaciar la lista «${active.name}»? Se quitan todas sus pistas.`;
@@ -2706,11 +2884,11 @@ export default function App() {
     if (nextPickRef.current?.listId === active.id) setNextPick(null);
     if (keepId) {
       // La que suena sigue sonando: queda sola en la lista.
-      await mutateList(() => [keepId]);
+      await mutateById(active.id, () => [keepId], undefined, undefined, { acts: [] });
       showToast(`Lista «${active.name}» vaciada · sigue sonando la actual`);
       return;
     }
-    await mutateList(() => []);
+    await mutateById(active.id, () => [], undefined, undefined, { acts: [] });
     showToast(`Lista «${active.name}» vaciada`);
   }, [active, view, mutateList, mutateById, showToast]);
 
@@ -2748,6 +2926,11 @@ export default function App() {
       const p = playerRef.current;
       if (!p) return;
       userPausedRef.current = false;
+      heldRef.current = null;
+      if (holdRef.current && i >= holdRef.current.at) {
+        holdFloorRef.current = i;
+        pushListRef.current();
+      } else if (i !== playingRowRef.current) holdFloorRef.current = i;
       try {
         await p.playAt(i);
         setPaused(!p.isPlaying);
@@ -2764,27 +2947,104 @@ export default function App() {
   const togglePlay = useCallback(async () => {
     const p = playerRef.current;
     if (!p) return;
+    // Parada en una acción de la lista: Play sigue con la canción de después.
+    if (heldRef.current && !p.isPlaying) return resumeListRef.current();
     const wasPlaying = p.isPlaying;
     await p.toggle();
     setPaused(!p.isPlaying);
     userPausedRef.current = wasPlaying && !p.isPlaying;
   }, []);
 
+  const stopActionRef = useRef<() => void>(() => undefined);
   const next = useCallback(async () => {
     const p = playerRef.current;
     if (!p) return;
+    if (heldRef.current) {
+      stopActionRef.current();
+      return resumeListRef.current();
+    }
+    if (reachActsRef.current(true, true)) return;
     await p.next();
     setPaused(!p.isPlaying);
     userPausedRef.current = false;
   }, []);
 
+  const nextRef = useRef(next);
+  nextRef.current = next;
+
   const prev = useCallback(async () => {
     const p = playerRef.current;
     if (!p) return;
+    heldRef.current = null;
     await p.prev();
     setPaused(!p.isPlaying);
     userPausedRef.current = false;
   }, []);
+
+  // ---- acciones puestas en la lista ----
+  /** Lanza acciones una detrás de otra. Si una no se puede, se avisa y se sigue: la antena no se para. */
+  const runListActs = async (acts: ListAct[], alive: () => boolean = () => true) => {
+    for (const a of acts) {
+      if (!alive()) return;
+      const def = actionById(a.actionId);
+      if (!def) {
+        showToast("Una acción de la lista ya no existe: se salta");
+        continue;
+      }
+      try {
+        await runActionRef.current(a.actionId);
+      } catch (e) {
+        showToast(`Acción «${def.name}» en la lista: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  };
+  /** Sigue la lista detrás de la acción. */
+  const resumeListRef = useRef<() => Promise<void>>(async () => undefined);
+  resumeListRef.current = async () => {
+    const p = playerRef.current;
+    heldRef.current = null;
+    if (!p) return;
+    const at = playingRowRef.current + 1;
+    const total = nextPickRef.current ? Infinity : rowsRef.current.length;
+    if (at < total) {
+      if (!p.isPlaying) return playRow(at);
+      // Aún suena el final de la anterior: se mezclan, como en un paso normal.
+      holdFloorRef.current = at;
+      pushListRef.current();
+      await p.next();
+      setPaused(!p.isPlaying);
+      return;
+    }
+    if (loopWantedRef.current && total > 0) return playRow(0);
+    if (p.isPlaying) {
+      // Era la última: que termine sola.
+      holdFloorRef.current = rowsRef.current.length;
+      pushListRef.current();
+      return;
+    }
+    setPlayingRow(-1);
+    setPaused(true);
+  };
+  /** Si la canción que suena es la de antes de unas acciones, las lanza. `skip`: se ha pulsado Siguiente. */
+  const reachActsRef = useRef<(force: boolean, skip?: boolean) => boolean>(() => false);
+  reachActsRef.current = (force, skip = false) => {
+    const h = holdRef.current;
+    const p = playerRef.current;
+    if (!h || !p || heldRef.current || liveRunRef.current || playingRowRef.current !== h.at - 1) return false;
+    if (!force && !p.isPlaying) return false;
+    const held = { stopped: false, followed: false };
+    heldRef.current = held;
+    const alive = () => heldRef.current === held;
+    const seguir = () => alive() || held.followed;
+    void (async () => {
+      const para = h.acts.some((a) => actionById(a.actionId)?.steps.some((s) => s.kind === "stop"));
+      if (skip && !para && p instanceof NativePlayer && p.isPlaying) p.fadePause(1.5);
+      await runListActs(h.acts, seguir);
+      // Con un Stop al final se queda parada, esperando a Play; si no, sigue sola.
+      if (alive() && !held.stopped) await resumeListRef.current();
+    })();
+    return true;
+  };
 
   // Arranque automatico al abrir la app (solo una vez por sesion).
   useEffect(() => {
@@ -2924,7 +3184,7 @@ export default function App() {
           if (now.muted || to.muted || Math.abs(now.gainDb - to.gainDb) < 0.05) jump[key] = to;
           else from[key] = now.gainDb;
         }
-        updateSettings(markScene(withStrips(stored, jump), scene));
+        updateSettings(withSceneFx(markScene(withStrips(stored, jump), scene), scene));
         // Fundido con la ganancia en vivo (sin guardar) y al final se guarda.
         // Si el operador toca un fader mientras tanto, manda él.
         const alive = () => {
@@ -2961,6 +3221,8 @@ export default function App() {
   // ---- Acciones del control remoto: una secuencia cada vez.
   const [actionRun, setActionRun] = useState<ActionRun | null>(null);
   const actionTokenRef = useRef<{ stop: boolean; wake: () => void } | null>(null);
+  /** Desde un botón: los fallos al lanzar se ven; el resto va por su cuenta. */
+  const lanzaAccion = (id: string) => void runActionRef.current(id);
   const stopAction = useCallback(() => {
     const tk = actionTokenRef.current;
     if (!tk) return;
@@ -2969,7 +3231,8 @@ export default function App() {
     const p = playerRef.current;
     if (p instanceof NativePlayer) p.cartStop(0.3);
   }, []);
-  const runActionRef = useRef<(id: string) => void>(() => undefined);
+  stopActionRef.current = stopAction;
+  const runActionRef = useRef<(id: string) => Promise<void>>(async () => undefined);
   runActionRef.current = (id) => {
     const a = (settingsRef.current.actions ?? []).find((x) => x.id === id);
     if (!a) throw new Error("Esa acción ya no existe");
@@ -3001,7 +3264,7 @@ export default function App() {
     let error = "";
     const step = (i: number): ActionRun => ({ id: a.id, step: i, total: a.steps.length, text: a.steps[i] ? stepText(a.steps[i], settingsRef.current) : "", running: true });
     setActionRun(step(0));
-    void runSteps(a.steps, {
+    return runSteps(a.steps, {
       load: (list) => {
         for (const { index, trackId } of list) {
           const t = track(trackId);
@@ -3032,7 +3295,7 @@ export default function App() {
         if (!c) return;
         p.cartPlay(key(i));
         // También cuenta en el historial de emisión.
-        void reportStarted(c.trackId).then(() => listHistory()).then(setHistory).catch(() => undefined);
+        anotaEmitidaRef.current(c.trackId);
         if (wait) await until(c.end, (c.secs + 20) * 1000, "la cuña no ha terminado a su hora");
       },
       scene: async (sid) => {
@@ -3040,6 +3303,7 @@ export default function App() {
         await recallScene(sid);
       },
       stop: async (secs) => {
+        if (heldRef.current) heldRef.current.stopped = true;
         if (!p.isPlaying) return;
         p.fadePause(secs);
         setPaused(true);
@@ -3048,6 +3312,11 @@ export default function App() {
         for (let k = 0; p.isPlaying && k < 20 && !tk.stop; k++) await sleep(50);
       },
       play: async (mode) => {
+        // Lanzada desde la lista: lo que sigue es la canción de después.
+        if (heldRef.current) {
+          heldRef.current.followed = true;
+          return resumeListRef.current();
+        }
         if (mode === "next") return next();
         if (!p.isPlaying) await togglePlay();
       },
@@ -3543,7 +3812,7 @@ export default function App() {
       liveRunRef.current = null;
       setLiveRun(null);
       p?.stopLive(run.fade);
-      if (resume && p && playingRowRef.current >= 0) void p.next();
+      if (resume && p && playingRowRef.current >= 0) void nextRef.current();
     },
     [],
   );
@@ -3592,14 +3861,14 @@ export default function App() {
             const idx = rowsRef.current.findIndex((r, k) => r.id === nextId && k >= Math.max(0, nextRow - 5));
             const row = idx >= 0 ? idx : nextRow;
             if (row < rowsRef.current.length) playRowRef.current(row);
-            else void p.next();
+            else void nextRef.current();
           } else {
             pendingPlayRef.current = { listId: sl.listId, row: nextRow };
             setNextPick(null);
             setPlayingRow(-1);
             setActiveId(sl.listId);
           }
-        } else if (relayPausedRef.current && playingRowRef.current >= 0) void p.next();
+        } else if (relayPausedRef.current && playingRowRef.current >= 0) void nextRef.current();
         relayPausedRef.current = false;
       } else if (state === "error" && message) {
         showToast(`Relevo del estudio: ${message}`);
@@ -3610,7 +3879,7 @@ export default function App() {
     return () => {
       p.onRelay = null;
       p.stopRelay();
-      if (relayPausedRef.current && playingRowRef.current >= 0) void p.next();
+      if (relayPausedRef.current && playingRowRef.current >= 0) void nextRef.current();
       relayPausedRef.current = false;
       setRelay(null);
     };
@@ -4470,6 +4739,8 @@ export default function App() {
             for (const id of picked) nextSet.add(id);
             return nextSet;
           });
+          const quedan = new Set(playlistsRef.current.find((p) => p.id === activeIdRef.current)?.trackIds ?? []);
+          guardaAutoEn(activeIdRef.current, [...new Set([...(autoEnRef.current[activeIdRef.current] ?? []).filter((x) => quedan.has(x)), ...picked])]);
           void mutateList((ids) => {
             const copy = [...ids];
             // Posición real de la que suena (no la primera vez que sale su id:
@@ -4802,6 +5073,7 @@ export default function App() {
       if (p instanceof NativePlayer) mixerRef.current?.setMasterVolume(v);
     },
     avsyncMeasure: () => midePorWebcam(30, false),
+    avsyncClap: () => invoke("avsync_palmada", { micId: settingsRef.current.avSync?.micId ?? "" }),
     liveGain: (key: string, db: number) => {
       mixerRef.current?.setLiveGain(key, db);
       const p = playerRef.current;
@@ -4964,7 +5236,22 @@ export default function App() {
         case "scene-rename": return updateSettings(renameScene(settingsRef.current, String(a[0] ?? ""), String(a[1] ?? "")));
         case "scene-delete": return updateSettings(deleteScene(settingsRef.current, String(a[0] ?? "")));
         case "scene-protect": return updateSettings(protectScene(settingsRef.current, String(a[0] ?? ""), !!a[1]));
-        case "action": return runActionRef.current(String(a[0] ?? ""));
+        case "scene-fx": {
+          const [scene, key, kind, id] = a.map((x) => String(x ?? ""));
+          if (!(kind in FX_NAMES)) throw new Error("Efecto desconocido");
+          return updateSettings(setSceneFx(settingsRef.current, scene, key, kind as FxKind, id, scene === currentScene(settingsRef.current)));
+        }
+        case "action": return void lanzaAccion(String(a[0] ?? ""));
+        case "act-add": return putInList(viewIdRef.current, { uid: newActUid(), actionId: String(a[0] ?? "") }, n(1));
+        case "act-move": return putInList(viewIdRef.current, { uid: String(a[0] ?? ""), actionId: "" }, n(1));
+        case "sug": {
+          const [que, x] = a;
+          if (que === "auto") return onSuggest.auto(!!x);
+          if (que === "ask" || que === "close") return onSuggest[que]();
+          if (que === "cue" || que === "next" || que === "drop") return onSuggest[que](String(x ?? ""));
+          return;
+        }
+        case "act-remove": return dropAct(viewIdRef.current, String(a[0] ?? ""));
         case "action-stop": return stopAction();
         // Mando táctil: la página no puede mover su ventana, lo pide aquí.
         case "touch-full": return touchFull(!!a[0]);
@@ -5074,10 +5361,21 @@ export default function App() {
     const s = settingsRef.current;
     const vs = s.videoScreen ?? DEFAULT_SETTINGS.videoScreen;
     let program: VideoState | null = null;
-    // Programa en directo con su imagen: sale cuando no hay señal de vídeo.
+    // Programa en directo: su cartela o su portada salen cuando no hay señal de vídeo.
     const onAirProgram = s.liveMode ? s.programs?.find((p) => p.id === s.liveProgramId) : undefined;
-    const programImage = onAirProgram?.image ?? "";
-    const slate = { programImage };
+    const vacio: VideoState = {
+      trackId: onAirProgram ? `program:${onAirProgram.id}` : "",
+      file: "",
+      isVideo: false,
+      pos: 0,
+      playing: false,
+      title: "",
+      artist: "",
+      cover: "",
+      audioMode: vs.audioMode,
+      logo: s.logoPath ?? "",
+      stationName: s.radioName ?? "",
+    };
     const lr = liveRunRef.current;
     if (lr) {
       program = {
@@ -5102,6 +5400,7 @@ export default function App() {
           trackId: t.id,
           file: t.file,
           isVideo: isVideoFile(t.file),
+          music: inMusic(t.mediaType),
           pos: Math.max(0, t.trimStart || 0) + exactPosRef.current.cur,
           playing: !pausedNowRef.current,
           title: row.title || t.title,
@@ -5124,21 +5423,7 @@ export default function App() {
       if (input) {
         // AUTO: la cámara solo sale con Habla abierto (cerrado, queda preparada).
         const standby = !!vs.autoTalk && !s.talkActive;
-        const base: VideoState =
-          (program && { ...program, ...slate }) ?? {
-            ...slate,
-            trackId: `capture:${input.id}`,
-            file: "",
-            isVideo: false,
-            pos: 0,
-            playing: false,
-            title: "",
-            artist: "",
-            cover: "",
-            audioMode: vs.audioMode,
-            logo: s.logoPath ?? "",
-            stationName: s.radioName ?? "",
-          };
+        const base = withProgram(program ?? { ...vacio, trackId: `capture:${input.id}` }, onAirProgram, vs.songCorner);
         return {
           ...base,
           trackId: standby ? base.trackId : `capture:${input.id}`,
@@ -5152,24 +5437,9 @@ export default function App() {
         };
       }
     }
-    if (program) return { ...program, ...slate };
-    // Directo sin música puesta (solo hablan): la imagen del programa.
-    return onAirProgram && programImage
-      ? {
-          ...slate,
-          trackId: `program:${onAirProgram.id}`,
-          file: "",
-          isVideo: false,
-          pos: 0,
-          playing: false,
-          title: onAirProgram.name,
-          artist: onAirProgram.subtitle,
-          cover: onAirProgram.cover,
-          audioMode: vs.audioMode,
-          logo: s.logoPath ?? "",
-          stationName: s.radioName ?? "",
-        }
-      : null;
+    if (program) return withProgram(program, onAirProgram, vs.songCorner);
+    // Directo sin música puesta (solo hablan): también lo del programa.
+    return onAirProgram ? withProgram(vacio, onAirProgram, vs.songCorner) : null;
   }, []);
   // Cámara fija en el monitor de los locutores, se emita lo que se emita.
   const monitorSource = useCallback((): VideoState | null => {
@@ -5281,9 +5551,9 @@ export default function App() {
       const row = playingRowRef.current >= 0 ? rowsRef.current[playingRowRef.current] : undefined;
       const t = row ? tracksRef.current.find((x) => x.id === row.id) : undefined;
       if (!lr && !t) return;
-      // Sin cámara puesta, la pantalla ya enseña la portada y el título en grande.
+      // Sin cámara puesta, la pantalla ya enseña la canción, en grande o en su rincón.
       const st = ownMonitor ? null : videoSource();
-      const entera = !!st && (!st.capture || st.capture.standby) && !st.isVideo && !st.programImage && st.audioMode === "cover";
+      const entera = !!st?.song || (!!st && (!st.capture || st.capture.standby) && !st.isVideo && !st.programCard && st.audioMode === "cover");
       const song: LocutorSong = lr
         ? { id: "", title: lr.meta.title, artist: lr.meta.artist, cover: lr.meta.cover, pos: 0, dur: 0, playing: true, next: "", card: !entera }
         : {
@@ -5552,6 +5822,8 @@ export default function App() {
     viewId: view?.id ?? "",
     airId: active?.id ?? "",
     rows: viewRows,
+    acts: actViews,
+    suggest: view?.id === active?.id && !workstation ? sugView : undefined,
     playingRow: view && active && view.id === active.id ? playingRow : -1,
     nextRow: nextPick
       ? nextPick.listId === view?.id
@@ -6000,7 +6272,7 @@ export default function App() {
         break;
       case "action":
         try {
-          runActionRef.current(String(c.id ?? ""));
+          void lanzaAccion(String(c.id ?? ""));
         } catch (e) {
           setActionRun({ id: String(c.id ?? ""), step: 0, total: 1, text: "", running: false, error: e instanceof Error ? e.message : String(e) });
         }
@@ -6258,7 +6530,7 @@ export default function App() {
         const keepId = playing >= 0 ? rowsRef.current[playing]?.id : undefined;
         const pick = nextPickRef.current;
         if (pick && pick.listId === activeIdRef.current) setNextPick(null);
-        void mutateList(keepId ? () => [keepId] : () => []);
+        void mutateById(activeIdRef.current, keepId ? () => [keepId] : () => [], undefined, undefined, { acts: [] });
         showToast(
           (autopilotOnRef.current ? "Lista regenerada desde el móvil" : "Lista vaciada desde el móvil") +
             (keepId ? " (sigue sonando la canción en antena)" : ""),
@@ -6883,6 +7155,13 @@ export default function App() {
                   onReorder={reorderRow}
                   onRemove={removeRow}
                   onDropTrack={dropTrackAt}
+                  acts={actViews}
+                  suggest={view?.id === active?.id && !workstation ? sugView : undefined}
+                  onSuggest={onSuggest}
+                  actions={padActions(settings)}
+                  onAddAct={(id, row) => putInList(viewIdRef.current, { uid: newActUid(), actionId: id }, row)}
+                  onMoveAct={(uid, row) => putInList(viewIdRef.current, { uid, actionId: "" }, row)}
+                  onRemoveAct={(uid) => dropAct(viewIdRef.current, uid)}
             onDropBlock={dropBlockAt}
             onDropFiles={(paths, at) => void doImport(paths, "a", null, at, true)}
                   blocks={blocks}
@@ -6935,9 +7214,10 @@ export default function App() {
               <ActionPad
                 actions={padActions(settings)}
                 run={actionRun}
+                drag
                 onRun={(id) => {
                   try {
-                    runActionRef.current(id);
+                    void lanzaAccion(id);
                   } catch (e) {
                     showToast(e instanceof Error ? e.message : String(e));
                   }

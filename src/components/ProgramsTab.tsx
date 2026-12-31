@@ -588,7 +588,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast, onScre
                         Cartela (1920×1080){" "}
                         <Help>
                           Cartela del programa, en imagen o en vídeo: con LIVE activo entra en PGM cuando no hay cámara ni
-                          videoclip, en lugar de la carátula de la pista. El vídeo va en bucle y sin sonido; al elegirlo
+                          videoclip, en lugar de la carátula de la pista. Sin cartela sale la portada del programa con su nombre. El vídeo va en bucle y sin sonido; al elegirlo
                           se prepara a 1920×1080 y puede tardar un poco.
                         </Help>
                       </span>

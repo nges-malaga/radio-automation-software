@@ -60,6 +60,18 @@ export function SyncPanel({ value, inputs, onChange }: { value?: AvSyncSettings 
   const [trim, setTrim] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [clap, setClap] = useState<{ fotos: { ms: number; img: string }[]; i: number } | "espera" | null>(null);
+  const palmada = async () => {
+    setClap("espera");
+    setMsg(null);
+    try {
+      const r = await callMain<{ fotos: { ms: number; img: string }[]; sugerida: number }>("avsyncClap");
+      setClap({ fotos: r.fotos, i: r.sugerida });
+    } catch (e) {
+      setClap(null);
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
   const lost = !!s.micId && !inputs.some((d) => d.id === s.micId);
   const total = avSyncDelay({ ...s, trimMs: trim ?? s.trimMs });
   const mide = async () => {
@@ -67,7 +79,7 @@ export function SyncPanel({ value, inputs, onChange }: { value?: AvSyncSettings 
     setMsg(null);
     try {
       const m = await callMain<{ ms: number; confianza: number }>("avsyncMeasure");
-      setMsg({ ok: true, text: `Listo: el sonido de la webcam llega ${Math.round(m.ms)} ms después (medida ${seguridad(m.confianza)}).` });
+      setMsg({ ok: true, text: `Sonido medido: el micro de la webcam va ${Math.abs(Math.round(m.ms))} ms por ${m.ms < 0 ? "delante" : "detrás"} de la mezcla (medida ${seguridad(m.confianza)}).${s.imageAt || s.trimMs ? "" : " Falta medir la imagen."}` });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
@@ -90,17 +102,17 @@ export function SyncPanel({ value, inputs, onChange }: { value?: AvSyncSettings 
       <Linea total={total} on={s.enabled} busy={busy} />
       <div className="sync-read">
         <span>
-          <i>Medido</i>
+          <i>Sonido</i>
           <b>{s.lastAt ? `${Math.round(s.measuredMs)}` : "—"}</b>
         </span>
         <em>{(trim ?? s.trimMs) < 0 ? "−" : "+"}</em>
         <span>
-          <i>Ajuste</i>
+          <i>Imagen</i>
           <b>{Math.abs(trim ?? s.trimMs)}</b>
         </span>
         <em>=</em>
         <span className="sync-total">
-          <i>Retraso del vídeo</i>
+          <i>Retraso del audio</i>
           <b>
             {Math.round(total)}
             <small> ms</small>
@@ -122,20 +134,69 @@ export function SyncPanel({ value, inputs, onChange }: { value?: AvSyncSettings 
         </select>
       </label>
       <button type="button" className={`btn sync-go ${busy ? "is-busy" : ""}`} disabled={busy || !s.micId || lost} onClick={() => void mide()}>
-        {busy ? "Midiendo… sigue hablando" : "Sincronizar ahora"}
+        {busy ? "Midiendo… sigue hablando" : "1. Medir el sonido (hablando)"}
       </button>
+      <button type="button" className={`btn sync-go ${clap === "espera" ? "is-busy" : ""}`} disabled={busy || clap === "espera" || !s.micId || lost} onClick={() => void palmada()}>
+        {clap === "espera" ? "Da UNA palmada delante de la cámara…" : "2. Medir la imagen (palmada)"}
+      </button>
+      {clap && clap !== "espera" && (
+        <div className="sync-clap">
+          <img src={clap.fotos[clap.i].img} alt="Fotograma de la palmada" />
+          <div className="sync-clap-nav">
+            <button type="button" className="btn btn-sm" disabled={clap.i === 0} aria-label="Fotograma anterior" onClick={() => setClap({ ...clap, i: clap.i - 1 })}>
+              ◀
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={clap.fotos.length - 1}
+              value={clap.i}
+              aria-label="Fotograma"
+              onChange={(e) => setClap({ ...clap, i: Number(e.target.value) })}
+            />
+            <button type="button" className="btn btn-sm" disabled={clap.i === clap.fotos.length - 1} aria-label="Fotograma siguiente" onClick={() => setClap({ ...clap, i: clap.i + 1 })}>
+              ▶
+            </button>
+            <b>{Math.round(clap.fotos[clap.i].ms)} ms</b>
+          </div>
+          <p className="sync-msg">Busca el primer fotograma en que las manos se tocan.</p>
+          <div className="sync-clap-nav">
+            <button
+              type="button"
+              className="btn btn-sm btn-accent"
+              onClick={() => {
+                const ms = Math.round(clap.fotos[clap.i].ms);
+                onChange({ trimMs: ms, imageAt: Date.now(), enabled: true });
+                setClap(null);
+                setMsg({ ok: true, text: `Imagen medida: llega ${ms} ms después de su sonido. Retraso del audio: ${Math.round(avSyncDelay({ ...s, trimMs: ms }))} ms.` });
+              }}
+            >
+              Aquí se tocan
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => void palmada()}>
+              Repetir
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setClap(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
       <p className={`sync-msg ${msg && !msg.ok ? "sync-bad" : ""}`} role="status">
         {msg
           ? msg.text
           : s.lastAt
-            ? `Última medida a las ${hora(s.lastAt)}: ${Math.round(s.measuredMs)} ms (${seguridad(s.confidence)}).`
+            ? `Última medida del sonido a las ${hora(s.lastAt)}: ${Math.round(s.measuredMs)} ms (${seguridad(s.confidence)}).`
             : "Con el vídeo emitiendo, habla por tu micro cerca de la webcam y pulsa el botón. Tarda unos 10 segundos."}
       </p>
+      {s.enabled && !msg && total <= 0 && s.lastAt > 0 && (
+        <p className="sync-msg sync-bad">Ahora no se retrasa nada: falta medir la imagen con la palmada.</p>
+      )}
       <Slider
-        text="Ajuste fino"
-        help="El botón mide cuándo llega el sonido de la webcam, no su imagen, que puede tardar un poco más. Da una palmada ante la cámara, mira la emisión y mueve esto hasta que cuadre: si oyes la palmada antes de verla, súbelo. Solo hace falta una vez por cámara."
+        text="Imagen"
+        help="Lo que tarda la imagen de la webcam respecto a su sonido. Lo pone la palmada; aquí se retoca mirando la emisión: si oyes antes de ver, súbelo. Solo hace falta una vez por cámara."
         min={-300}
-        max={500}
+        max={1500}
         step={5}
         value={trim ?? s.trimMs}
         show={(v) => `${v > 0 ? "+" : ""}${v} ms`}

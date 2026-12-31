@@ -26,6 +26,9 @@ pub struct Playlist {
     /// Al terminar, volver a empezar (sin AutoDJ).
     #[serde(default, rename = "loop", skip_serializing_if = "std::ops::Not::not")]
     pub loop_list: bool,
+    /// Acciones entre las canciones (las entiende la ventana principal)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acts: Vec<serde_json::Value>,
 }
 
 fn playlists_dir(data_dir: &PathBuf) -> PathBuf {
@@ -71,6 +74,7 @@ pub fn list_playlists(state: State<'_, AppState>) -> Result<Vec<Playlist>, Strin
             meta: Vec::new(),
             slots: Vec::new(),
             loop_list: false,
+            acts: Vec::new(),
         };
         store(&state.data_dir, &first)?;
         result.push(first);

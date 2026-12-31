@@ -52,6 +52,18 @@ struct Scene {
     capture_fallback: Option<String>,
     /// Imagen del programa en directo: sale cuando no hay señal de vídeo
     program_image: String,
+    /// Canción que suena, en un rincón de la cartela o la portada del programa
+    song: Option<Song>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Song {
+    title: String,
+    artist: String,
+    cover: String,
+    /// "br" | "bl" | "tr" | "tl"
+    corner: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -600,18 +612,32 @@ pub fn import_slate(src: &std::path::Path, dir: &std::path::Path, stamp: u64) ->
 /// Rótulos sobre un vídeo: ficha abajo a la izquierda y logo arriba a la derecha.
 fn draw_overlay(s: &Scene, w: usize, h: usize) -> Vec<Patch> {
     let (fw, fh) = (w as f32, h as f32);
-    let mut out = Vec::new();
+    let mut out: Vec<Patch> = draw_song(&s.title, &s.artist, &s.cover, "bl", 0.58, w, h).into_iter().collect();
+    if let Some(l) = load_image(&s.logo) {
+        let l = contain(&l, fw * 0.16, fh * 0.11);
+        let mut top = RgbaImage::new(w as u32, h as u32);
+        paste(&mut top, &l, (fw * 0.965) as i32 - l.width() as i32, (fh * 0.035) as i32, 0.0, 0.92);
+        out.extend(Patch::from_layer(&top));
+    }
+    out
+}
+
+/// Rótulo de una canción (carátula, título y artista) en la esquina `corner`,
+/// con un ancho máximo de `wide` veces la pantalla.
+fn draw_song(title: &str, artist: &str, cover: &str, corner: &str, wide: f32, w: usize, h: usize) -> Option<Patch> {
+    let (fw, fh) = (w as f32, h as f32);
     let mut img = RgbaImage::new(w as u32, h as u32);
     let (px, py, gap, side) = (fh * 0.022, fh * 0.016, fh * 0.016, (fh * 0.09).round());
-    let title = Text { text: s.title.trim(), size: fh * 0.034, bold: true, alpha: 1.0, spacing: 0.0 };
-    let who = if s.artist.trim().is_empty() { "Artista desconocido" } else { s.artist.trim() };
+    let title = Text { text: title.trim(), size: fh * 0.034, bold: true, alpha: 1.0, spacing: 0.0 };
+    let who = if artist.trim().is_empty() { "Artista desconocido" } else { artist.trim() };
     let artist = Text { text: who, size: fh * 0.021, bold: false, alpha: 0.85, spacing: 0.0 };
-    let max = fw * 0.58 - side - gap - px * 2.0;
+    let max = fw * wide - side - gap - px * 2.0;
     let (t1, t2) = (fit_text(&title, max), fit_text(&artist, max));
     let (title, artist) = (Text { text: &t1, ..title }, Text { text: &t2, ..artist });
     let bw = (px * 2.0 + side + gap + title.width().max(artist.width())).ceil();
     let bh = (py * 2.0 + side).ceil();
-    let (x0, y0) = ((fw * 0.04).round(), (fh * (1.0 - 0.065) - bh).round());
+    let x0 = if corner.ends_with('l') { fw * 0.04 } else { fw * 0.96 - bw }.round();
+    let y0 = if corner.starts_with('t') { fh * 0.065 } else { fh * (1.0 - 0.065) - bh }.round();
     let r = fh * 0.014;
     for y in 0..bh as i32 {
         for x in 0..bw as i32 {
@@ -620,7 +646,7 @@ fn draw_overlay(s: &Scene, w: usize, h: usize) -> Vec<Patch> {
             over(&mut img, x0 as i32 + x, y0 as i32 + y, [8, 10, 14], a * k);
         }
     }
-    let art = load_image(&s.cover)
+    let art = load_image(cover)
         .map(|c| cover_fit(&c, side as u32, side as u32))
         .unwrap_or_else(|| RgbaImage::from_pixel(side as u32, side as u32, image::Rgba([0x1c, 0x20, 0x30, 255])));
     paste(&mut img, &art, (x0 + px) as i32, (y0 + py) as i32, fh * 0.009, 1.0);
@@ -629,14 +655,7 @@ fn draw_overlay(s: &Scene, w: usize, h: usize) -> Vec<Patch> {
     let ty = y0 + (bh - block) / 2.0;
     title.draw(&mut img, tx, ty + title.size * 0.92);
     artist.draw(&mut img, tx, ty + title.size * 1.15 + fh * 0.004 + artist.size * 0.95);
-    out.extend(Patch::from_layer(&img));
-    if let Some(l) = load_image(&s.logo) {
-        let l = contain(&l, fw * 0.16, fh * 0.11);
-        let mut top = RgbaImage::new(w as u32, h as u32);
-        paste(&mut top, &l, (fw * 0.965) as i32 - l.width() as i32, (fh * 0.035) as i32, 0.0, 0.92);
-        out.extend(Patch::from_layer(&top));
-    }
-    out
+    Patch::from_layer(&img)
 }
 
 // ------------------------------------------------------------ vídeo
@@ -796,7 +815,6 @@ fn renderer(kind: Kind, w: usize, h: usize, fps: u32) -> Arc<Renderer> {
 #[derive(Default)]
 struct Work {
     card_key: String,
-    card: Option<Frame>,
     overlay_key: String,
     overlay: Vec<Patch>,
     dec: Option<Decoder>,
@@ -806,6 +824,10 @@ struct Work {
     dead_file: String,
     /// Imagen de programa que no se pudo leer
     bad_slate: String,
+    /// Último fotograma del programa sin el rótulo de la canción, y ese rótulo
+    base: Option<Frame>,
+    song_key: String,
+    song: Option<Patch>,
     /// Cuándo salió el primer fotograma de la cartela en vídeo
     slate_at: Option<Instant>,
     /// Último fotograma limpio del vídeo (los rótulos van aparte)
@@ -848,7 +870,7 @@ impl Work {
             }
             if !s.is_video || s.capture_fallback.as_deref() == Some("none") {
                 if let Some(f) = self.slate(s, w, h, fps) {
-                    return f;
+                    return self.con_cancion(f, s, w, h);
                 }
             }
             if s.capture_fallback.as_deref() == Some("none") {
@@ -861,7 +883,7 @@ impl Work {
             self.cam_at = None;
             if !s.is_video {
                 if let Some(f) = self.slate(s, w, h, fps) {
-                    return f;
+                    return self.con_cancion(f, s, w, h);
                 }
             }
         }
@@ -874,10 +896,31 @@ impl Work {
         if key != self.card_key {
             self.card_key = key;
             let f = Arc::new(draw_card(s, kind, w, h));
-            self.card = Some(f.clone());
-            return Some(f);
+            return self.con_cancion(Some(f), s, w, h);
         }
-        None
+        self.con_cancion(None, s, w, h)
+    }
+
+    /// Pone el rótulo de la canción sobre la imagen del programa. `fresh`: la
+    /// imagen, si ha cambiado; si solo cambia la canción, se usa la última.
+    fn con_cancion(&mut self, fresh: Option<Frame>, s: &Scene, w: usize, h: usize) -> Option<Frame> {
+        let key = s.song.as_ref().map(|c| format!("{}|{}|{}|{}", c.title, c.artist, c.cover, c.corner)).unwrap_or_default();
+        let igual = key == self.song_key;
+        if !igual {
+            self.song = s.song.as_ref().and_then(|c| draw_song(&c.title, &c.artist, &c.cover, &c.corner, 0.4, w, h));
+            self.song_key = key;
+        }
+        if fresh.is_none() && igual {
+            return None;
+        }
+        if fresh.is_some() {
+            self.base = fresh;
+        }
+        let base = self.base.as_ref()?;
+        let Some(p) = &self.song else { return Some(base.clone()) };
+        let mut f = (**base).clone();
+        p.blend(&mut f, w, h);
+        Some(Arc::new(f))
     }
 
     /// Imagen del programa. None = no tiene o no se puede leer (sigue el
@@ -946,11 +989,13 @@ impl Work {
     /// Al volver a la carátula o al vídeo hay que ponerlos otra vez.
     fn forget(&mut self) {
         self.card_key.clear();
+        self.base = None;
         self.dec = None;
         self.dec_file.clear();
     }
 
     fn video(&mut self, s: &Scene, kind: Kind, w: usize, h: usize, fps: u32) -> Option<Frame> {
+        self.base = None;
         self.card_key.clear();
         if self.dec_file != s.file {
             self.dec_file = s.file.clone();
@@ -1164,6 +1209,74 @@ pub fn serve(req: tiny_http::Request, program: bool, w: usize, h: usize, fps: u3
     }
 }
 
+/// La imagen que se emite, fotograma a fotograma, para medir su retraso.
+pub struct Mirilla {
+    r: Arc<Renderer>,
+    w: usize,
+    h: usize,
+    visto: u64,
+    sale: (usize, usize),
+}
+
+impl Mirilla {
+    /// La misma que ya sale a las emisiones; si no la monta OmniCaster, una pequeña aparte.
+    pub fn abre() -> Mirilla {
+        let hay = renderers().lock().unwrap_or_else(|e| e.into_inner()).iter().find(|((k, _, _), _)| *k == Kind::Program).map(|((_, w, h), r)| (*w, *h, r.clone()));
+        let (w, h, r) = hay.unwrap_or_else(|| (320, 180, renderer(Kind::Program, 320, 180, 30)));
+        let visto = r.latest.lock().unwrap_or_else(|e| e.into_inner()).1;
+        Mirilla { r, w, h, visto, sale: (Self::W, Self::H) }
+    }
+    /// La imagen que pide una entrada de `ffmpeg_input`, reducida a `sale`.
+    pub fn de(arg: &str, sale: (usize, usize)) -> Option<Mirilla> {
+        let q = arg.split_once("/scene?")?.1;
+        let v = |k: &str| q.split('&').find_map(|p| p.strip_prefix(k)?.strip_prefix('='));
+        let n = |k: &str| v(k).and_then(|x| x.parse::<usize>().ok()).filter(|x| *x > 0);
+        let kind = if v("k")? == Kind::Program.name() { Kind::Program } else { Kind::NowPlaying };
+        let (w, h, fps) = (n("w")?, n("h")?, n("fps")? as u32);
+        Some(Mirilla { r: renderer(kind, w, h, fps), w, h, visto: u64::MAX, sale })
+    }
+    /// La próxima vez se da la imagen aunque sea la misma.
+    pub fn repite(&mut self) {
+        self.visto = u64::MAX;
+    }
+    /// Fotograma nuevo (reducido, RGB) y si es de la cámara.
+    pub fn nuevo(&mut self) -> Option<(Vec<u8>, bool)> {
+        *self.r.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let (f, camara) = {
+            let l = self.r.latest.lock().unwrap_or_else(|e| e.into_inner());
+            if l.1 == self.visto {
+                return None;
+            }
+            self.visto = l.1;
+            (l.0.clone(), l.2)
+        };
+        Some((reduce(&f, self.w, self.h, self.sale.0, self.sale.1), camara))
+    }
+    pub const W: usize = 240;
+    pub const H: usize = 134;
+}
+
+/// yuv420p → RGB más pequeño (media de la luz de cada bloque: los rótulos no se rompen).
+fn reduce(f: &[u8], w: usize, h: usize, tw: usize, th: usize) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity(tw * th * 3);
+    let (pw, ph) = ((w / tw).max(1), (h / th).max(1));
+    for ty in 0..th {
+        let y = ty * h / th;
+        for tx in 0..tw {
+            let x = tx * w / tw;
+            let c = (y / 2).min(h / 2 - 1) * (w / 2) + (x / 2).min(w / 2 - 1);
+            let mut suma = 0u32;
+            for yy in y..y + ph {
+                suma += f[yy * w + x..yy * w + x + pw].iter().map(|v| *v as u32).sum::<u32>();
+            }
+            let l = 1.164 * (suma as f32 / (pw * ph) as f32 - 16.0);
+            let (u, v) = (f[w * h + c] as f32 - 128.0, f[w * h * 5 / 4 + c] as f32 - 128.0);
+            rgb.extend([(l + 1.793 * v) as u8, (l - 0.213 * u - 0.533 * v) as u8, (l + 2.112 * u) as u8]);
+        }
+    }
+    rgb
+}
+
 /// Última imagen de «Lo que suena» en JPEG (monitor del móvil).
 pub fn snapshot_np() -> Option<Vec<u8>> {
     let map = renderers().lock().unwrap_or_else(|e| e.into_inner());
@@ -1190,6 +1303,19 @@ mod tests {
 
     fn scene() -> Scene {
         Scene { title: "Canción de prueba con un título muy largo que no cabe".into(), artist: "Señor Ñandú".into(), audio_mode: "cover".into(), station_name: "ngradio".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn reduce_conserva_el_color() {
+        let px: Vec<u8> = (0..64 * 36).flat_map(|i| if i % 64 < 32 { [220u8, 30, 30, 255] } else { [30, 30, 220, 255] }).collect();
+        let r = reduce(&to_yuv(&px, 64, 36, 0, 2), 64, 36, 24, 13);
+        assert_eq!(r.len(), 24 * 13 * 3);
+        assert!(r[0] > 200 && r[2] < 60 && r[23 * 3] < 60 && r[23 * 3 + 2] > 200, "{:?} {:?}", &r[..3], &r[69..72]);
+        // Al mismo tamaño o a uno mayor tampoco se sale
+        let y = to_yuv(&px, 64, 36, 0, 2);
+        assert_eq!((reduce(&y, 64, 36, 64, 36).len(), reduce(&y, 64, 36, 100, 50).len()), (64 * 36 * 3, 15_000));
+        assert!(Mirilla::de("http://127.0.0.1:1/scene?k=program&w=64&h=36&fps=25&fed=SPAWN", (32, 18)).unwrap().nuevo().is_some_and(|f| f.0.len() == 32 * 18 * 3));
+        assert!(Mirilla::de("rtmp://x", (32, 18)).is_none());
     }
 
     #[test]
@@ -1267,6 +1393,20 @@ mod tests {
         // Audio: la imagen en lugar de la canción, y no se repite el trabajo.
         assert!(white(&wk.step(&s, Kind::Program, 64, 36, 25).unwrap()));
         assert!(wk.step(&s, Kind::Program, 64, 36, 25).is_none());
+        // La canción, en su rincón: aparece, cambia y se quita sin rehacer la imagen.
+        let mut wk = Work::default();
+        assert!(wk.step(&s, Kind::Program, 640, 360, 25).unwrap()[..640 * 360].iter().all(|v| *v >= 234));
+        let oscuro = |f: &Frame, x0: usize, y0: usize| (y0..y0 + 180).any(|y| f[y * 640 + x0..y * 640 + x0 + 320].iter().any(|v| *v < 150));
+        for (corner, x, y) in [("br", 320, 180), ("bl", 0, 180), ("tr", 320, 0), ("tl", 0, 0)] {
+            s.song = Some(Song { title: "Una canción".into(), artist: "Grupo".into(), corner: corner.into(), ..Default::default() });
+            let f = wk.step(&s, Kind::Program, 640, 360, 25).unwrap();
+            for (qx, qy) in [(0, 0), (320, 0), (0, 180), (320, 180)] {
+                assert_eq!(oscuro(&f, qx, qy), (qx, qy) == (x, y), "{corner} {qx} {qy}");
+            }
+            assert!(wk.step(&s, Kind::Program, 640, 360, 25).is_none());
+        }
+        s.song = None;
+        assert!(wk.step(&s, Kind::Program, 640, 360, 25).unwrap()[..640 * 360].iter().all(|v| *v >= 234));
         // Cámara sin señal con respaldo «negro»: también la imagen.
         s.capture = Some(Capture { source: "cam".into(), ..Default::default() });
         s.capture_fallback = Some("none".into());

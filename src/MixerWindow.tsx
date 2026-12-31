@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { WindowControls } from "./components/WindowControls";
 import {
   ColorBar,
+  GATE_DEFAULT,
   InsertControls,
   newId,
   nextColor,
@@ -25,11 +26,13 @@ import { MandoTabsCtx } from "./platform";
 import { mandoPfl as mandoPfl_, useMandoPfl } from "./mandoPfl";
 import { GatePanel, type LiveMeter } from "./components/GatePanel";
 import { SyncPanel } from "./components/SyncPanel";
-import { CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
+import { FxPresetContext, FxPresets } from "./components/FxPresets";
+import { levelerOf } from "./leveler";
+import { COMP_DEFAULT, CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
-import type { AvSyncSettings, MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
-import { AVSYNC_DEFAULT, avSyncDelay, busOutputs, NET_INPUT_PREFIX } from "./types";
+import type { AvSyncSettings, FxPreset, MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
+import { AVSYNC_DEFAULT, avSyncDelay, busOutputs, MAXIMIZER_DEFAULT, NET_INPUT_PREFIX, VOICE_DEFAULT } from "./types";
 import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 import { MatchMics } from "./components/MatchMics";
@@ -1148,6 +1151,16 @@ function MixerBoard({
   };
   const buses = s.mixerBuses ?? [];
   setVstHidden(s.vst?.hidden);
+  const fxCtx = {
+    presets: s.fxPresets ?? [],
+    onPresets: (fxPresets: FxPreset[]) => commit({ ...s, fxPresets }),
+    scenes: talkReady(s) ? scenesOf(s.talk) : [],
+    scene: currentScene(s),
+    sceneFx: s.talk?.sceneFx,
+    // Lo escribe la ventana principal: las escenas guardan ahí sus niveles a la vez.
+    onSceneFx: (...a: [string, string, string, string]) =>
+      void callMain("mandoDo", "scene-fx", a).catch((e) => window.alert(e instanceof Error ? e.message : String(e))),
+  };
   // Latencia de los plugins (motor nativo): se mira cada 2 s.
   const [matching, setMatching] = useState(false);
   // Mando: efectos recogidos (solo los activos) y herramientas en la rueda.
@@ -1441,6 +1454,7 @@ function MixerBoard({
     </label>
   );
   return (
+    <FxPresetContext.Provider value={fxCtx}>
     <FaderHCtx.Provider value={startResize}>
     <div
       className={`mx-board ${IS_MANDO && !fxOpen ? "mx-compact" : ""} ${IS_MANDO && faderH < 40 ? "mx-nofader" : ""} ${desk ? "mx-desk" : ""}`}
@@ -1612,6 +1626,7 @@ function MixerBoard({
       </div>
     </div>
     </FaderHCtx.Provider>
+    </FxPresetContext.Provider>
   );
 }
 
@@ -1962,6 +1977,7 @@ function ChannelStrip({
           {ch.gate?.enabled ? `Puerta ${ch.gate.thresholdDb} dB` : "Puerta"}
         </button>
         <Pop open={pop === "gate"} onClose={close} wide>
+          <FxPresets kind="gate" strip={`ch:${ch.id}`} value={{ ...GATE_DEFAULT, ...(ch.gate ?? {}) }} onApply={(gate) => onPatch({ gate })} />
           <GatePanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(gate) => onPatch({ gate })} />
         </Pop>
         <button
@@ -1973,6 +1989,7 @@ function ChannelStrip({
           {ch.voice?.enabled ? `Voz +${ch.voice.presenceDb} pres.` : "Voz"}
         </button>
         <Pop open={pop === "voice"} onClose={close} wide>
+          <FxPresets kind="voice" strip={`ch:${ch.id}`} value={{ ...VOICE_DEFAULT, ...(ch.voice ?? {}) }} onApply={(voice) => onPatch({ voice })} />
           <VoicePanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} onChange={(voice) => onPatch({ voice })} />
         </Pop>
         <button
@@ -1992,6 +2009,7 @@ function ChannelStrip({
           {ch.compressor?.enabled ? `Comp ${ch.compressor.ratio}:1` : "Compresor"}
         </button>
         <Pop open={pop === "comp"} onClose={close} wide>
+          <FxPresets kind="compressor" strip={`ch:${ch.id}`} value={{ ...COMP_DEFAULT, ...(ch.compressor ?? {}) }} onApply={(compressor) => onPatch({ compressor })} />
           <CompressorPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
         </Pop>
         <FxSlots owner={`ch:${ch.id}`} plugins={ch.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
@@ -2004,6 +2022,7 @@ function ChannelStrip({
           {ch.maximizer?.enabled ? `${ch.maximizer.mode === "multi" ? "Multi" : "Max"} ${ch.maximizer.thresholdDb}` : "Maximizador"}
         </button>
         <Pop open={pop === "max"} onClose={close} wide>
+          <FxPresets kind="maximizer" strip={`ch:${ch.id}`} value={{ ...MAXIMIZER_DEFAULT, ...(ch.maximizer ?? {}) }} onApply={(maximizer) => onPatch({ maximizer })} />
           <MaximizerPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />
         </Pop>
         {isNative && latency.show && (
@@ -2033,6 +2052,7 @@ function ChannelStrip({
           />
         </Pop>
         <Pop open={pop === "leveler"} onClose={close} wide>
+          <FxPresets kind="leveler" strip={`ch:${ch.id}`} value={levelerOf(ch)} onApply={(leveler) => onPatch({ leveler })} />
           <LevelerPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(leveler) => onPatch({ leveler })} />
         </Pop>
       </div>
@@ -2324,6 +2344,7 @@ function BusStrip({
           {bus.compressor?.enabled ? `Comp ${bus.compressor.ratio}:1` : "Compresor"}
         </button>
         <Pop open={pop === "comp"} onClose={close} wide>
+          <FxPresets kind="compressor" strip={`bus:${bus.id}`} value={{ ...COMP_DEFAULT, ...(bus.compressor ?? {}) }} onApply={(compressor) => onPatch({ compressor })} />
           <CompressorPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
         </Pop>
         <FxSlots owner={`bus:${bus.id}`} plugins={bus.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
@@ -2336,6 +2357,7 @@ function BusStrip({
           {bus.maximizer?.enabled ? `${bus.maximizer.mode === "multi" ? "Multi" : "Max"} ${bus.maximizer.thresholdDb}` : "Maximizador"}
         </button>
         <Pop open={pop === "max"} onClose={close} wide>
+          <FxPresets kind="maximizer" strip={`bus:${bus.id}`} value={{ ...MAXIMIZER_DEFAULT, ...(bus.maximizer ?? {}) }} onApply={(maximizer) => onPatch({ maximizer })} />
           <MaximizerPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(maximizer) => onPatch({ maximizer })} />
         </Pop>
         {isNative && allOuts.includes("streaming") && (
@@ -2362,6 +2384,7 @@ function BusStrip({
           <InsertControls owner={bus} label={bus.name} inputs={inputs} outputs={outputs} onChange={(insert) => onPatch({ insert })} />
         </Pop>
         <Pop open={pop === "leveler"} onClose={close} wide>
+          <FxPresets kind="leveler" strip={`bus:${bus.id}`} value={levelerOf(bus)} onApply={(leveler) => onPatch({ leveler })} />
           <LevelerPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(leveler) => onPatch({ leveler })} />
         </Pop>
       </div>

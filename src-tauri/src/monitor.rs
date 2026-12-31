@@ -36,6 +36,59 @@ fn out_args(fps: u32) -> Vec<String> {
     v.into_iter().map(String::from).collect()
 }
 
+/// Tamaño de la imagen del retorno a ese ritmo.
+fn size(fps: u32) -> (usize, usize) {
+    if fps <= 1 { (320, 180) } else { (640, 360) }
+}
+
+/// La captura de la ventana, ya reducida por la tarjeta gráfica y solo a los
+/// fps que se van a ver: al procesador le llegan 9 veces menos puntos. None =
+/// esta fuente no es una captura así.
+fn por_grafica(args: &[String], fps: u32) -> Option<Vec<String>> {
+    let (w, h) = size(fps);
+    let mut hay = false;
+    let v = args
+        .iter()
+        .map(|a| {
+            let Some(rest) = a.strip_prefix("gfxcapture=") else { return a.clone() };
+            hay = true;
+            let propio = |k: &str| rest.split([':', ',']).find_map(|o| o.strip_prefix(k)).and_then(|n| n.parse::<u32>().ok());
+            let ritmo = match fps { 0 | 1 => 1, 2..=15 => 12, _ => propio("max_framerate=").unwrap_or(30).min(30) };
+            let mut s = rest.to_string();
+            if let Some(n) = propio("max_framerate=") {
+                s = s.replace(&format!("max_framerate={n}"), &format!("max_framerate={ritmo}:width={w}:height={h}:resize_mode=scale_aspect"));
+            }
+            if let Some(n) = propio("fps=") {
+                s = s.replace(&format!(",fps={n}"), &format!(",fps={ritmo}"));
+            }
+            format!("gfxcapture={s}")
+        })
+        .collect();
+    hay.then_some(v)
+}
+
+/// La imagen la monta OmniCaster (vídeo directo): se reduce aquí mismo, sin
+/// otro FFmpeg que reciba 1080p para tirar casi todo.
+fn montada(args: &[String], id: &str, stop: &AtomicBool, fps: u32) -> bool {
+    let Some(mut m) = args.iter().find_map(|a| crate::vrender::Mirilla::de(a, size(fps))) else { return false };
+    let cada = Duration::from_secs_f64(1.0 / match fps { 0 | 1 => 1.0, 2..=15 => 12.0, _ => 30.0 });
+    let (w, h) = size(fps);
+    while !stop.load(Ordering::SeqCst) && fps == RETURN_FPS.load(Ordering::Relaxed) {
+        let t = Instant::now();
+        // Aunque no cambie (una carátula) se manda una por segundo: sigue viva
+        if let Some((rgb, _)) = m.nuevo() {
+            let mut j = Vec::new();
+            if jpeg_encoder::Encoder::new(&mut j, 78).encode(&rgb, w as u16, h as u16, jpeg_encoder::ColorType::Rgb).is_ok() {
+                update(id, j);
+            }
+        } else if frames().lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|s| s.lock().unwrap_or_else(|e| e.into_inner()).at.is_some_and(|a| a.elapsed() > Duration::from_secs(1))) {
+            m.repite();
+        }
+        thread::sleep(cada.saturating_sub(t.elapsed()).max(Duration::from_millis(2)));
+    }
+    true
+}
+
 /// Avisa a quien ve el retorno seguido de que hay imagen nueva.
 static NEW_FRAME: Condvar = Condvar::new();
 
@@ -112,9 +165,19 @@ pub fn start(ffmpeg: &Path, input_args: Vec<String>, id: String) {
     tombstones().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     let ffmpeg = ffmpeg.to_path_buf();
     let _ = thread::Builder::new().name("miradio-monitor".into()).spawn(move || {
+        // Si la gráfica no sabe reducirla (FFmpeg o driver antiguos), como antes
+        let mut grafica = true;
         while !stop.load(Ordering::SeqCst) {
             let fps = RETURN_FPS.load(Ordering::Relaxed);
-            let spawn_err = run_once(&ffmpeg, &input_args, &id, &stop, fps);
+            if montada(&input_args, &id, &stop, fps) {
+                continue;
+            }
+            let ligera = if grafica { por_grafica(&input_args, fps) } else { None };
+            let antes = diags().lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|d| d.frames).unwrap_or(0);
+            let spawn_err = run_once(&ffmpeg, ligera.as_deref().unwrap_or(&input_args), &id, &stop, fps);
+            if ligera.is_some() && diags().lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|d| d.frames).unwrap_or(0) == antes {
+                grafica = false;
+            }
             // Se cambió el ritmo en Ajustes: vuelve ya con el nuevo.
             if !stop.load(Ordering::SeqCst) && fps != RETURN_FPS.load(Ordering::Relaxed) {
                 continue;
@@ -461,6 +524,15 @@ mod tests {
         assert_eq!(second, jpeg);
         assert_eq!(buf.len(), jpeg.len(), "quedo esperando al tercero");
         assert_eq!(take_first_jpeg(&mut buf), None);
+    }
+
+    #[test]
+    fn la_grafica_reduce_la_captura() {
+        let a: Vec<String> = ["-f", "lavfi", "-i", "gfxcapture=window_title='(?i)^OmniCaster Programa$':max_framerate=30:capture_cursor=0,hwdownload,format=bgra,format=yuv420p,fps=30"].map(String::from).to_vec();
+        assert_eq!(por_grafica(&a, 25).unwrap()[3], "gfxcapture=window_title='(?i)^OmniCaster Programa$':max_framerate=30:width=640:height=360:resize_mode=scale_aspect:capture_cursor=0,hwdownload,format=bgra,format=yuv420p,fps=30");
+        let uno = por_grafica(&a, 1).unwrap()[3].clone();
+        assert!(uno.contains("max_framerate=1:width=320:height=180:") && uno.ends_with(",fps=1"), "{uno}");
+        assert_eq!(por_grafica(&["-i".into(), "rtmp://x".into()], 25), None);
     }
 
     #[test]

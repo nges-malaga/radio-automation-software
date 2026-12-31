@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Block, Playlist, PlaylistRow } from "../types";
+import type { Block, ListActView, Playlist, PlaylistRow, SuggestView } from "../types";
+import type { PadAction } from "../actions";
 import { mediaRule, mediaTypeLabel } from "../mediaTypes";
 import { trackUrl } from "../api";
 import { IconUp, IconDown, IconX, IconPlus, IconNote, IconPlay, IconTag, IconWave, IconNext, IconGrip, IconCue } from "../icons";
 import { TrackDetailsModal } from "./TrackDetailsModal";
 import { ContextMenu } from "./ContextMenu";
+import { SuggestDock, type SuggestActions } from "./SuggestDock";
 import { beginDrag, registerDropZone } from "../dnd";
 import { IS_MANDO } from "../platform";
 
@@ -52,7 +54,19 @@ interface PlaylistZoneProps {
   pastVisible: number;
   /** Fila que sale de la lista cuando termine de sonar */
   leavingRow: number;
+  /** Acciones puestas entre las canciones */
+  acts?: ListActView[];
+  /** Las que se pueden poner */
+  actions?: PadAction[];
+  onAddAct?: (actionId: string, row: number) => void;
+  onMoveAct?: (uid: string, row: number) => void;
+  onRemoveAct?: (uid: string) => void;
+  /** Sugerencias del directo (solo en la lista en antena) */
+  suggest?: SuggestView;
+  onSuggest?: SuggestActions;
 }
+
+const NO_ACTS: ListActView[] = [];
 
 
 function fmtDur(secs: number): string {
@@ -96,6 +110,13 @@ export function PlaylistZone({
   loop = false,
   onToggleLoop,
   loopNote = "",
+  acts = NO_ACTS,
+  actions = [],
+  onAddAct,
+  onMoveAct,
+  onRemoveAct,
+  suggest,
+  onSuggest,
 }: PlaylistZoneProps) {
   const PAST_VISIBLE = Math.max(0, Math.round(pastVisible));
   const isAir = activeId === airId;
@@ -103,20 +124,23 @@ export function PlaylistZone({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(active?.name ?? "");
   // Soltar en la lista (con el puntero; ver dnd.ts): canciones, bloques y filas.
-  const dropRef = useRef({ onDropTrack, onDropBlock, onDropFiles, onReorder, count: rows.length });
-  dropRef.current = { onDropTrack, onDropBlock, onDropFiles, onReorder, count: rows.length };
+  const dropRef = useRef({ onDropTrack, onDropBlock, onDropFiles, onReorder, onAddAct, onMoveAct, count: rows.length });
+  dropRef.current = { onDropTrack, onDropBlock, onDropFiles, onReorder, onAddAct, onMoveAct, count: rows.length };
   useEffect(() => {
     const at = (el: HTMLElement, after: boolean) => {
       if (el.dataset.dropZone === "playlist-end") return dropRef.current.count;
       const i = Number(el.dataset.index ?? 0);
-      return after ? i + 1 : i;
+      // Sobre una acción: en su mismo hueco.
+      return after && !el.classList.contains("plact") ? i + 1 : i;
     };
     const zone = {
-      accepts: (p: { kind: string; blockId?: string }) => p.kind === "track" || p.kind === "row" || p.kind === "files" || (p.kind === "blockItem" && !!p.blockId),
+      accepts: (p: { kind: string; blockId?: string }) => p.kind === "track" || p.kind === "row" || p.kind === "action" || p.kind === "act" || p.kind === "files" || (p.kind === "blockItem" && !!p.blockId),
       drop: (p: import("../dnd").DragPayload, el: HTMLElement, pos: { after: boolean; copy: boolean }) => {
         const to = at(el, pos.after);
         const h = dropRef.current;
         if (p.kind === "track") h.onDropTrack(p.trackId, to);
+        else if (p.kind === "action") h.onAddAct?.(p.actionId, to);
+        else if (p.kind === "act") h.onMoveAct?.(p.uid, to);
         else if (p.kind === "blockItem") h.onDropBlock?.(p.blockId, to, pos.copy);
         else if (p.kind === "files") h.onDropFiles?.(p.paths, to);
         else if (p.kind === "row") {
@@ -132,6 +156,7 @@ export function PlaylistZone({
       b();
     };
   }, []);
+  const [actMenu, setActMenu] = useState<{ x: number; y: number; row: number } | null>(null);
   const [detailsId, setDetailsId] = useState("");
   const [ctx, setCtx] = useState<{ index: number; x: number; y: number } | null>(null);
   // Mando (iPad): sin clic derecho; el menú de la fila sale con una pulsación larga.
@@ -254,10 +279,28 @@ export function PlaylistZone({
   // se redibuja cada segundo (contador de la canción) y con listas largas
   // repintar todas las filas era trabajo continuo. Las acciones van por una
   // referencia para no depender de las funciones nuevas de cada render.
-  const L = useRef({ onPlayRow, onReorder, onRemove, onPreview, toggleBlock, togglePast, endPress });
-  L.current = { onPlayRow, onReorder, onRemove, onPreview, toggleBlock, togglePast, endPress };
+  const L = useRef({ onPlayRow, onReorder, onRemove, onPreview, onRemoveAct, toggleBlock, togglePast, endPress });
+  L.current = { onPlayRow, onReorder, onRemove, onPreview, onRemoveAct, toggleBlock, togglePast, endPress };
   const estKey = estStart.join("|");
   const autoKey = rows.filter((r) => autoIds.has(r.id)).map((r) => r.id).join("|");
+  /** Fila de una acción: se arrastra como las canciones, pero no cuenta como pista. */
+  const actRow = (a: ListActView, row: number) => (
+    <div
+      key={a.uid}
+      className={`plact ${playingRow >= 0 && row <= playingRow ? "plrow-past" : ""} ${a.problem ? "bad" : ""}`}
+      style={{ "--act": a.color } as React.CSSProperties}
+      data-drop-zone={row < rows.length ? "playlist-row" : "playlist-end"}
+      data-index={row}
+      onPointerDown={(e) => beginDrag(e, { kind: "act", uid: a.uid, label: a.name })}
+    >
+      <span className="plact-tag">ACCIÓN</span>
+      <b className="plact-name">{a.name}</b>
+      <span className="plact-info">{a.problem ? `No se lanzará: ${a.problem}` : a.holds ? "La lista espera a que termine" : "A la vez que la siguiente canción"}</span>
+      <button type="button" className="act-btn act-danger" data-no-drag onClick={() => L.current.onRemoveAct?.(a.uid)} aria-label={`Quitar la acción ${a.name} de la lista`} title="Quitar de la lista">
+        <IconX size={13} />
+      </button>
+    </div>
+  );
   const rowsView = useMemo(
     () => rows.map((r, i) => i < hiddenPast ? null : (
             <Fragment key={`${r.id}-${i}`}>
@@ -273,6 +316,7 @@ export function PlaylistZone({
                   : `${pastCut} ${pastCut === 1 ? "canción emitida oculta" : "canciones emitidas ocultas"} · ver`}
               </button>
             )}
+            {acts.filter((a) => a.row === i).map((a) => actRow(a, i))}
             <div
               data-row={i}
               className={`plrow ${i === playingRow ? "plrow-now" : ""} ${i === nextRow ? "plrow-next" : ""} ${i === leavingRow ? "plrow-leaving" : ""} ${playingRow >= 0 && i < playingRow ? "plrow-past" : ""} `}
@@ -494,7 +538,7 @@ export function PlaylistZone({
             </Fragment>
           )),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, playingRow, nextRow, leavingRow, estKey, autoKey, blocks, pend, blockMenu, blockPos, hiddenPast, pastCut, showAllPast],
+    [rows, playingRow, nextRow, leavingRow, estKey, autoKey, blocks, pend, blockMenu, blockPos, hiddenPast, pastCut, showAllPast, acts],
   );
 
   return (
@@ -557,6 +601,30 @@ export function PlaylistZone({
               title={loop ? "Bucle activado: al terminar, vuelve a empezar (clic para quitarlo)" : "Bucle: al terminar la lista, vuelve a empezar (como una rueda de programación)"}
             >
               ⟲ Bucle
+            </button>
+          )}
+          {suggest && onSuggest && (
+            <button
+              type="button"
+              className="ghost-btn"
+              title="Canciones que encajan con lo que se está hablando en el directo"
+              disabled={suggest.busy}
+              onClick={onSuggest.ask}
+            >
+              {suggest.busy ? "Buscando…" : "Sugerir"}
+            </button>
+          )}
+          {onAddAct && actions.length > 0 && rows.length > 0 && (
+            <button
+              type="button"
+              className="ghost-btn"
+              title={isAir && playingRow >= 0 ? "Poner una acción detrás de la canción que suena (luego se puede arrastrar)" : "Poner una acción al final de la lista (luego se puede arrastrar)"}
+              onClick={(e) => {
+                const b = e.currentTarget.getBoundingClientRect();
+                setActMenu({ x: b.left, y: b.bottom + 4, row: playingRow >= 0 ? playingRow + 1 : rows.length });
+              }}
+            >
+              + Acción
             </button>
           )}
           {rows.length > 0 && (
@@ -634,9 +702,12 @@ export function PlaylistZone({
       ) : (
         <div className="rows flex-1" ref={rowsRef} data-drop-zone="playlist-end">
           {rowsView}
+          {acts.filter((a) => a.row >= rows.length).map((a) => actRow(a, rows.length))}
           <div className="pl-end-drop" data-drop-zone="playlist-end" aria-hidden="true" />
         </div>
       )}
+
+      {suggest?.open && onSuggest && <SuggestDock view={suggest} on={onSuggest} />}
 
       {ctx && rows[ctx.index] && (
         <ContextMenu x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} className={IS_MANDO ? "ctx-mando" : ""}>
@@ -685,6 +756,18 @@ export function PlaylistZone({
             >
               <IconTag size={13} /> Editar metadatos
             </button>
+            {onAddAct && actions.length > 0 && (
+              <button
+                type="button"
+                className="ctx-item"
+                onClick={() => {
+                  setActMenu({ x: ctx.x, y: ctx.y, row: ctx.index + 1 });
+                  setCtx(null);
+                }}
+              >
+                <IconPlus size={13} /> Poner una acción detrás…
+              </button>
+            )}
             <div className="ctx-title">Añadir a una lista</div>
             <div className="ctx-blocks">
               {blocks.length === 0 && <span className="hint">No hay listas creadas.</span>}
@@ -718,6 +801,25 @@ export function PlaylistZone({
             >
               <IconX size={13} /> Quitar de la lista
             </button>
+        </ContextMenu>
+      )}
+
+      {actMenu && (
+        <ContextMenu x={actMenu.x} y={actMenu.y} onClose={() => setActMenu(null)} className={IS_MANDO ? "ctx-mando" : ""} title="Acción">
+          <div className="ctx-title">{actMenu.row >= rows.length ? "Al final de la lista" : `Detrás de «${rows[actMenu.row - 1]?.title ?? ""}»`}</div>
+          {actions.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              className="ctx-item"
+              onClick={() => {
+                onAddAct?.(a.id, actMenu.row);
+                setActMenu(null);
+              }}
+            >
+              <span className="plact-dot" style={{ background: a.color }} /> {a.name}
+            </button>
+          ))}
         </ContextMenu>
       )}
 

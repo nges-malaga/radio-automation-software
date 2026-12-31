@@ -304,6 +304,28 @@ export interface AiSettings {
   enrichAuto?: boolean;
   /** Interruptor general de la IA en este equipo (apagado de serie) */
   enabled?: boolean;
+  /** No buscar solas sugerencias para la playlist durante el directo */
+  suggestOff?: boolean;
+}
+
+/** Canción sugerida para el directo, según lo que se habla */
+export interface SuggestCard {
+  id: string;
+  title: string;
+  artist: string;
+  cover: string;
+  durationSecs: number;
+  reason: string;
+}
+export interface SuggestView {
+  open: boolean;
+  busy: boolean;
+  auto: boolean;
+  cards: SuggestCard[];
+  /** Por qué no hay ninguna */
+  note: string;
+  /** La que se está oyendo en cue */
+  cueId: string;
 }
 
 /** Propuesta de metadatos generada por la IA para una cancion. */
@@ -382,6 +404,29 @@ export interface Playlist {
   slots?: (string | null)[];
   /** Al terminar, vuelve a empezar (sin AutoDJ) */
   loop?: boolean;
+  /** Acciones entre las canciones (ver listActs.ts) */
+  acts?: ListAct[];
+}
+
+/** Acción en una lista de emisión */
+export interface ListAct {
+  uid: string;
+  actionId: string;
+  /** Va delante de esta posición de `trackIds` */
+  pos: number;
+  /** Pista que tiene justo delante, por si la lista cambia en otro equipo ("" = al principio) */
+  after: string;
+}
+/** Lo mismo, para pintarla: delante de la fila `row` */
+export interface ListActView {
+  uid: string;
+  name: string;
+  color: string;
+  row: number;
+  /** Para la música o suena ella: la lista espera a que termine */
+  holds: boolean;
+  /** Por qué no se podrá lanzar ("" = lista) */
+  problem: string;
 }
 
 export interface PlaylistRow {
@@ -704,8 +749,10 @@ export interface AvSyncSettings {
   micId: string;
   /** Lo medido (ms) */
   measuredMs: number;
-  /** Ajuste fino a mano (ms) */
+  /** Lo que tarda la imagen respecto al sonido de la webcam (ms): con una palmada o a mano */
   trimMs: number;
+  /** Cuándo se midió la imagen (ms de época); sin ella, la sincronía está a medias */
+  imageAt?: number;
   auto: boolean;
   everyMin: number;
   /** Última medida buena (ms de época) y su confianza 0..1 */
@@ -822,7 +869,10 @@ export interface VideoScreenSettings {
   autoTalk?: boolean;
   /** Cámara siempre puesta en el monitor de los locutores, se emita lo que se emita ("" = lo mismo que se emite) */
   monitorInputId?: string;
+  /** Canción que suena sobre la imagen del programa en LIVE: esquina, o "off" */
+  songCorner?: SongCorner;
 }
+export type SongCorner = "br" | "bl" | "tr" | "tl" | "off";
 
 export type IcecastCodec = "flac" | "aac" | "mp3" | "mp2" | "pcm";
 
@@ -1242,6 +1292,18 @@ export interface TalkSettings {
   protect?: string[];
   /** Recall Scope: más tiras que cambian con las escenas, además de micros y música */
   scope?: string[];
+  /** Preset de cada efecto que pone cada escena: escena → tira → efecto → id del preset (u "off" = apagado) */
+  sceneFx?: Record<TalkScene, Record<string, Partial<Record<FxKind, string>>>>;
+}
+
+/** Efectos propios de la consola con presets */
+export type FxKind = "gate" | "voice" | "leveler" | "compressor" | "maximizer";
+/** Preset guardado por el usuario: los ajustes enteros del efecto */
+export interface FxPreset {
+  id: string;
+  kind: FxKind;
+  name: string;
+  value: Record<string, unknown> & { enabled: boolean };
 }
 
 /** HABLAR activo (escena «on»). `opened` y `music` son de versiones sin escenas: lo que había antes. */
@@ -1313,6 +1375,8 @@ export interface Settings {
   videoScreen: VideoScreenSettings;
   /** Retraso de la mezcla en las emisiones de vídeo para que cuadre con la webcam */
   avSync?: AvSyncSettings | null;
+  /** Presets propios de los efectos de la consola */
+  fxPresets?: FxPreset[];
   /** Plugins VST3: carpetas extra y plugins ocultos en el selector */
   vst?: { extraFolders: string[]; hidden: string[] };
   /** Ancho del panel de musica (px); 0 = automatico */

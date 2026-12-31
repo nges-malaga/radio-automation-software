@@ -1,4 +1,5 @@
 import type { ConsoleScene, Settings, SceneStrip, TalkScene, TalkSettings } from "./types";
+import { withSceneFx } from "./fxPresets";
 
 /**
  * Escenas de la consola, como en una mesa digital. Hay dos fijas, las del
@@ -115,7 +116,7 @@ export function markScene(s: Settings, scene: TalkScene): Settings {
 /** Cambio de escena sin fundido (arranque). */
 export function recallNow(s: Settings, scene: TalkScene): Settings {
   const st = storeCurrent(s);
-  return markScene(withStrips(st, sceneTarget(st, scene)), scene);
+  return withSceneFx(markScene(withStrips(st, sceneTarget(st, scene)), scene), scene);
 }
 
 /** Cambia la atenuación y vuelve a calcular con ella la música de HABLAR ON. */
@@ -152,7 +153,9 @@ export function deleteScene(s: Settings, id: string): Settings {
   if (!t || id === "off" || id === "on" || id === "manual" || id === currentScene(s)) return s;
   const scenes = { ...(t.scenes ?? {}) };
   delete scenes[id];
-  return { ...s, talk: { ...t, scenes, sceneList: listOf(t).filter((x) => x.id !== id), protect: (t.protect ?? []).filter((x) => x !== id) } };
+  const sceneFx = { ...(t.sceneFx ?? {}) };
+  delete sceneFx[id];
+  return { ...s, talk: { ...t, scenes, sceneFx, sceneList: listOf(t).filter((x) => x.id !== id), protect: (t.protect ?? []).filter((x) => x !== id) } };
 }
 
 /** Proteger guarda antes lo que hay si es la activa: eso es lo que se protege. */

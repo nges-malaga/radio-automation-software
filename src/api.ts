@@ -160,6 +160,10 @@ export function aiPick(
 export function aiByTheme(recentIds: string[]): Promise<AiPick[]> {
   return invoke<AiPick[]>("ai_by_theme", { recentIds });
 }
+/** Sugerencias para el directo, con los subtítulos (CC) de la web de la emisora o la escucha de este equipo. */
+export function aiSuggestLive(req: { ccUrl: string; talk: [number, number][]; exclude: string[]; secs: number; last: string }): Promise<{ picks: AiPick[]; heard: string; same: boolean }> {
+  return invoke("ai_suggest_live", { req });
+}
 export interface AiListenStatus {
   active: boolean;
   text: string;

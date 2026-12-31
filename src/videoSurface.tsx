@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { CSSProperties, ReactElement } from "react";
 import { IS_LINUX, isVideoFile, ndiServer, playUrl, trackUrl } from "./api";
 import type { VideoCrop } from "./types";
+import type { SongCorner } from "./types";
 
 /** Lo que suena, para pintar su video (o su portada) sincronizado con el audio. */
 export interface VideoState {
@@ -29,6 +30,12 @@ export interface VideoState {
   captureFallback?: "program" | "none";
   /** Imagen del programa en directo: sale cuando no hay señal de vídeo */
   programImage?: string;
+  /** El título y la portada son los del programa en directo, no los de la canción */
+  programCard?: boolean;
+  /** Lo que suena es música (no un jingle ni una cuña) */
+  music?: boolean;
+  /** Canción que suena, en un rincón de la imagen del programa */
+  song?: { title: string; artist: string; cover: string; corner: Exclude<SongCorner, "off"> };
 }
 
 /**
@@ -121,7 +128,7 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
       if (!alive) return;
       const s = source();
       const key = s
-        ? `${s.trackId}|${s.capture ? 1 : 0}|${s.file}|${s.isVideo}|${s.audioMode}|${s.title}|${s.cover}|${s.logo}|${s.capture?.source ?? ""}|${s.capture?.deviceId ?? ""}|${JSON.stringify(s.capture?.crop ?? null)}|${s.mirror ?? false}|${s.programImage ?? ""}|${s.capture?.standby ?? false}`
+        ? `${s.trackId}|${s.capture ? 1 : 0}|${s.file}|${s.isVideo}|${s.audioMode}|${s.title}|${s.cover}|${s.logo}|${s.capture?.source ?? ""}|${s.capture?.deviceId ?? ""}|${JSON.stringify(s.capture?.crop ?? null)}|${s.mirror ?? false}|${s.programImage ?? ""}|${s.capture?.standby ?? false}|${JSON.stringify(s.song ?? null)}`
         : "";
       if (key !== shownKey.current) {
         shownKey.current = key;
@@ -346,12 +353,22 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
       />
     );
   }
+  const song = shown.song && (
+    <div className={`vs-ov vs-song vs-song-${shown.song.corner}`}>
+      {shown.song.cover ? <img className="vs-ov-cover" src={trackUrl({ file: shown.song.cover })} alt="" /> : <span className="vs-ov-cover vs-cover-empty" />}
+      <div className="vs-ov-text">
+        <span className="vs-ov-title">{shown.song.title}</span>
+        <span className="vs-ov-artist">{shown.song.artist || "Artista desconocido"}</span>
+      </div>
+    </div>
+  );
   if (captureShown) return <div className="vs-root vs-output vs-black">{captureEl}</div>;
   if (slateEl) {
     return (
       <div className="vs-root vs-black">
         {captureEl}
         {slateEl}
+        {song}
       </div>
     );
   }
@@ -398,18 +415,20 @@ export function VideoSurface({ source, output, canvasSafe = false }: Props) {
   }
 
   if (!output) return null;
-  if (shown.audioMode === "black") return <div className="vs-root vs-black">{captureEl}</div>;
+  if (shown.audioMode === "black") return <div className="vs-root vs-black">{captureEl}{song}</div>;
   if (shown.audioMode === "logo") {
     return (
       <div className="vs-root vs-black vs-center">
         {captureEl}
         {shown.logo ? <img className="vs-logo" src={trackUrl({ file: shown.logo })} alt="" /> : <div className="vs-station">{shown.stationName}</div>}
+        {song}
       </div>
     );
   }
   return (
     <div className="vs-root vs-audio">
       {captureEl}
+      {song}
       {shown.cover && <img className="vs-bg" src={trackUrl({ file: shown.cover })} alt="" />}
       <div className="vs-card">
         {shown.cover ? <img className="vs-cover" src={trackUrl({ file: shown.cover })} alt="" /> : <div className="vs-cover vs-cover-empty" />}

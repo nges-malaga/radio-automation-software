@@ -6,7 +6,7 @@ import { MandoPlaylist, type AirList } from "./Playlist";
 import { TalkButton, TalkEnable } from "../components/TalkButton";
 import { ActionPad, ActionsEditor } from "../components/Actions";
 import type { PadAction } from "../actions";
-import type { ActionRun, TalkScene } from "../types";
+import type { ListActView, SuggestView, ActionRun, TalkScene } from "../types";
 import { mandoPfl, startAudio, useMandoPfl } from "../mandoPfl";
 import { unmuteIos } from "./Listen";
 import { trackUrl, openMediaServer } from "../api";
@@ -31,6 +31,8 @@ type LiveSnap = {
   playingRow: number;
   nextRow: number;
   nextElsewhere: string;
+  acts?: ListActView[];
+  suggest?: SuggestView;
   autoIds: string[];
   estStart: string[];
   pastVisible: number;
@@ -262,6 +264,20 @@ export function MandoLive({ onOpenMixer, view = "live" }: { onOpenMixer: () => v
           onEditCuts={() => window.alert("Los cortes se editan en Studio.")}
           onToggleBlock={(trackId, blockId) => run("toggle-block", trackId, blockId)}
           onDropTrack={(trackId, at) => run("add", trackId, at)}
+          acts={snap.acts}
+          actions={snap.actions ?? []}
+          onAddAct={(id, row) => run("act-add", id, row)}
+          onMoveAct={(uid, row) => run("act-move", uid, row)}
+          onRemoveAct={(uid) => run("act-remove", uid)}
+          suggest={snap.suggest}
+          onSuggest={{
+            ask: () => run("sug", "ask"),
+            close: () => run("sug", "close"),
+            auto: (on) => run("sug", "auto", on),
+            cue: (id) => run("sug", "cue", id),
+            next: (id) => run("sug", "next", id),
+            drop: (id) => run("sug", "drop", id),
+          }}
         />
         {lib && <MandoLibrary onClose={() => setLib(false)} run={run} />}
         {pad && (

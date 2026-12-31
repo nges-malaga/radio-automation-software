@@ -176,6 +176,8 @@ export class NativePlayer {
   }
 
   async playAt(index: number): Promise<void> {
+    // Detrás de la lista que se acabe de mandar.
+    await this.ready;
     await this.cmd({ op: "playAt", index });
     await this.until((s) => s.playing && s.index === index, 4000);
   }
@@ -202,6 +204,7 @@ export class NativePlayer {
   }
 
   async next(): Promise<void> {
+    await this.ready;
     const from = this.state.index;
     await this.cmd({ op: "next" });
     await this.until((s) => s.index !== from && s.playing, 4000);

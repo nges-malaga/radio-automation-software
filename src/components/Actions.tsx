@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { trackUrl } from "../api";
 import { ACTION_COLORS, buttonImage, copyAction, newAction, newStep, STEP_NAMES, stepText, type PadAction } from "../actions";
 import { callMain } from "../bridge";
+import { beginDrag } from "../dnd";
 import { scenesOf } from "../talkScenes";
 import type { ActionRun, ActionStep, Settings, StudioAction } from "../types";
 import { Help } from "./Help";
@@ -12,11 +13,14 @@ export function ActionPad({
   run,
   onRun,
   onStop,
+  drag = false,
 }: {
   actions: PadAction[];
   run: ActionRun | null;
   onRun: (id: string) => void;
   onStop: () => void;
+  /** Se pueden arrastrar a la lista de emisión */
+  drag?: boolean;
 }) {
   const busy = !!run?.running;
   return (
@@ -33,6 +37,8 @@ export function ActionPad({
             style={{ "--act": a.color } as React.CSSProperties}
             disabled={busy && !on}
             aria-label={on ? `Detener ${a.name}` : a.name}
+            title={drag ? "Arrástrala a la lista para que se lance sola entre dos canciones" : undefined}
+            onPointerDown={drag ? (e) => beginDrag(e, { kind: "action", actionId: a.id, label: a.name }) : undefined}
             onClick={() => (on ? onStop() : onRun(a.id))}
           >
             {a.image && <img className="acx-img" src={trackUrl({ file: a.image })} alt="" draggable={false} onError={(e) => (e.currentTarget.style.display = "none")} />}

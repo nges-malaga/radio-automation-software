@@ -3,9 +3,10 @@
 //! La imagen de una webcam llega más tarde que la mezcla. El micro de la propia
 //! webcam (que nunca sale al aire) oye lo mismo que los micros del estudio, así
 //! que comparando lo que oye con la mezcla final se sabe cuánto se separan. La
-//! mezcla que va a RTMP/WHIP se retrasa eso más un ajuste fino (lo que tarda de
-//! más la imagen que el sonido de la webcam). El audio por SRT o Icecast, los
-//! auriculares y la FM no pasan por aquí.
+//! mezcla que va a RTMP/WHIP se retrasa eso más lo que tarda la imagen respecto
+//! a ese sonido: casi siempre es lo que más pesa (la medida de sonido puede ser
+//! hasta negativa) y se mide una vez, con una palmada ante la cámara. El audio
+//! por SRT o Icecast, los auriculares y la FM no pasan por aquí.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -348,6 +349,139 @@ pub async fn avsync_measure(mic_id: String, secs: u32) -> Result<Medida, String>
     .map_err(|e| e.to_string())?
 }
 
+// ------------------------------------------------------------ la palmada
+
+/// Fotogramas alrededor de una palmada, con lo que llega cada uno después de
+/// oírse en el micro de la webcam.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Palmada {
+    pub fotos: Vec<Foto>,
+    /// El que parece el del golpe
+    pub sugerida: usize,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Foto {
+    pub ms: f64,
+    /// data:image/jpeg
+    pub img: String,
+}
+
+const BLOQUE: usize = 40; // 5 ms a 8 kHz
+/// Muestra donde empieza el primer golpe seco: 20 dB de golpe sobre lo de antes.
+fn golpe(x: &[f32]) -> Option<usize> {
+    let e: Vec<f64> = x
+        .chunks_exact(BLOQUE)
+        .scan(0.0f32, |ant, c| {
+            Some(c.iter().map(|v| { let d = *v - *ant; *ant = *v; (d as f64).powi(2) }).sum::<f64>() / BLOQUE as f64)
+        })
+        .collect();
+    (60..e.len()).find_map(|i| {
+        let mut antes = e[i - 60..i - 1].to_vec();
+        antes.sort_by(f64::total_cmp);
+        // Por encima del fondo y también de lo más fuerte que acaba de sonar (una voz)
+        if e[i] < 1e-5 || e[i] < antes[antes.len() / 2] * 100.0 || e[i] < antes[antes.len() - 3] * 12.0 {
+            return None;
+        }
+        // Principio exacto dentro del bloque
+        let pico = x[i * BLOQUE..(i + 1) * BLOQUE].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        (i * BLOQUE..(i + 1) * BLOQUE).find(|k| x[*k].abs() > pico * 0.3)
+    })
+}
+
+/// Las manos corren y se paran en seco al juntarse: el último fotograma antes de la mayor frenada.
+fn frenada(mov: &[f64]) -> usize {
+    (1..mov.len()).max_by(|a, b| (mov[a - 1] - mov[*a]).total_cmp(&(mov[b - 1] - mov[*b]))).map(|k| k - 1).unwrap_or(0)
+}
+
+fn mueve(a: &[u8], b: &[u8]) -> f64 {
+    a.iter().zip(b).step_by(4).map(|(x, y)| (*x as f64 - *y as f64).abs()).filter(|d| *d > 12.0).sum::<f64>() / a.len().max(1) as f64
+}
+
+const ANTES_S: f64 = 0.1;
+const DESPUES_S: f64 = 1.0;
+
+fn palmada(mic: &str, tope: Duration) -> Result<Palmada, String> {
+    if mic.trim().is_empty() {
+        return Err("Elige antes el micrófono de la webcam".into());
+    }
+    let base = Instant::now();
+    let web: Arc<Mutex<Option<Oido>>> = Arc::default();
+    let (w, failed) = (web.clone(), Arc::new(AtomicBool::new(false)));
+    let (_abierta, rate) = crate::engine::open_reference(mic, move |frames: &[f32], ch: usize| {
+        let ahora = Instant::now();
+        if let Some(o) = w.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            o.mete(frames.chunks_exact(ch.max(1)).map(|f| f.iter().sum::<f32>() / f.len() as f32), ahora);
+        }
+    }, failed.clone())?;
+    *web.lock().unwrap_or_else(|e| e.into_inner()) = Some(Oido::new(rate as f64));
+    let mut mirilla = crate::vrender::Mirilla::abre();
+    let mut fotos: VecDeque<(f64, Vec<u8>)> = VecDeque::new();
+    let (mut camara, mut oyo, mut cuando, mut miro) = (false, false, None::<f64>, 0.0);
+    while base.elapsed() < tope {
+        std::thread::sleep(Duration::from_millis(3));
+        if failed.load(Ordering::SeqCst) {
+            return Err("Se ha perdido la conexión con el micrófono de la webcam".into());
+        }
+        let t = base.elapsed().as_secs_f64();
+        if let Some((f, cam)) = mirilla.nuevo() {
+            if cam {
+                camara = true;
+                fotos.push_back((t, f));
+            }
+            while fotos.front().map(|f| t - f.0 > 4.0).unwrap_or(false) {
+                fotos.pop_front();
+            }
+        }
+        if let Some(g) = cuando {
+            if t > g + DESPUES_S {
+                break;
+            }
+        } else if t - miro > 0.1 {
+            miro = t;
+            // El clic del ratón al pulsar el botón no cuenta
+            if let Some(o) = web.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                oyo |= o.sig.iter().any(|v| v.abs() > 1e-4);
+                let (n, desde) = ((1.5 * R8) as usize, t - 1.6);
+                if desde > 0.8 {
+                    if let Some(k) = o.tramo(base, desde, n).and_then(|x| golpe(&x)) {
+                        cuando = Some(desde + k as f64 / R8);
+                    }
+                }
+            }
+        }
+    }
+    let Some(g) = cuando else {
+        return Err(if !oyo {
+            "El micrófono de la webcam no da señal: mira que no esté silenciado en el sistema"
+        } else {
+            "No he oído la palmada: dala fuerte, cerca de la webcam y sin hablar"
+        }.into());
+    };
+    if !camara {
+        return Err("La webcam no está en PGM: ponla (con AUTO, abre HABLAR), enciende la emisión de vídeo y repite".into());
+    }
+    let v: Vec<&(f64, Vec<u8>)> = fotos.iter().filter(|f| f.0 >= g - ANTES_S && f.0 <= g + DESPUES_S).collect();
+    if v.len() < 6 {
+        return Err("Llegan muy pocas imágenes de la webcam: mira la carga del equipo y repite".into());
+    }
+    let mov: Vec<f64> = (0..v.len()).map(|i| if i == 0 { 0.0 } else { mueve(&v[i - 1].1, &v[i].1) }).collect();
+    let (tw, th) = (crate::vrender::Mirilla::W as u16, crate::vrender::Mirilla::H as u16);
+    let mut out = Vec::new();
+    for (t, f) in &v {
+        let mut j = Vec::new();
+        jpeg_encoder::Encoder::new(&mut j, 72).encode(f, tw, th, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
+        out.push(Foto { ms: (t - g) * 1000.0, img: format!("data:image/jpeg;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &j)) });
+    }
+    Ok(Palmada { sugerida: frenada(&mov), fotos: out })
+}
+
+/// Espera una palmada ante la cámara y devuelve las imágenes de ese momento.
+#[tauri::command]
+pub async fn avsync_palmada(mic_id: String) -> Result<Palmada, String> {
+    tauri::async_runtime::spawn_blocking(move || palmada(&mic_id, Duration::from_secs(15))).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +540,31 @@ mod tests {
             let m = desfase(&mezcla, &web, -300.0, 1500.0).unwrap();
             assert!((m.ms - ms).abs() < 2.0 && m.confianza >= 0.25, "{ms}: {m:?}");
         }
+    }
+
+    #[test]
+    fn la_palmada_se_distingue_de_la_voz() {
+        let n = (1.5 * R8) as usize;
+        for k in 0..20u64 {
+            let mut x: Vec<f32> = sala(&voz(n, 40 + k), 0, 0.002, k + 1).iter().map(|v| v * 0.5).collect();
+            assert_eq!(golpe(&x), None, "voz {k}");
+            let mut r = Azar(k + 9);
+            // Golpe en silencio (se ha callado para darlo)
+            for v in x.iter_mut().skip(4000) {
+                *v = (0.002 * r.n()) as f32;
+            }
+            for i in 0..400 {
+                x[9000 + i] += (0.7 * r.n() * (-(i as f64) / 60.0).exp()) as f32;
+            }
+            let g = golpe(&x).unwrap() as i64;
+            assert!((g - 9000).abs() <= 16, "{k}: {g}");
+        }
+    }
+
+    #[test]
+    fn la_frenada_es_el_momento_del_golpe() {
+        assert_eq!(frenada(&[0.0, 0.1, 0.6, 1.4, 2.2, 0.3, 0.9, 0.7, 0.1]), 4);
+        assert_eq!(frenada(&[]), 0);
     }
 
     #[test]

@@ -74,7 +74,7 @@ export function outroDe(t: Track): number {
 }
 
 /** Cuándo entra la siguiente (s del archivo): el segue, el fade out o el crossfade del final. */
-function pasoDe(t: Track, crossfade: number): number {
+export function pasoDe(t: Track, crossfade: number): number {
   return puntoSalida(t) || Math.max(0, (t.trimEnd ?? t.durationSecs) - Math.max(0, crossfade));
 }
 

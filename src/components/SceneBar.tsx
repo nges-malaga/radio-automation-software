@@ -5,6 +5,7 @@ import { Help } from "./Help";
 const HELP = [
   "Una escena recuerda el volumen (fader) y el MUTE de los canales del Recall Scope. Puedes crear las que quieras.",
   "Elige una en la lista y pulsa RECALL para llamarla: la consola pasa a esos niveles con fundido.",
+  "También puede poner un preset en los efectos de cualquier canal o bus: se elige dentro de cada efecto, en «Escenas».",
   "Lo que muevas se guarda solo en la escena activa, salvo que esté protegida.",
   "HABLAR OFF y HABLAR ON son las del botón HABLAR: al pulsarlo se pasa de una a otra. HABLAR ON siempre abre sus micros. MANUAL deshabilita el botón: la mezcla se lleva a mano.",
 ];

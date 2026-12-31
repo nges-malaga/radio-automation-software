@@ -305,6 +305,109 @@ pub async fn ai_by_theme(state: State<'_, AppState>, recent_ids: Vec<String>) ->
     .map_err(|e| format!("La búsqueda se detuvo: {e}"))?
 }
 
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SuggestRequest {
+    /// Web de la emisora que transcribe el directo para los subtítulos (vacío = no hay)
+    pub cc_url: String,
+    /// Ratos con HABLAR abierto (ms de época): fuera de ellos lo que se oye es música
+    pub talk: Vec<(f64, f64)>,
+    pub exclude: Vec<String>,
+    /// Cuánto se mira hacia atrás
+    pub secs: u64,
+    /// Lo que se oyó en la búsqueda anterior: si no hay nada nuevo no se repite
+    pub last: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestions {
+    pub picks: Vec<Pick>,
+    pub heard: String,
+    /// No se ha dicho nada nuevo desde `last`
+    pub same: bool,
+}
+
+/// Lo dicho por los locutores: las frases que caen en los ratos de HABLAR (con
+/// margen: el directo va unos segundos por detrás).
+fn spoken(v: &Value, talk: &[(f64, f64)]) -> String {
+    let items = v.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    let all: Vec<String> = items
+        .iter()
+        .filter(|p| {
+            let (a, b) = (num(p, "start"), num(p, "end"));
+            talk.is_empty() || talk.iter().any(|(x, y)| b > x - 3_000.0 && a < y + 15_000.0)
+        })
+        .filter_map(|p| p.get("text").and_then(Value::as_str))
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let all = all.join(" ");
+    let n = all.chars().count();
+    all.chars().skip(n.saturating_sub(2500)).collect()
+}
+
+/// Los subtítulos del directo. Vacío si no hay o no contesta: se sigue con la escucha de este equipo.
+fn captions(url: &str, secs: u64, talk: &[(f64, f64)]) -> String {
+    let base = url.trim().trim_end_matches('/');
+    if !base.starts_with("https://") && !base.starts_with("http://") {
+        return String::new();
+    }
+    let to = now() * 1000 + 5_000;
+    let from = to - secs.clamp(60, 840) * 1000;
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(10))
+        .user_agent(concat!("OmniCaster/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .get(&format!("{base}/api/captions?from={from}&to={to}"))
+        .call()
+        .ok()
+        .and_then(|r| r.into_string().ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|v| spoken(&v, talk))
+        .unwrap_or_default()
+}
+
+/// Sugerencias para la playlist del directo: canciones de la biblioteca cuya
+/// letra trata de lo que se está hablando.
+#[tauri::command]
+pub async fn ai_suggest_live(state: State<'_, AppState>, req: SuggestRequest) -> Result<Suggestions, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut heard = captions(&req.cc_url, req.secs, &req.talk);
+        if heard.is_empty() {
+            heard = transcript_text(req.secs);
+        }
+        // Un «buenos días» no da para buscar
+        if heard.chars().filter(|c| c.is_alphabetic()).count() < 40 {
+            return Ok(Suggestions { same: heard == req.last, heard, picks: Vec::new() });
+        }
+        if heard == req.last {
+            return Ok(Suggestions { heard, same: true, picks: Vec::new() });
+        }
+        if crate::cloud::read_join(&data_dir).is_none() {
+            return Err("Las sugerencias las busca OmniCaster Cloud: conecta este equipo en Ajustes › Maestro".to_string());
+        }
+        let themes = theme_songs(&data_dir, &heard, &req.exclude, 16)?;
+        let lib = playable(&data_dir);
+        let known: HashMap<&str, &Track> = lib.iter().map(|t| (t.id.as_str(), t)).collect();
+        let out: HashSet<&str> = req.exclude.iter().map(String::as_str).collect();
+        let picks = themes
+            .iter()
+            .filter(|h| !out.contains(h.id.as_str()))
+            .filter_map(|h| {
+                let t = known.get(h.id.as_str())?;
+                let reason = if h.line.is_empty() { h.about.clone() } else { format!("«{}»", h.line) };
+                Some(Pick { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), duration_secs: t.duration_secs, reason })
+            })
+            .take(9)
+            .collect();
+        Ok(Suggestions { picks, heard, same: false })
+    })
+    .await
+    .map_err(|e| format!("La búsqueda se detuvo: {e}"))?
+}
+
 fn pick(data_dir: &Path, ai: &AiSettings, req: &PickRequest) -> Result<PickReply, String> {
     let lib = playable(data_dir);
     if lib.is_empty() {
@@ -682,6 +785,15 @@ mod tests {
     fn without_cloud_there_are_no_themes() {
         let dir = std::env::temp_dir().join("oc-test-sin-maestro");
         assert_eq!(theme_songs(&dir, "hablando de perdonar", &[], 5), Ok(vec![]));
+    }
+
+    #[test]
+    fn de_los_subtitulos_solo_lo_dicho_con_los_micros_abiertos() {
+        let v: Value = serde_json::from_str(r#"{"items":[{"start":1000,"end":4000,"text":"letra de la canción"},{"start":100000,"end":103000,"text":" Hoy hablamos de perdonar "},{"start":112000,"end":115000,"text":"a un padre."},{"start":200000,"end":203000,"text":"otra letra"}]}"#).unwrap();
+        assert_eq!(spoken(&v, &[(99_000.0, 105_000.0)]), "Hoy hablamos de perdonar a un padre.");
+        assert!(spoken(&v, &[]).starts_with("letra") && spoken(&v, &[]).ends_with("otra letra"));
+        assert_eq!(spoken(&Value::Null, &[]), "");
+        assert_eq!(captions("ngradio.es", 300, &[]), "");
     }
 
     #[test]

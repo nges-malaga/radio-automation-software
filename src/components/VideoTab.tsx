@@ -1,4 +1,5 @@
 import type {
+  SongCorner,
   NdiProbe,
   Settings,
   StreamStatus,
@@ -250,6 +251,18 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             <option value="cover">Carátula y metadatos</option>
             <option value="logo">Logo de la emisora</option>
             <option value="black">Negro</option>
+          </select>
+        </label>
+        <label className="field">
+          <span className="field-label">
+            Canción sobre el programa <Help>Con un programa en LIVE, la música que suena sale con su carátula en un rincón de la cartela o la portada del programa. Elige el rincón que no tape nada.</Help>
+          </span>
+          <select value={vs.songCorner ?? "br"} onChange={(e) => setVs({ songCorner: e.target.value as SongCorner })}>
+            <option value="br">Abajo a la derecha</option>
+            <option value="bl">Abajo a la izquierda</option>
+            <option value="tr">Arriba a la derecha</option>
+            <option value="tl">Arriba a la izquierda</option>
+            <option value="off">No mostrar</option>
           </select>
         </label>
       </fieldset>
@@ -549,7 +562,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
             <Help>
               {[
                 "Fluidez de la imagen RETORNO · STREAMING del panel principal. La emisión no cambia.",
-                "Fluido: los mismos fps que la emisión (30 como mucho). Si el equipo va justo, baja a 12 o a 1.",
+                "Fluido: los mismos fps que la emisión (30 como mucho). Si el equipo va justo, baja a 12 o a 1. La reduce la tarjeta gráfica.",
                 "Hace falta tener marcado «Monitorado de salida» en la salida, en Ajustes › Streaming. El cambio se nota en un par de segundos.",
               ]}
             </Help>

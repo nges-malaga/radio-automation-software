@@ -459,11 +459,8 @@ pub fn stream_start(
     // Con vídeo directo la ventana solo se captura si enseña una cámara de este equipo.
     crate::vrender::configure(
         settings.video.direct,
-        if settings.video.direct {
-            program_video_input_args(30, settings.video_screen.monitor, gfxcapture, ddagrab).ok()
-        } else {
-            None
-        },
+        // (sin vídeo directo, solo para medir lo que tarda la imagen de la webcam)
+        program_video_input_args(30, settings.video_screen.monitor, gfxcapture, ddagrab).ok(),
     );
 
     if want_audio {
