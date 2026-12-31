@@ -24,6 +24,8 @@ interface Stats {
   cores: number[];
   nets: NetIf[];
   procs: Proc[];
+  others?: Proc[];
+  othersCpu?: number;
   diskFree: number;
   diskTotal: number;
   gpu?: { name: string; util: number; encoder: number; decoder: number; memUsed: number; memTotal: number };
@@ -167,6 +169,26 @@ export function SysMonitor() {
               {s.appCpu.toFixed(1)}% · {mb(s.appMem)}
             </b>
           </div>
+          {(s.others?.length ?? 0) > 0 && (
+            <>
+              <div className="sm-head">Otros programas</div>
+              {s.others!.map((p) => (
+                <div className="sm-line" key={p.name}>
+                  <span title={p.name}>
+                    {p.name}
+                    {p.count > 1 ? ` (${p.count})` : ""}
+                  </span>
+                  <b>
+                    {p.cpu.toFixed(1)}% · {mb(p.mem)}
+                  </b>
+                </div>
+              ))}
+              <div className="sm-line sm-total">
+                <span>Total de otros programas</span>
+                <b>{(s.othersCpu ?? 0).toFixed(1)}%</b>
+              </div>
+            </>
+          )}
           {s.diskTotal > 0 && (
             <div className="sm-line">
               <span>Disco de datos libre</span>

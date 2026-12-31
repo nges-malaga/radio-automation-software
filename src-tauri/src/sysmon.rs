@@ -2,6 +2,7 @@
 //! solo cuando se pide el detalle, núcleos, procesos de OmniCaster (WebView,
 //! FFmpeg…) y disco. Cada consulta refresca lo justo: muy poco coste.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -64,6 +65,10 @@ pub struct Stats {
     cores: Vec<f32>,
     nets: Vec<NetIf>,
     procs: Vec<Proc>,
+    /// Los programas ajenos a OmniCaster que más procesador gastan
+    others: Vec<Proc>,
+    /// Lo que gastan todos los programas ajenos juntos
+    others_cpu: f32,
     disk_free: u64,
     disk_total: u64,
     /// Tarjeta gráfica (None = no hay o no se puede medir)
@@ -76,13 +81,31 @@ fn is_loopback(name: &str) -> bool {
     n == "lo" || n.contains("loopback")
 }
 
+/// Windows enseña cada tarjeta de red varias veces, una por filtro («Ethernet
+/// 2-WFP Native MAC Layer LightWeight Filter-0000»), con el mismo tráfico.
+fn is_filter_copy(name: &str, all: &[String]) -> bool {
+    let numbered = name.rsplit_once('-').is_some_and(|(_, n)| n.len() == 4 && n.bytes().all(|b| b.is_ascii_digit()));
+    numbered && all.iter().any(|b| b.len() < name.len() && name.strip_prefix(b.as_str()).is_some_and(|r| r.starts_with('-')))
+}
+
+/// Parte de la interfaz según el tipo de proceso de WebView2 (`--type=`).
+fn webview_part(cmd: &[std::ffi::OsString]) -> &'static str {
+    let kind = cmd.iter().find_map(|a| a.to_str()?.strip_prefix("--type=").map(str::to_string)).unwrap_or_default();
+    match kind.as_str() {
+        "renderer" => "Interfaz: ventanas",
+        "gpu-process" => "Interfaz: dibujo en pantalla",
+        "utility" => "Interfaz: red, audio y vídeo",
+        _ => "Interfaz (WebView)",
+    }
+}
+
 /// Grupo al que se suma un proceso hijo de OmniCaster.
-fn group_of(name: &str) -> &'static str {
+fn group_of(name: &str, cmd: &[std::ffi::OsString]) -> &'static str {
     let n = name.to_ascii_lowercase();
     if n.contains("ffmpeg") {
         "FFmpeg (emisión y vídeo)"
     } else if n.contains("webview") || n.contains("webkit") {
-        "Interfaz (WebView)"
+        webview_part(cmd)
     } else {
         "Otros procesos de OmniCaster"
     }
@@ -113,8 +136,9 @@ pub fn compute(app: &tauri::AppHandle, mon: &SysMon, detail: bool) -> Stats {
     nets.refresh(true);
     let dt = last_net.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
     *last_net = Some(Instant::now());
+    let names: Vec<String> = nets.list().keys().cloned().collect();
     for (name, data) in nets.list() {
-        if is_loopback(name) {
+        if is_loopback(name) || is_filter_copy(name, &names) {
             continue;
         }
         let (rx, tx) = if dt > 0.05 {
@@ -134,7 +158,8 @@ pub fn compute(app: &tauri::AppHandle, mon: &SysMon, detail: bool) -> Stats {
     let me = Pid::from_u32(std::process::id());
     let kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
     if detail {
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        // La orden de arranque dice qué parte de la interfaz es (se lee una vez)
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind.with_cmd(sysinfo::UpdateKind::OnlyIfNotSet));
     } else {
         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[me]), false, kind);
     }
@@ -147,6 +172,7 @@ pub fn compute(app: &tauri::AppHandle, mon: &SysMon, detail: bool) -> Stats {
     if detail {
         // Descendientes (WebView, FFmpeg…): se sube por los padres hasta OmniCaster.
         let procs = sys.processes();
+        let mut others: HashMap<String, Proc> = HashMap::new();
         for (pid, p) in procs {
             if *pid == me {
                 continue;
@@ -165,11 +191,24 @@ pub fn compute(app: &tauri::AppHandle, mon: &SysMon, detail: bool) -> Stats {
                 }
                 cur = procs.get(&pp).and_then(|x| x.parent());
             }
-            if !ours {
+            // En Linux los hilos salen como procesos: ya van sumados en el suyo
+            if p.thread_kind().is_some() {
                 continue;
             }
-            let name = group_of(&p.name().to_string_lossy());
             let cpu = p.cpu_usage() / ncpu;
+            if !ours {
+                // El 0 de Windows es el tiempo libre, no un programa
+                if pid.as_u32() != 0 {
+                    let name = p.name().to_string_lossy().into_owned();
+                    let o = others.entry(name.clone()).or_insert(Proc { name, cpu: 0.0, mem: 0, count: 0 });
+                    o.cpu += cpu;
+                    o.mem += p.memory();
+                    o.count += 1;
+                    s.others_cpu += cpu;
+                }
+                continue;
+            }
+            let name = group_of(&p.name().to_string_lossy(), p.cmd());
             match groups.iter_mut().find(|g| g.name == name) {
                 Some(g) => {
                     g.cpu += cpu;
@@ -181,6 +220,9 @@ pub fn compute(app: &tauri::AppHandle, mon: &SysMon, detail: bool) -> Stats {
             s.app_cpu += cpu;
             s.app_mem += p.memory();
         }
+        s.others = others.into_values().filter(|o| o.cpu >= 0.5).collect();
+        s.others.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+        s.others.truncate(5);
         s.cores = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
         // Disco donde están los datos (biblioteca, copias…)
         if let Ok(dir) = app.path().app_data_dir() {
@@ -199,4 +241,27 @@ pub fn compute(app: &tauri::AppHandle, mon: &SysMon, detail: bool) -> Stats {
     groups.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
     s.procs = groups;
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_each_network_card_once() {
+        let all: Vec<String> = ["Ethernet 2", "Ethernet 2-WFP Native MAC Layer LightWeight Filter-0000", "Ethernet 2-QoS Packet Scheduler-0000", "Wi-Fi", "Ethernet"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let left: Vec<&str> = all.iter().filter(|n| !is_filter_copy(n, &all)).map(|s| s.as_str()).collect();
+        assert_eq!(left, ["Ethernet 2", "Wi-Fi", "Ethernet"]);
+    }
+
+    #[test]
+    fn splits_the_interface() {
+        let part = |a: &str| webview_part(&["msedgewebview2.exe".into(), a.into()]);
+        assert_eq!(part("--type=renderer"), "Interfaz: ventanas");
+        assert_eq!(part("--type=gpu-process"), "Interfaz: dibujo en pantalla");
+        assert_eq!(part("--embedded-browser-webview=1"), "Interfaz (WebView)");
+    }
 }
