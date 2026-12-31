@@ -39,16 +39,26 @@ export function VuMeter({ mixer, source = "master", buses = [], monitorBusId = "
   const dbRef = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
+    // Los números, 5 veces por segundo (el máximo de ese rato): a 25 no se
+    // leían y cada cambio de texto recolocaba la ventana entera.
+    const top = [-60, -60];
+    let numbers = 0;
     const paint = (k: number, level: number, peak: number, db: number) => {
       setStyle(fillRef.current[k], "transform", `scaleY(${level.toFixed(3)})`);
       setStyle(peakRef.current[k], "transform", `translateY(${((1 - peak) * 100).toFixed(1)}%)`);
-      setText(dbRef.current[k], fmtDb(db));
+      top[k] = Math.max(top[k], db);
+      if (numbers < 200) return;
+      setText(dbRef.current[k], fmtDb(top[k]));
+      top[k] = -60;
     };
+    numbers = 200;
     paint(0, 0, 0, -60);
     paint(1, 0, 0, -60);
+    numbers = 0;
     if (!mixer) return;
     const s = { l: 0, r: 0, hl: 0, hr: 0 };
     return onMeterTick((_, dt) => {
+      numbers += dt;
       const f = dt / 33;
       const step = (cur: number, raw: number) =>
         raw > cur ? cur + (raw - cur) * (1 - Math.pow(0.45, f)) : Math.max(raw, cur * Math.pow(0.86, f));
@@ -60,6 +70,7 @@ export function VuMeter({ mixer, source = "master", buses = [], monitorBusId = "
       s.hr = Math.max(s.r, s.hr - 0.006 * f);
       paint(0, s.l, s.hl, next.left?.db ?? next.db);
       paint(1, s.r, s.hr, next.right?.db ?? next.db);
+      if (numbers >= 200) numbers = 0;
     });
   }, [mixer, source]);
 
