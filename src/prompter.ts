@@ -71,8 +71,9 @@ export const PROMPTER_DEFAULT: PrompterState = {
   rev: 0,
 };
 
-/** Cuánto está cada nota, y cuánto se queda la última al abrir los micros. */
-export const NOTE_MS = 20_000;
+/** Cuánto está cada nota: lo que se tarda en leerla (de 5 a 9 segundos). */
+export const noteMs = (texto: string) => Math.min(9000, Math.max(5000, 2500 + texto.length * 40));
+/** Cuánto se queda fija al terminar la canción o al abrir los micros. */
 export const NOTE_HOLD_MS = 15_000;
 
 export const SPEED_MIN = 0.1;

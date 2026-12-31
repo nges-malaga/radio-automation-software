@@ -79,7 +79,7 @@ function NowPlaying({ card, lyrics, notes, onAir }: { card: boolean; lyrics: boo
     return () => window.clearTimeout(t);
   }, [lyrics]);
   // (las notas siguen aunque la canción acabe: puede que se esté hablando de ella)
-  const apuntes = <OnAirNotes id={song?.id ?? ""} next={song?.next ?? ""} title={song?.title ?? ""} onAir={onAir} show={notes && allowed && (!!song || onAir)} />;
+  const apuntes = <OnAirNotes id={song?.id ?? ""} next={song?.next ?? ""} title={song?.title ?? ""} onAir={onAir} show={notes && allowed} />;
   if (!song) return <>{apuntes}</>;
   return (
     <>
