@@ -1455,6 +1455,27 @@ fn guarda_config(sh: &Shared, join: &crate::cloud::JoinFile, conf: &mut Conf) {
     }
 }
 
+/// Letra en español de una canción, para el monitor de los locutores. `traduce`:
+/// si falta la traducción, la nube la hace y la guarda.
+#[tauri::command]
+pub async fn cloud_letra(state: State<'_, AppState>, id: String, traduce: bool) -> Result<Option<Value>, String> {
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(join) = crate::cloud::read_join(&dir) else { return Ok(None) };
+        let url = format!("{}/v1/station/songs/letra-es", join.api);
+        let ag = ureq::AgentBuilder::new().timeout(Duration::from_secs(if traduce { 90 } else { 15 })).build();
+        let r = if traduce { ag.post(&url) } else { ag.get(&url) }.query("id", &id).set("Authorization", &format!("Bearer {}", join.token)).call();
+        match r {
+            Ok(r) => body_json(r).map(Some),
+            // Una nube anterior no la tiene
+            Err(ureq::Error::Status(403 | 404 | 405, _)) => Ok(None),
+            Err(e) => Err(net_err(e)),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigDe {

@@ -52,7 +52,7 @@ import {
 } from "./api";
 import { mergeTracks as mergeTracksApi } from "./api";
 import { ContextMenu } from "./components/ContextMenu";
-import { PROMPTER_DEFAULT, prompterReduce, type PrompterAction, type PrompterState } from "./prompter";
+import { PROMPTER_DEFAULT, prompterReduce, type LocutorSong, type PrompterAction, type PrompterState } from "./prompter";
 import { PrompterControl } from "./components/PrompterControl";
 import type { MonitorDiagData } from "./api";
 import type {
@@ -5269,6 +5269,40 @@ export default function App() {
     };
   }, [screenOn, parkedOut, videoScreen.monitor, videoSource, showToast, directVideo, localCam]);
 
+  // Canción y letra para los locutores. La ventana de programa es a la vez su
+  // monitor si no hay cámara fija: cuando FFmpeg la captura (sin vídeo directo,
+  // o con una cámara de este equipo) saldría al aire, así que no se manda.
+  const monitorSeEmite = !ownMonitor && programUsed && (!directVideo || localCam);
+  const songOnMonitor = videoScreen.enabled && !monitorSeEmite && (prompter.song || prompter.lyrics);
+  useEffect(() => {
+    if (!songOnMonitor) return;
+    const send = () => {
+      const lr = liveRunRef.current;
+      const row = playingRowRef.current >= 0 ? rowsRef.current[playingRowRef.current] : undefined;
+      const t = row ? tracksRef.current.find((x) => x.id === row.id) : undefined;
+      if (!lr && !t) return;
+      // Sin cámara puesta, la pantalla ya enseña la portada y el título en grande.
+      const st = ownMonitor ? null : videoSource();
+      const entera = !!st && (!st.capture || st.capture.standby) && !st.isVideo && !st.programImage && st.audioMode === "cover";
+      const song: LocutorSong = lr
+        ? { id: "", title: lr.meta.title, artist: lr.meta.artist, cover: lr.meta.cover, pos: 0, dur: 0, playing: true, card: !entera }
+        : {
+            id: t!.id,
+            title: row!.title || t!.title,
+            artist: row!.artist || t!.artist,
+            cover: row!.cover || t!.cover,
+            pos: Math.max(0, t!.trimStart || 0) + exactPosRef.current.cur,
+            dur: t!.durationSecs || 0,
+            playing: !pausedNowRef.current,
+            card: !entera,
+          };
+      void emitEvent("locutor://song", song);
+    };
+    send();
+    const id = window.setInterval(send, 500);
+    return () => window.clearInterval(id);
+  }, [songOnMonitor, ownMonitor, videoSource]);
+
   // ---- Mando táctil: el mando en su ventana, para un monitor táctil de este equipo ----
   const touch: TouchSettings = { ...TOUCH_OFF, ...settings.touch };
   const setTouch = useCallback((p: Partial<TouchSettings>) => updateSettings({ ...settingsRef.current, touch: { ...TOUCH_OFF, ...settingsRef.current.touch, ...p } }), [updateSettings]);
@@ -6911,7 +6945,7 @@ export default function App() {
             id: "prompter",
             title: "Prompter",
             live: prompter.mode !== "off",
-            content: <PrompterControl state={prompter} act={(a) => void prompterDo(a)} />,
+            content: <PrompterControl state={prompter} act={(a) => void prompterDo(a)} seEmite={monitorSeEmite} />,
           },
         ]}
       />

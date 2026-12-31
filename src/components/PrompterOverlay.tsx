@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { callMain } from "../bridge";
-import { PROMPTER_DEFAULT, countLeft, fmtCount, prompterPos, type PrompterState } from "../prompter";
+import { PROMPTER_DEFAULT, countLeft, fmtCount, prompterPos, type LocutorSong, type PrompterState } from "../prompter";
+import { versosDe, versosEn, type Verso } from "../letra";
+import { canvasUrl } from "../videoSurface";
 
 /**
  * Apuntador en el monitor de los locutores: hora y fecha (de Internet, no del
  * reloj de Windows), y el aviso, el texto o el guion que mande el operador.
  */
-export function PrompterOverlay() {
+export function PrompterOverlay({ onAir = false }: { onAir?: boolean }) {
   const [s, setS] = useState<PrompterState>(PROMPTER_DEFAULT);
   useEffect(() => {
     void callMain<PrompterState>("prompterGet")
@@ -21,6 +23,7 @@ export function PrompterOverlay() {
   const showText = s.mode === "texto" || s.mode === "guion";
   return (
     <div className={`pro ${showText ? (s.full ? "pro-full" : "pro-half") : ""}`} aria-live="polite">
+      <NowPlaying card={s.song && !(showText && s.full)} lyrics={s.lyrics && s.mode === "off" && !onAir} />
       {s.clock && <Clock big={!showText || !s.full} />}
       {s.mode === "aviso" && s.countEnd > 0 && <Countdown s={s} />}
       {s.mode === "aviso" && !s.countEnd && s.aviso && (
@@ -30,6 +33,107 @@ export function PrompterOverlay() {
       )}
       {s.mode === "texto" && <FitText text={s.texto} />}
       {s.mode === "guion" && <Guion s={s} />}
+    </div>
+  );
+}
+
+/**
+ * Lo que suena: carátula y título arriba a la izquierda y, con los micros
+ * cerrados, la letra en español abajo. Solo se pinta si la ventana principal
+ * lo manda: no lo hace cuando esta pantalla es la que se emite.
+ */
+function NowPlaying({ card, lyrics }: { card: boolean; lyrics: boolean }) {
+  const [song, setSong] = useState<LocutorSong | null>(null);
+  const last = useRef<{ s: LocutorSong; at: number } | null>(null);
+  useEffect(() => {
+    const off = listen<LocutorSong>("locutor://song", (e) => {
+      const n = e.payload;
+      const p = last.current?.s;
+      last.current = { s: n, at: performance.now() };
+      if (!p || p.id !== n.id || p.title !== n.title || p.artist !== n.artist || p.cover !== n.cover || p.card !== n.card) setSong(n);
+    });
+    const t = window.setInterval(() => {
+      if (last.current && performance.now() - last.current.at > 2500) {
+        last.current = null;
+        setSong(null);
+      }
+    }, 500);
+    return () => {
+      void off.then((f) => f());
+      window.clearInterval(t);
+    };
+  }, []);
+  // Al cerrar los micros espera un momento: abrir y cerrar no hace parpadear la letra.
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!lyrics) return setOpen(false);
+    const t = window.setTimeout(() => setOpen(true), 1200);
+    return () => window.clearTimeout(t);
+  }, [lyrics]);
+  if (!song) return null;
+  return (
+    <>
+      {card && song.card && song.title && (
+        <div className="pro-song" key={`${song.id}|${song.title}`}>
+          {song.cover && <img src={canvasUrl(song.cover)} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />}
+          <span>
+            <b>{song.title}</b>
+            {song.artist && <i>{song.artist}</i>}
+          </span>
+        </div>
+      )}
+      {open && song.id && <Lyrics key={song.id} id={song.id} at={last} />}
+    </>
+  );
+}
+
+interface LetraEs {
+  letra: string;
+  es: boolean;
+  pendiente: boolean;
+}
+function Lyrics({ id, at }: { id: string; at: { current: { s: LocutorSong; at: number } | null } }) {
+  const [versos, setVersos] = useState<Verso[]>([]);
+  const [tag, setTag] = useState("");
+  const [now, setNow] = useState({ i: -1, ahora: "", luego: "", aprox: false });
+  useEffect(() => {
+    let alive = true;
+    const pon = (l: LetraEs | null) => {
+      if (!alive || !l) return;
+      setVersos(versosDe(l.letra));
+      setTag(l.es ? "" : l.pendiente ? "Traduciendo…" : "Sin traducir");
+    };
+    void (async () => {
+      const l = await invoke<LetraEs | null>("cloud_letra", { id, traduce: false });
+      pon(l);
+      if (alive && l?.pendiente) pon((await invoke<LetraEs | null>("cloud_letra", { id, traduce: true })) ?? { ...l, pendiente: false });
+    })().catch(() => alive && setTag((t) => (t ? "Sin traducir" : t)));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  useEffect(() => {
+    if (!versos.length) return;
+    const tick = () => {
+      const c = at.current;
+      if (!c || c.s.id !== id) return;
+      const n = versosEn(versos, c.s.pos + (c.s.playing ? (performance.now() - c.at) / 1000 : 0), c.s.dur);
+      setNow((p) => (p.i === n.i && p.ahora === n.ahora && p.luego === n.luego ? p : n));
+    };
+    tick();
+    const t = window.setInterval(tick, 150);
+    return () => window.clearInterval(t);
+  }, [versos, id, at]);
+  if (!now.ahora && !now.luego) return null;
+  return (
+    <div className="pro-lyr" aria-hidden="true">
+      {now.ahora && (
+        <p key={now.i} className={now.aprox ? "pro-lyr-aprox" : ""}>
+          {now.ahora}
+        </p>
+      )}
+      {now.luego && <p className="pro-lyr-next">{now.luego}</p>}
+      {tag && <small>{tag}</small>}
     </div>
   );
 }

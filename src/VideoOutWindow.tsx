@@ -196,12 +196,20 @@ export function VideoOutWindow({ programOnly = false, monitor = false }: { progr
   // Monitor de los locutores: marco rojo ON AIR cuando hay micros al aire
   // (nunca en la salida de programa, que va a la emisión).
   const [onAir, setOnAir] = useState(false);
+  // Micros al aire, aunque el marco rojo esté quitado: la letra se esconde.
+  const [mics, setMics] = useState(false);
   useEffect(() => {
     if (programOnly) return;
     void invoke<{ on: boolean; frame: boolean }>("onair_get")
-      .then((s) => setOnAir(!!s?.on && !!s?.frame))
+      .then((s) => {
+        setOnAir(!!s?.on && !!s?.frame);
+        setMics(!!s?.on);
+      })
       .catch(() => undefined);
-    const off = listen<{ on: boolean; frame: boolean }>("onair://state", (e) => setOnAir(!!e.payload?.on && !!e.payload?.frame));
+    const off = listen<{ on: boolean; frame: boolean }>("onair://state", (e) => {
+      setOnAir(!!e.payload?.on && !!e.payload?.frame);
+      setMics(!!e.payload?.on);
+    });
     return () => void off.then((f) => f());
   }, [programOnly]);
 
@@ -263,7 +271,7 @@ export function VideoOutWindow({ programOnly = false, monitor = false }: { progr
           ventana pinte fotogramas nuevos aunque la imagen sea fija (portada). */}
       <div className="vs-heartbeat" aria-hidden="true" />
       {/* Apuntador (hora, avisos, texto y guion): solo en el monitor de los locutores. */}
-      {!programOnly && !clean && <PrompterOverlay />}
+      {!programOnly && !clean && <PrompterOverlay onAir={mics} />}
       {onAir && !clean && (
         <div className="onair-frame onair-frame-big" aria-hidden="true">
           <span className="onair-sign">ON AIR</span>

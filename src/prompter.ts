@@ -36,6 +36,10 @@ export interface PrompterState {
   full: boolean;
   /** Reloj y fecha en el monitor */
   clock: boolean;
+  /** Carátula, título y artista de lo que suena, en una esquina */
+  song: boolean;
+  /** Letra en español de lo que suena, con los micros cerrados */
+  lyrics: boolean;
   /** Cuenta atrás: ms (reloj de Studio) en que llega a cero; 0 = aviso normal */
   countEnd: number;
   /** Texto encima de la cuenta atrás («Entras en») */
@@ -57,6 +61,8 @@ export const PROMPTER_DEFAULT: PrompterState = {
   at: 0,
   full: false,
   clock: true,
+  song: true,
+  lyrics: true,
   countEnd: 0,
   countLabel: "",
   rev: 0,
@@ -64,6 +70,20 @@ export const PROMPTER_DEFAULT: PrompterState = {
 
 export const SPEED_MIN = 0.1;
 export const SPEED_MAX = 3;
+
+/** Lo que suena, para el monitor (cada medio segundo; si deja de llegar, no se pinta). */
+export interface LocutorSong {
+  /** Canción de la biblioteca ("" = programa u otra cosa: sin letra) */
+  id: string;
+  title: string;
+  artist: string;
+  cover: string;
+  pos: number;
+  dur: number;
+  playing: boolean;
+  /** El monitor ya enseña la portada a toda pantalla: sin tarjeta */
+  card: boolean;
+}
 
 /** Posición actual del guion (líneas). */
 export function prompterPos(s: PrompterState, now = Date.now()): number {
@@ -85,7 +105,9 @@ export type PrompterAction =
   | { do: "speed"; value: number }
   | { do: "size"; value: number }
   | { do: "full"; value: boolean }
-  | { do: "clock"; value: boolean };
+  | { do: "clock"; value: boolean }
+  | { do: "song"; value: boolean }
+  | { do: "lyrics"; value: boolean };
 
 /** Aplica una orden del operador. `now` = reloj de Studio. */
 export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Date.now()): PrompterState {
@@ -123,6 +145,10 @@ export function prompterReduce(prev: PrompterState, a: PrompterAction, now = Dat
       return { ...s, full: a.value };
     case "clock":
       return { ...s, clock: a.value };
+    case "song":
+      return { ...s, song: a.value };
+    case "lyrics":
+      return { ...s, lyrics: a.value };
   }
   return s;
 }

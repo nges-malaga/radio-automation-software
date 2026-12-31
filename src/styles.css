@@ -5910,6 +5910,19 @@ label .help-inline { margin-left: 6px; }
 .pro-date { font-size: 2vh; font-weight: 600; opacity: .9; }
 .pro-clock-big .pro-time { font-size: 7.5vh; }
 .pro-clock-big .pro-date { font-size: 2.8vh; }
+.pro-song { position: absolute; top: 2.2vh; left: 1.6vw; max-width: 36vw; display: flex; align-items: center; gap: 1.6vh; padding: 1vh 2vh 1vh 1vh; border-radius: 1.4vh; background: rgba(8, 10, 14, .66); animation: pro-lyr .3s ease-out; }
+.pro-song img { width: 10vh; height: 10vh; flex: none; object-fit: cover; border-radius: .8vh; }
+.pro-song span { display: flex; flex-direction: column; gap: .5vh; min-width: 0; }
+.pro-song b { font-size: 3.2vh; font-weight: 800; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pro-song i { font-size: 2.4vh; font-style: normal; font-weight: 500; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pro-lyr { position: absolute; left: 0; right: 0; bottom: 0; padding: 7vh 8vw 4vh; text-align: center; background: linear-gradient(transparent, rgba(0, 0, 0, .62) 45%, rgba(0, 0, 0, .8)); }
+.pro-lyr p { margin: 0 auto; max-width: 84vw; font-size: 5.4vh; font-weight: 800; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; text-shadow: 0 .2vh .8vh rgba(0, 0, 0, .8); animation: pro-lyr .25s ease-out; }
+.pro-lyr p.pro-lyr-aprox { font-weight: 600; }
+.pro-lyr p.pro-lyr-next { margin-top: 1vh; font-size: 3.4vh; font-weight: 600; opacity: .7; animation: none; }
+.pro-lyr small { position: absolute; right: 1.6vw; bottom: 1.6vh; font-size: 1.8vh; opacity: .6; }
+@keyframes pro-lyr { from { opacity: 0; transform: translateY(1vh); } }
+@media (prefers-reduced-motion: reduce) { .pro-song, .pro-lyr p { animation: none; } }
+.pmt-warn { margin: 8px 0 0; color: #ffb340; line-height: 1.4; }
 .pro-aviso { position: absolute; left: 4vw; right: 4vw; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center;
   min-height: 30vh; padding: 3vh 4vw; border-radius: 3vh; text-align: center; z-index: 2;
   font-size: clamp(32px, 11vh, 220px); font-weight: 900; line-height: 1.05; text-transform: uppercase; letter-spacing: .01em;

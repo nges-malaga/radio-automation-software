@@ -38,11 +38,14 @@ export function PrompterControl({
   state,
   act,
   onClose,
+  seEmite = false,
 }: {
   /** Estado del apuntador; `now` = hora de Studio cuando se mandó (para el avance del guion) */
   state: PrompterState & { now?: number };
   act: (a: PrompterAction) => void;
   onClose?: () => void;
+  /** El monitor de los locutores es la ventana que se emite: canción y letra no se pintan */
+  seEmite?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>(() => (state.mode === "off" ? "aviso" : state.mode));
   const [aviso, setAviso] = useState(() => readDraft("aviso", ""));
@@ -233,10 +236,23 @@ export function PrompterControl({
           Reloj y fecha en el monitor
         </label>
         <label className="pmt-check">
+          <input type="checkbox" checked={state.song} onChange={(e) => act({ do: "song", value: e.target.checked })} />
+          Canción que suena, con su carátula
+        </label>
+        <label className="pmt-check">
+          <input type="checkbox" checked={state.lyrics} onChange={(e) => act({ do: "lyrics", value: e.target.checked })} />
+          Letra en español con los micros cerrados
+        </label>
+        <label className="pmt-check">
           <input type="checkbox" checked={state.full} onChange={(e) => act({ do: "full", value: e.target.checked })} />
           Texto y guion a pantalla completa
         </label>
       </div>
+      {seEmite && (state.song || state.lyrics) && (
+        <p className="pmt-warn" role="note">
+          Canción y letra no se muestran: esa pantalla es la misma que se emite y se verían en el vídeo. Elige una cámara fija para el monitor en Ajustes › Vídeo.
+        </p>
+      )}
     </div>
   );
 }

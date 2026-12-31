@@ -443,6 +443,7 @@ pub fn run() {
             cloud::cloud_pair_start,
             cloud::cloud_pair_poll,
             cloudsync::cloud_config_get,
+            cloudsync::cloud_letra,
             cloudsync::cloud_config_done,
             filedrop::file_download,
             catalog::catalog_download,
