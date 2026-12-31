@@ -467,6 +467,8 @@ pub struct AiSettings {
     pub enabled: bool,
     /// No buscar solas sugerencias para la playlist durante el directo
     pub suggest_off: bool,
+    /// Transcribir con la tarjeta NVIDIA (descarga aparte, ~457 MB)
+    pub whisper_gpu: bool,
 }
 
 impl Default for AiSettings {
@@ -483,6 +485,7 @@ impl Default for AiSettings {
             enrich_auto: false,
             enabled: false,
             suggest_off: false,
+            whisper_gpu: false,
         }
     }
 }
@@ -1112,6 +1115,8 @@ pub struct VideoSettings {
     /// Vídeo directo: la imagen la monta OmniCaster (vrender) en vez de
     /// capturar sus ventanas.
     pub direct: bool,
+    /// Emitir la ventana sin sacar la imagen de la gráfica (ver gpuvideo.rs).
+    pub gpu_path: bool,
     /// Retorno de la salida en el panel: 1, 12 o 25 (= fluido, los fps de la emisión).
     pub return_fps: u32,
 }
@@ -1146,6 +1151,7 @@ impl Default for VideoSettings {
             ndi_low_bandwidth: false,
             encoder: "auto".into(),
             direct: false,
+            gpu_path: false,
         }
     }
 }

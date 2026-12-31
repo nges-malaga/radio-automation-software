@@ -50,6 +50,8 @@ struct MonitorOverride {
 struct Spec {
     ffmpeg: PathBuf,
     args: Vec<String>,
+    /// Si `args` va por la gráfica (gpuvideo): los del modo normal, por si falla.
+    plain: Option<Vec<String>>,
     wants_audio: bool,
     ndi_out: Option<NdiOut>,
     /// La miniatura de esta fuente; None = sin monitorizar.
@@ -74,6 +76,22 @@ struct Restart {
 impl Restart {
     fn new(primary: Spec, backup: Option<Spec>) -> Restart {
         Restart { primary, backup, on_backup: false, fails: 0, primary_ndi: None, back_ok: 0 }
+    }
+
+    /// Tras una caída: si la salida iba «todo en la gráfica» y el motivo no
+    /// parece la conexión, las dos entradas pasan al modo normal.
+    fn leave_card(&mut self, reason: &str, lived: Duration) -> bool {
+        let current = if self.on_backup { self.backup.as_ref() } else { Some(&self.primary) };
+        if !current.is_some_and(|s| s.plain.is_some()) || (lived > Duration::from_secs(60) && crate::gpuvideo::is_network(reason)) {
+            return false;
+        }
+        crate::gpuvideo::disable(reason);
+        for spec in std::iter::once(&mut self.primary).chain(self.backup.as_mut()) {
+            if let Some(plain) = spec.plain.take() {
+                spec.args = plain;
+            }
+        }
+        true
     }
 }
 
@@ -356,6 +374,7 @@ pub fn stream_start(
     settings: Settings,
     group: Option<String>,
 ) -> Result<StreamStatus, String> {
+    let data_dir = app.state::<crate::AppState>().data_dir.clone();
     let group = group.as_deref().unwrap_or("all");
     crate::perflog::note(&format!("Emisión: el panel pide arrancar «{group}»"));
     // "output:<id>": una sola salida (la que solo emite con programa).
@@ -497,7 +516,7 @@ pub fn stream_start(
         // SRT también va como "icecast" (el grupo de audio), solo cambia la salida.
         match audio_stream_args(stream) {
             Ok(args) => {
-                let restart = Restart::new(Spec { ffmpeg: ffmpeg.clone(), args: args.clone(), wants_audio: true, ndi_out: None, monitor: None }, None);
+                let restart = Restart::new(Spec { ffmpeg: ffmpeg.clone(), args: args.clone(), plain: None, wants_audio: true, ndi_out: None, monitor: None }, None);
                 if let Err(error) = spawn_process(
                     &mut inner,
                     &shared,
@@ -642,6 +661,7 @@ pub fn stream_start(
                         Spec {
                             ffmpeg: ffmpeg.clone(),
                             args: args.clone(),
+                            plain: None,
                             wants_audio: false,
                             ndi_out: Some(out.clone()),
                             monitor: spec_monitor(monitor_resolved.as_ref()),
@@ -793,6 +813,12 @@ pub fn stream_start(
                     };
                     // Compresión por hardware (NVENC, Quick Sync, AMF) si la hay
                     let args = crate::hwenc::apply(args, process_ffmpeg, &settings.video.encoder);
+                    // Y, si está activado y probado, sin sacar la imagen de la gráfica
+                    let on_card = |args: Vec<String>, ffmpeg: &Path| match crate::gpuvideo::apply(&args, ffmpeg, settings.video.gpu_path, &data_dir) {
+                        Some(gpu) => (gpu, Some(args)),
+                        None => (args, None),
+                    };
+                    let (args, plain) = on_card(args, process_ffmpeg);
                     // Respaldo automatico cuando la entrada principal se pierde.
                     let fallback = if kind == "rtmp" || kind == "whip" || kind == "screen" {
                         let backup = output.fallback_video_input_id.trim();
@@ -891,12 +917,16 @@ pub fn stream_start(
                                 None
                             };
                             match backup_args {
-                                Ok(args) => Some(Spec {
+                                Ok(args) => Some({
+                                    let (args, plain) = on_card(crate::hwenc::apply(args, backup_ffmpeg, &settings.video.encoder), backup_ffmpeg);
+                                    Spec {
                                     ffmpeg: backup_ffmpeg.to_path_buf(),
-                                    args: crate::hwenc::apply(args, backup_ffmpeg, &settings.video.encoder),
+                                    args,
+                                    plain,
                                     wants_audio: kind == "rtmp" || kind == "whip",
                                     ndi_out: None,
                                     monitor: backup_monitor,
+                                }
                                 }),
                                 Err(error) => {
                                     errors.push(format!("{name} (respaldo): {error}"));
@@ -919,6 +949,7 @@ pub fn stream_start(
                         Spec {
                             ffmpeg: process_ffmpeg.to_path_buf(),
                             args: args.clone(),
+                            plain,
                             wants_audio,
                             ndi_out: None,
                             monitor: spec_monitor(monitor_resolved.as_ref()),
@@ -1638,11 +1669,15 @@ fn supervise(shared: Arc<Mutex<EngineInner>>, id: String, cancel: Arc<AtomicBool
         let _ = old.child.kill();
         let _ = old.child.wait();
         let Some(mut r) = old.restart.take() else { return };
-        let to_backup = !back && r.backup.is_some() && !r.on_backup;
+        // Iba por la gráfica y no ha sido la conexión: misma imagen, modo normal.
+        let card_failed = !back && r.leave_card(&reason, old.started.elapsed());
+        let to_backup = if card_failed { r.on_backup } else { !back && r.backup.is_some() && !r.on_backup };
         r.on_backup = to_backup;
         let spec = if to_backup { r.backup.clone() } else { Some(r.primary.clone()) };
         let Some(spec) = spec else { return };
-        let what = if to_backup {
+        let what = if card_failed {
+            "sigue sin el modo «todo en la gráfica»"
+        } else if to_backup {
             "pasa al vídeo de respaldo"
         } else if back {
             "vuelve a la entrada principal"
@@ -1693,6 +1728,11 @@ fn stop_all(inner: &mut EngineInner) {
     }
     inner.failed_outputs.clear();
     crate::monitor::stop_all();
+}
+
+/// ¿Se está emitiendo vídeo por internet?
+pub fn video_on_air(state: &StreamingState) -> bool {
+    state.inner.lock().map(|i| i.processes.iter().any(|p| p.kind == "rtmp" || p.kind == "whip")).unwrap_or(true)
 }
 
 /// Salidas del estudio (pantalla/HDMI, NDI, SDI): funcionan siempre que el
@@ -2411,6 +2451,14 @@ fn rtmp_args_for_video(
     }
     args.push(url.to_string());
     Ok(merge_vf(args))
+}
+
+/// Los argumentos de una salida RTMP con la ventana de emisión en Windows.
+#[cfg(test)]
+pub(crate) fn test_rtmp_program_args() -> Vec<String> {
+    let input = "gfxcapture=window_title='(?i)^OmniCaster Programa$':max_framerate=25:capture_cursor=0,hwdownload,format=bgra,format=yuv420p,fps=25";
+    let video = vec![arg("-f"), arg("lavfi"), arg("-i"), arg(input)];
+    rtmp_args_for_video(video, "rtmp://x/y", 1280, 720, 25, 3000, 2, None, false, 200, false).unwrap()
 }
 
 /// Segundos con decimales razonables para un filtro de FFmpeg.
@@ -3481,8 +3529,8 @@ mod tests {
         }
         let shared = Arc::new(Mutex::new(EngineInner::default()));
         let ff = PathBuf::from("ffmpeg");
-        let primary = Spec { ffmpeg: ff.clone(), args: lavfi(2), wants_audio: false, ndi_out: None, monitor: None };
-        let backup = Spec { ffmpeg: ff.clone(), args: lavfi(3), wants_audio: false, ndi_out: None, monitor: None };
+        let primary = Spec { ffmpeg: ff.clone(), args: lavfi(2), plain: None, wants_audio: false, ndi_out: None, monitor: None };
+        let backup = Spec { ffmpeg: ff.clone(), args: lavfi(3), plain: None, wants_audio: false, ndi_out: None, monitor: None };
         {
             let mut inner = shared.lock().unwrap();
             spawn_process(&mut inner, &shared, &ff, lavfi(2), "v".into(), "Prueba".into(), "rtmp", false, Some(Restart::new(primary, Some(backup))))
@@ -3506,6 +3554,41 @@ mod tests {
         assert!(shared.lock().unwrap().processes.is_empty());
     }
 
+    /// «Todo en la gráfica» falla en antena: sigue la misma entrada en modo
+    /// normal, sin irse al respaldo ni volver a intentarlo.
+    #[test]
+    fn supervisor_leaves_the_card_when_it_fails() {
+        if Command::new("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        let shared = Arc::new(Mutex::new(EngineInner::default()));
+        let ff = PathBuf::from("ffmpeg");
+        let mut broken = lavfi(30);
+        let at = broken.iter().position(|a| a.starts_with("testsrc")).unwrap();
+        broken[at] = "testsrc,filtro_que_no_existe".into();
+        let primary = Spec { ffmpeg: ff.clone(), args: broken.clone(), plain: Some(lavfi(30)), wants_audio: false, ndi_out: None, monitor: None };
+        let backup = Spec { ffmpeg: ff.clone(), args: broken.clone(), plain: Some(lavfi(30)), wants_audio: false, ndi_out: None, monitor: None };
+        {
+            let mut inner = shared.lock().unwrap();
+            spawn_process(&mut inner, &shared, &ff, broken, "v".into(), "Prueba".into(), "rtmp", false, Some(Restart::new(primary, Some(backup)))).unwrap();
+        }
+        std::thread::sleep(Duration::from_secs(4));
+        {
+            let inner = shared.lock().unwrap();
+            let p = inner.processes.iter().find(|p| p.id == "v").unwrap();
+            let r = p.restart.as_ref().unwrap();
+            assert!(p.alive && !r.on_backup && r.fails == 1, "viva {} respaldo {} caídas {}", p.alive, r.on_backup, r.fails);
+            assert!(r.primary.plain.is_none() && r.backup.as_ref().unwrap().plain.is_none());
+            assert!(p.progress.lock().unwrap().seen, "no emite");
+        }
+        // Un corte de internet tras un rato en antena no cambia de modo
+        let spec = Spec { ffmpeg: ff, args: vec![], plain: Some(vec![]), wants_audio: false, ndi_out: None, monitor: None };
+        let mut r = Restart::new(spec, None);
+        assert!(!r.leave_card("Error writing trailer of rtmp://a: Broken pipe", Duration::from_secs(600)));
+        assert!(r.leave_card("la imagen o el envío se quedó parado", Duration::from_secs(600)));
+        stop_all(&mut shared.lock().unwrap());
+    }
+
     /// FFmpeg que no se cierra pero deja de avanzar (fuente congelada): se rearranca.
     #[test]
     fn supervisor_restarts_stalled() {
@@ -3519,7 +3602,7 @@ mod tests {
             .iter()
             .map(|x| x.to_string())
             .collect();
-        let spec = Spec { ffmpeg: ff.clone(), args: args.clone(), wants_audio: false, ndi_out: None, monitor: None };
+        let spec = Spec { ffmpeg: ff.clone(), args: args.clone(), plain: None, wants_audio: false, ndi_out: None, monitor: None };
         let first_pid;
         {
             let mut inner = shared.lock().unwrap();

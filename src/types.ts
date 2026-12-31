@@ -306,6 +306,8 @@ export interface AiSettings {
   enabled?: boolean;
   /** No buscar solas sugerencias para la playlist durante el directo */
   suggestOff?: boolean;
+  /** Transcribir con la tarjeta NVIDIA (descarga aparte) */
+  whisperGpu?: boolean;
 }
 
 /** Canción sugerida para el directo, según lo que se habla */
@@ -844,6 +846,8 @@ export interface VideoSettings {
   encoder?: string;
   /** Vídeo directo: la imagen la monta OmniCaster en vez de capturar sus ventanas */
   direct?: boolean;
+  /** Emitir la ventana sin sacar la imagen de la gráfica (NVIDIA, Windows) */
+  gpuPath?: boolean;
   /** Retorno de la salida en el panel: 1, 12 o 25 (fluido, los fps de la emisión) */
   returnFps?: number;
 }

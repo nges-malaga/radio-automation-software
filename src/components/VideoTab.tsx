@@ -16,6 +16,7 @@ import { DEFAULT_SETTINGS } from "../types";
 import { VideoOutputsEditor } from "./StreamingTab";
 import { CropEditor } from "./CropEditor";
 import { Help } from "./Help";
+import GpuPathField from "./GpuPathField";
 
 interface Props {
   settings: Settings;
@@ -535,6 +536,12 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
         </Help>
         </label>
         <EncoderField value={v.encoder ?? "auto"} onChange={(encoder) => set({ encoder })} />
+        <GpuPathField
+          value={v.gpuPath ?? false}
+          direct={v.direct ?? false}
+          encoder={v.encoder ?? "auto"}
+          onChange={(gpuPath) => set({ gpuPath })}
+        />
         <label className="field">
           <span className="field-label">
             Resolución máxima{" "}

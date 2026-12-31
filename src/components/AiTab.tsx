@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { aiEnrichStart, aiEnrichStatus, aiEnrichStop, aiModels, aiOpencodeVersion, type AiEnrichStatus } from "../api";
 import { DEFAULT_SETTINGS, type AiSettings, type Settings } from "../types";
 import { Help } from "./Help";
+import WhisperGpuField from "./WhisperGpuField";
 
 interface Props {
   settings: Settings;
@@ -368,6 +369,7 @@ export function AiTab({ settings, onChange, showToast }: Props) {
             desactívalo. La primera vez descarga el modelo de voz (~142 MB).
           </p>
         )}
+        <WhisperGpuField value={!!ai.whisperGpu} onChange={(whisperGpu) => setAi({ whisperGpu })} />
       </fieldset>
         </>
       )}

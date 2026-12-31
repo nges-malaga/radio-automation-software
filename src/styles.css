@@ -6181,3 +6181,9 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 /* Cabecera de la playlist: los botones pasan de línea enteros, no a media palabra */
 .head-actions { flex-wrap: wrap; justify-content: flex-end; }
 .head-actions .ghost-btn, .head-actions .btn { white-space: nowrap; }
+
+/* Barras de color a ventana completa durante la prueba de «Vídeo entero en la tarjeta gráfica» */
+.gpu-test-bars { position: fixed; inset: 0; z-index: 99999; display: flex; }
+.gpu-test-bars > i { flex: 1; }
+.gpu-test-bars > p { position: absolute; left: 0; right: 0; bottom: 8%; margin: 0 auto; width: fit-content; max-width: 80%; padding: 12px 20px; border-radius: 8px; background: #000; color: #fff; font-size: 15px; text-align: center; }
+.gpu-test-move { position: absolute; top: 45%; left: 0; width: 8%; height: 6%; background: #888; }

@@ -175,6 +175,11 @@ fn choose(ffmpeg: &Path, pref: &str) -> Option<(&'static str, Vec<&'static str>)
     found.into_iter().find(|(k, _)| *k == pref)
 }
 
+/// Argumentos de NVENC si funciona con este FFmpeg.
+pub fn nvenc(ffmpeg: &Path) -> Option<Vec<&'static str>> {
+    choose(ffmpeg, "nvenc").map(|(_, v)| v)
+}
+
 /// Cambia la compresión x264 de unos argumentos de FFmpeg por la del
 /// hardware elegido. Si no hay x264 en los argumentos (salidas sin
 /// compresión) o no hay hardware, se devuelven tal cual.
@@ -213,7 +218,7 @@ pub fn warm_up(app: &AppHandle) {
 
 /// ¿Hay una tarjeta de esa marca? (FFmpeg trae los tres compresores aunque
 /// no haya tarjeta: solo se avisa de los fallos de la que está puesta.)
-fn has_hardware(kind: &str) -> bool {
+pub fn has_hardware(kind: &str) -> bool {
     static GPUS: OnceLock<String> = OnceLock::new();
     let gpus = GPUS.get_or_init(|| {
         #[cfg(windows)]

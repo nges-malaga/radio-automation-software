@@ -31,6 +31,7 @@ pub mod settings;
 mod sysmon;
 mod netcfg;
 mod hwenc;
+mod gpuvideo;
 mod crashlog;
 mod rt;
 mod remote;
@@ -315,6 +316,9 @@ pub fn run() {
             netcfg::net_share_add,
             netcfg::net_share_remove,
             hwenc::video_encoders,
+            gpuvideo::gpu_video_status,
+            gpuvideo::gpu_video_test,
+            whisper::whisper_gpu_status,
             crashlog::last_crash,
             prepare_for_update,
             ffmpeg_dl::ffmpeg_update,
