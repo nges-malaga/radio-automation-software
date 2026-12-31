@@ -56,6 +56,7 @@ button { font: inherit; color: inherit; }
 .status { display: flex; gap: 14px; align-items: flex-start; }
 .lamp { width: 14px; height: 14px; border-radius: 50%; background: var(--text-faint); margin-top: 8px; flex: none; }
 .lamp.antena { background: var(--live); box-shadow: 0 0 0 5px #22c55e26, 0 0 18px #22c55e88; }
+.pair-code { font: 700 34px ui-monospace, Consolas, monospace; letter-spacing: .12em; text-align: center; padding: 12px 0 6px; user-select: text; }
 .lamp.respaldo { background: var(--warn); box-shadow: 0 0 0 5px #f59e0b26; }
 .lamp.conectando, .lamp.ffmpeg { background: var(--accent); }
 /* El parpadeo lo lleva tick(): una animación continua redibuja a 60 por segundo */
@@ -243,10 +244,19 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
   </nav>
   <div class="sbody">
     <section class="card" data-tab="conexion">
-      <h3>Credencial del maestro <button class="ih" data-h="cred">i</button></h3>
+      <h3>Alta en la nube <button class="ih" data-h="cred">i</button></h3>
       <div id="credInfo" class="muted"></div>
-      <div class="btns">
-        <button class="btn primary" id="pickCred">Cargar archivo…</button>
+      <div id="pairForm">
+        <div class="field"><span class="lbl">Dirección de la nube</span><input type="text" id="pairApi" value="cloud.ngradio.es" spellcheck="false"></div>
+        <div class="btns"><button class="btn primary" id="pairGo">Conectar con código</button></div>
+      </div>
+      <div id="pairBox" hidden role="status">
+        <div class="pair-code" id="pairCode"></div>
+        <div class="muted" id="pairTxt"></div>
+        <div class="btns"><button class="btn" id="pairNo">Cancelar</button></div>
+      </div>
+      <div class="btns" id="fileBtns">
+        <button class="btn" id="pickCred">Cargar archivo…</button>
         <button class="btn" id="pasteCred">Pegar texto</button>
         <button class="btn danger" id="clearCred" hidden>Quitar</button>
       </div>
@@ -400,12 +410,12 @@ $("wMax").onclick = () => appWin.toggleMaximize();
 $("wClose").onclick = () => appWin.close();
 
 const HELP = {
-  cred: "El archivo de alta que da el panel del maestro (OmniCaster Cloud) al dar de alta un equipo de tipo «Receptor SRT». Con él, el receptor pregunta al maestro la dirección pública del estudio, el puerto, la latencia y la clave de su emisión SRT, y se conecta solo; si el estudio cambia de IP, lo sigue.",
+  cred: "Pulsa «Conectar con código», escribe ese código en el panel de OmniCaster Cloud (Nodos › Conectar con código) y acéptalo como «Receptor SRT»: queda unido solo. También sirve el archivo de alta, pero el código es más seguro. Una vez unido, el receptor pregunta al maestro la dirección pública del estudio, el puerto, la latencia y la clave de su emisión SRT, y se conecta solo; si el estudio cambia de IP, lo sigue.",
   offer: "Las emisiones SRT en modo listener que el estudio publica en el maestro. Si hay varias (p. ej. una por emisor), elige la de este receptor: cada puerto atiende a un receptor a la vez.",
   out: "La tarjeta de sonido que va a la entrada de audio del emisor FM (o del codificador RDS). Mejor una tarjeta USB o profesional que la salida de auriculares de la placa.",
   gain: "Nivel digital antes de la tarjeta, en dB. Ajústalo para que los picos queden por debajo del rojo y la modulación del emisor sea la correcta; 0 dB deja el nivel del estudio tal cual.",
   buf: "Audio guardado entre la red y la tarjeta (unos 250 ms). Absorbe los saltos de la red y la diferencia de reloj entre el estudio y esta tarjeta. Si aparecen cortes, la red o el equipo van justos: sube la latencia SRT de la emisión en el estudio.",
-  backup: "Lo que suena si se corta la señal del estudio, por orden de preferencia: si la primera fuente no funciona (una URL que no responde, una carpeta vacía o sin conectar), entra la siguiente. Cada una puede ser un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS). Ordénalas con las flechas. Si el estudio ha puesto un respaldo para los receptores (en su Ajustes › Maestro), llega solo con la credencial y va el último. La que está sonando se marca en azul. Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
+  backup: "Lo que suena si se corta la señal del estudio, por orden de preferencia: si la primera fuente no funciona (una URL que no responde, una carpeta vacía o sin conectar), entra la siguiente. Cada una puede ser un archivo, una carpeta de audios (en orden y dando la vuelta) o la URL de una emisión en directo (Icecast, Shoutcast o HLS). Ordénalas con las flechas. Los respaldos que la emisora ponga para todos en la nube llegan solos y van detrás de los de aquí. La que está sonando se marca en azul. Entra a los 3 s sin señal y sale en cuanto vuelve, sin huecos: mientras suena, el receptor sigue llamando al estudio. Ojo: si el stream de respaldo sale del mismo estudio, se caerá a la vez que la señal SRT si lo que falla es la conexión del estudio.",
   manual: "Para llamar a otra dirección (una VPN, la red local) o si no hay maestro: la dirección del estudio, el puerto UDP de su emisión SRT (en modo listener), su clave y la latencia (la misma que en el estudio; por internet, 3 o 4 veces el ping). Con credencial del maestro, deja la clave vacía: se usa la automática del estudio.",
   np: "Lo que está sonando en el estudio, según el maestro: carátula, título, artista y lo siguiente. Va aparte del audio (puede adelantarse o retrasarse unos segundos respecto a lo que sale por la tarjeta). Solo con credencial del maestro.",
   upd: "Busca en GitHub la última versión publicada del receptor. Al instalarla, el receptor se cierra y se vuelve a abrir solo: el audio se corta unos segundos (mejor fuera de un momento delicado). Al abrirse ya mira si hay versión nueva y lo avisa arriba.",
@@ -505,14 +515,16 @@ async function tick() {
   }
 }
 
+let pairing = null;
 function render() {
   const g = Number(S.gainDb || 0);
   const gtxt = (g > 0 ? "+" : "") + g.toFixed(1) + " dB";
   $("gainv").textContent = gtxt; $("gainLabel").textContent = gtxt; $("gain").value = g;
   $("credInfo").innerHTML = S.hasCredential
     ? `<div class="name">${esc(S.receptorName || "Receptor")}</div>${esc(S.station)} · ${esc(S.master)}`
-    : "Sin credencial: pide el archivo de alta del receptor (panel del maestro › Equipos › Receptor SRT).";
+    : "Sin dar de alta. Pide un código y acéptalo en el panel de la nube.";
   $("clearCred").hidden = !S.hasCredential;
+  $("pairForm").hidden = S.hasCredential || !!pairing; $("pairBox").hidden = !pairing; $("fileBtns").hidden = !!pairing;
   $("fCred").textContent = S.useManual ? "conexión a mano" : S.hasCredential ? `${S.receptorName || "Receptor"} · ${S.station}` : "sin credencial";
   $("useManual").classList.toggle("on", !!S.useManual);
   $("manualBox").style.opacity = S.useManual ? 1 : .55;
@@ -642,6 +654,34 @@ $("saveCred").onclick = async () => {
   try { S = await invoke("set_credential", { text: $("credText").value }); $("credText").value = ""; $("pasteBox").hidden = true; render(); }
   catch (e) { $("credErr").textContent = String(e); }
 };
+// Alta con código: se enseña aquí y se acepta en el panel de la nube
+let pairTimer = 0;
+const pairEnd = (msg) => { clearTimeout(pairTimer); pairing = null; $("credErr").textContent = msg || ""; render(); };
+$("pairGo").onclick = async () => {
+  $("credErr").textContent = ""; $("pairGo").disabled = true;
+  try {
+    const p = pairing = await invoke("pair_start", { api: $("pairApi").value });
+    const end = Date.now() + (p.expiresIn || 900) * 1000;
+    $("pairCode").textContent = p.code;
+    $("pairTxt").textContent = `En ${p.api.replace(/^https?:\/\//, "")} › Nodos › «Conectar con código», escríbelo y acéptalo. Esperando…`;
+    render();
+    const look = async () => {
+      if (pairing !== p) return;
+      try {
+        const r = await invoke("pair_poll", { pair: p });
+        if (pairing !== p) return;
+        if (r.view) { S = r.view; return pairEnd(); }
+        if (r.state === "rejected") return pairEnd("Lo han rechazado en el panel.");
+        if (r.state === "expired") return pairEnd("El código ha caducado: pide otro.");
+      } catch (e) { if (String(e).startsWith("!")) return pairEnd(String(e).slice(1)); /* corte de red: se sigue preguntando */ }
+      if (Date.now() > end) return pairEnd("El código ha caducado: pide otro.");
+      pairTimer = setTimeout(look, 3000);
+    };
+    pairTimer = setTimeout(look, 3000);
+  } catch (e) { $("credErr").textContent = String(e); }
+  $("pairGo").disabled = false;
+};
+$("pairNo").onclick = () => pairEnd();
 $("clearCred").onclick = async () => { S = await invoke("clear_credential"); render(); };
 $("offer").onchange = () => save({ offerId: $("offer").value });
 $("device").onchange = () => save({ device: $("device").value });
@@ -675,17 +715,17 @@ $("saveManual").onclick = () => save({ manual: {
 // Respaldo: el propio; si no hay, el que manda el estudio por el maestro
 function backupText() {
   const own = backups();
-  const fromStudio = !S.useManual && M.masterBackup && !own.includes(M.masterBackup) ? M.masterBackup : "";
+  const fromStudio = S.useManual ? [] : (M.masterBackups || []).filter((x) => !own.includes(x));
   const short = (x) => /^https?:\/\//i.test(x) ? x.replace(/^https?:\/\//i, "") : x.split(/[\\/]/).filter(Boolean).pop();
   const kind = (x) => /^https?:\/\//i.test(x) ? "URL" : /\.[a-z0-9]{2,4}$/i.test(x) ? "Archivo" : "Carpeta";
   const playing = M.activeBackup || "";
   const rows = own.map((x, i) => `<div class="bk-row${x === playing ? " playing" : ""}" title="${esc(x)}"><span class="bk-n">${i + 1}</span><span class="bk-t">${kind(x)}</span><span class="bk-p">${esc(x)}</span>
     <span class="bk-a"><button data-a="up" data-i="${i}" title="Subir" ${i ? "" : "disabled"}>▲</button><button data-a="down" data-i="${i}" title="Bajar" ${i < own.length - 1 ? "" : "disabled"}>▼</button><button data-a="del" data-i="${i}" title="Quitar">✕</button></span></div>`);
-  if (fromStudio) rows.push(`<div class="bk-row${fromStudio === playing ? " playing" : ""}" title="${esc(fromStudio)}"><span class="bk-n">${own.length + 1}</span><span class="bk-t">Estudio</span><span class="bk-p">${esc(fromStudio)}</span><span class="bk-a"></span></div>`);
+  fromStudio.forEach((x, i) => rows.push(`<div class="bk-row${x === playing ? " playing" : ""}" title="${esc(x)}"><span class="bk-n">${own.length + 1 + i}</span><span class="bk-t">Emisora</span><span class="bk-p">${esc(x)}</span><span class="bk-a"></span></div>`));
   const html = rows.length ? rows.join("") : `<div class="muted">Sin respaldo: si se corta la señal, silencio.</div>`;
   if ($("bkList").innerHTML !== html) $("bkList").innerHTML = html;
-  const first = own[0] || fromStudio;
-  $("fBackup").textContent = playing ? `sonando ${short(playing)}` : first ? short(first) + (own.length + (fromStudio ? 1 : 0) > 1 ? ` (+${own.length + (fromStudio ? 1 : 0) - 1})` : "") : "ninguno (silencio)";
+  const first = own[0] || fromStudio[0], total = own.length + fromStudio.length;
+  $("fBackup").textContent = playing ? `sonando ${short(playing)}` : first ? short(first) + (total > 1 ? ` (+${total - 1})` : "") : "ninguno (silencio)";
 }
 
 // Logo y «ahora suena» (del maestro)

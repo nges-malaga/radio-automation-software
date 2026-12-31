@@ -69,8 +69,8 @@ pub struct Meta {
     pub next: Option<cloud::Song>,
     /// Carátula de la canción como data URL
     pub cover: String,
-    /// Respaldo que manda el estudio (URL), para enseñarlo en Ajustes
-    pub master_backup: String,
+    /// Respaldos de la emisora (URL), para enseñarlos en Ajustes
+    pub master_backups: Vec<String>,
     /// «Ahora suena» en archivos: último texto escrito o el error
     pub now_file_text: String,
     pub now_file_err: String,
@@ -86,8 +86,11 @@ fn data_url(bytes: &[u8], ct: &str) -> String {
 pub struct Receiver {
     pub dir: PathBuf,
     meta: Mutex<Meta>,
-    /// Respaldo que manda el estudio a través del maestro (si el receptor no tiene uno propio)
-    master_backup: Arc<Mutex<String>>,
+    /// Respaldos de la emisora (del panel de la nube y del estudio), por orden
+    master_backups: Arc<Mutex<Vec<String>>>,
+    /// Adónde se llama ahora, y si hay que volver a preguntar (ha cambiado en la nube)
+    current: Mutex<Option<Target>>,
+    retarget: AtomicBool,
     /// Fuente de respaldo que suena ahora (vacía si ninguna)
     active_backup: Arc<Mutex<String>>,
     status: Mutex<Status>,
@@ -104,7 +107,9 @@ impl Receiver {
             version: AtomicU64::new(0),
             meters: Mutex::new(None),
             meta: Mutex::new(Meta::default()),
-            master_backup: Arc::new(Mutex::new(String::new())),
+            master_backups: Arc::new(Mutex::new(Vec::new())),
+            current: Mutex::new(None),
+            retarget: AtomicBool::new(false),
             active_backup: Arc::new(Mutex::new(String::new())),
         })
     }
@@ -220,11 +225,11 @@ impl Receiver {
             return Ok(t);
         }
         let Some(join) = cfg.join.as_ref() else {
-            return Err("Sin credencial: carga el archivo de alta del receptor que da el panel del maestro".into());
+            return Err("Sin dar de alta: pulsa «Conectar con código» en Ajustes y acéptalo en el panel de la nube".into());
         };
         match cloud::fetch(join) {
             Ok(set) => {
-                *self.master_backup.lock().unwrap_or_else(|e| e.into_inner()) = set.backup_url.trim().to_string();
+                *self.master_backups.lock().unwrap_or_else(|e| e.into_inner()) = set.master_backups();
                 self.edit(|s| {
                     s.station = if set.station.name.is_empty() { join.station.name.clone() } else { set.station.name.clone() };
                     s.offers = set.offers.iter().map(|o| OfferView { id: o.id.clone(), name: o.name.clone(), enabled: o.enabled }).collect();
@@ -245,8 +250,8 @@ impl Receiver {
         let backup = {
             let (live, stop, feed, rate) = (live.clone(), stop.clone(), player.feed.clone(), player.rate);
             let own: Vec<String> = cfg.backups.clone();
-            // Las del receptor por orden; la que dice el estudio (por el maestro), al final.
-            let master = if cfg.use_manual { Arc::new(Mutex::new(String::new())) } else { self.master_backup.clone() };
+            // Las del receptor por orden; las de la emisora (por el maestro), al final.
+            let master = if cfg.use_manual { Arc::new(Mutex::new(Vec::new())) } else { self.master_backups.clone() };
             let ffmpeg = ffmpeg.to_path_buf();
             let playing = Arc::new(AtomicBool::new(false));
             let flag = playing.clone();
@@ -254,9 +259,10 @@ impl Receiver {
             let h = std::thread::spawn(move || {
                 let src = move || {
                     let mut l = own.clone();
-                    let m = master.lock().unwrap_or_else(|e| e.into_inner()).trim().to_string();
-                    if !m.is_empty() && !l.contains(&m) {
-                        l.push(m);
+                    for m in master.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                        if !l.contains(m) {
+                            l.push(m.clone());
+                        }
                     }
                     l
                 };
@@ -275,6 +281,8 @@ impl Receiver {
                     continue;
                 }
             };
+            *self.current.lock().unwrap_or_else(|e| e.into_inner()) = Some(t.clone());
+            self.retarget.store(false, Ordering::SeqCst);
             self.edit(|s| {
                 s.label = t.label.clone();
                 s.address = format!("{}:{}", t.host, t.port);
@@ -365,7 +373,7 @@ impl Receiver {
         };
         let mut announced = false;
         while !done.load(Ordering::SeqCst) {
-            if self.changed(v) || failed.load(Ordering::SeqCst) {
+            if self.changed(v) || failed.load(Ordering::SeqCst) || self.retarget.load(Ordering::SeqCst) {
                 kill(&mut child);
                 break;
             }
@@ -457,6 +465,7 @@ impl Receiver {
         let mut logo_raw: Option<Vec<u8>> = std::fs::read(&cache).ok().and_then(|raw| raw.iter().position(|&b| b == b'\n').map(|i| raw[i + 1..].to_vec()));
         let mut cover_raw: Option<Vec<u8>> = None;
         let mut written = String::new();
+        let mut global_at: Option<u64> = None;
         loop {
             let cfg = config::load(&self.dir);
             match cfg.join.as_ref() {
@@ -464,9 +473,16 @@ impl Receiver {
                     if brand_at.elapsed() >= Duration::from_secs(60) {
                         brand_at = Instant::now();
                         if let Ok(set) = cloud::fetch(join) {
-                            let mb = set.backup_url.trim().to_string();
-                            *self.master_backup.lock().unwrap_or_else(|e| e.into_inner()) = mb.clone();
-                            self.meta.lock().unwrap_or_else(|e| e.into_inner()).master_backup = mb;
+                            let mb = set.master_backups();
+                            *self.master_backups.lock().unwrap_or_else(|e| e.into_inner()) = mb.clone();
+                            self.meta.lock().unwrap_or_else(|e| e.into_inner()).master_backups = mb;
+                            // Han cambiado la señal en el panel: se pasa a ella sin tocar el sonido de la tarjeta.
+                            if global_at.replace(set.global_at).map(|a| a != set.global_at).unwrap_or(false) && !cfg.use_manual {
+                                let now = cloud::choose(&set, &cfg.offer_id);
+                                if now.is_some() && now != *self.current.lock().unwrap_or_else(|e| e.into_inner()) {
+                                    self.retarget.store(true, Ordering::SeqCst);
+                                }
+                            }
                             let name = if set.station.name.is_empty() { join.station.name.clone() } else { set.station.name.clone() };
                             {
                                 let mut m = self.meta.lock().unwrap_or_else(|e| e.into_inner());

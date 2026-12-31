@@ -146,7 +146,7 @@ pub fn parse_join(text: &str) -> Result<Join, String> {
         return Err("La credencial está incompleta".into());
     }
     if j.node.role != "receptor" {
-        return Err("Esta credencial es de un equipo de estudio, no de un receptor. En el panel del maestro, da de alta un equipo de tipo «Receptor SRT».".into());
+        return Err("Esta credencial es de un equipo de estudio, no de un receptor. En el panel del maestro, acéptalo con el papel «Receptor SRT».".into());
     }
     Ok(Join { api, ..j })
 }

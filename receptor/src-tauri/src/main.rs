@@ -161,6 +161,31 @@ fn set_credential(app: State<'_, App>, text: String) -> Result<View, String> {
     set_join(&app, &text)
 }
 
+/// Alta con código: se pide a la nube y se enseña.
+#[tauri::command]
+async fn pair_start(api: String) -> Result<cloud::PairCode, String> {
+    tauri::async_runtime::spawn_blocking(move || cloud::pair_start(&api)).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairPoll {
+    state: String,
+    view: Option<View>,
+}
+
+/// ¿Lo han aceptado ya? Al aceptarse, la credencial se guarda sola.
+#[tauri::command]
+async fn pair_poll(handle: AppHandle, pair: cloud::PairCode) -> Result<PairPoll, String> {
+    let (state, join) = tauri::async_runtime::spawn_blocking(move || cloud::pair_poll(&pair)).await.map_err(|e| e.to_string())??;
+    let view = match join {
+        // La llave se da una sola vez: si no vale (otro papel), se dice y hay que pedir otro código.
+        Some(j) => Some(set_join(&handle.state::<App>(), &j).map_err(|e| format!("!{e}"))?),
+        None => None,
+    };
+    Ok(PairPoll { state, view })
+}
+
 /// Credencial desde un archivo .omnicaster.
 #[tauri::command]
 async fn pick_credential(handle: AppHandle) -> Result<Option<View>, String> {
@@ -367,6 +392,8 @@ fn main() {
             save_settings,
             set_credential,
             pick_credential,
+            pair_start,
+            pair_poll,
             clear_credential,
             pick_backup,
             devices,
