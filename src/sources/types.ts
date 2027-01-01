@@ -9,7 +9,7 @@ export interface SourceItem {
   /** Segundos */
   duration: number;
   cover: string;
-  quality: "flac" | "mp3";
+  quality: "flac" | "mp3" | "mp4";
   /** Ya está en la biblioteca de Studio */
   inLibrary: boolean;
 }
@@ -18,6 +18,8 @@ export interface SourceProgress {
   fase: "en cola" | "trabajando" | "listo" | "error";
   /** 0..1 */
   progreso: number;
+  /** El mismo archivo ya estaba: no se ha duplicado */
+  yaEstaba?: boolean;
 }
 
 export interface SourceConfig {
@@ -37,6 +39,8 @@ export interface SourceContext {
 export interface Source<I extends SourceItem = SourceItem, F = unknown> {
   id: string;
   label: string;
+  /** Sus vídeos, que van aparte de la música */
+  videos?: Source<SourceItem>;
   /** ¿Se enseña en el selector? */
   ready: (config: SourceConfig) => boolean;
   search: (q: string, ctx: SourceContext, signal?: AbortSignal) => Promise<I[]>;

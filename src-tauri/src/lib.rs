@@ -454,6 +454,7 @@ pub fn run() {
             cloudsync::cloud_config_done,
             filedrop::file_download,
             catalog::catalog_download,
+            catalog::clip_download,
             urlimport::url_download,
             cloud::cloud_leave,
             cloudmedia::cloud_media_status,

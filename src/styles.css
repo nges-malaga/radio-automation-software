@@ -6180,6 +6180,8 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 .src-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
 .src-list { max-height: none; flex: 1 1 0; min-height: 0; }
 .src-row img, .src-row .deezer-nocover { width: 48px; height: 48px; }
+.src-show { align-self: flex-start; flex: none; }
+.src-video { margin-right: 5px; }
 .src-badge { flex: none; font-size: 11px; font-weight: 700; color: #22c55e; }
 .src-progress { flex: none; width: 90px; accent-color: var(--accent); }
 .deezer-info .src-error { color: #ff8a8a; white-space: normal; }

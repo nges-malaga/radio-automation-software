@@ -2,7 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { fold } from "../fold";
 import type { Track } from "../types";
-import type { Source, SourceConfig, SourceItem } from "./types";
+import { base, getRows } from "./ngradioCatalog";
+import { ngradioClips } from "./ngradioClips";
+import type { Source, SourceItem } from "./types";
 
 /**
  * Catálogo propio de la emisora: Studio lista lo que ya está en el bucket y lo
@@ -42,7 +44,6 @@ export interface CatalogItem extends SourceItem {
   track: CatalogTrack;
 }
 
-const base = (c: SourceConfig) => c.url.trim().replace(/\/+$/, "");
 const isrcOf = (x?: string | null) => (x ?? "").replace(/[^a-z0-9]/gi, "").toUpperCase();
 const nameOf = (artist: string, title: string) => `${fold(artist).trim()}|${fold(title).trim()}`;
 
@@ -60,30 +61,14 @@ function finder(tracks: Track[]) {
     (names.get(nameOf(t.artist, t.title)) ?? []).some((d) => Math.abs(d - t.duration / 1000) < 3);
 }
 
-function reason(status: number): string {
-  if (status === 401 || status === 403) return "El catálogo no acepta el token: revísalo en Ajustes › Nube";
-  if (status === 404 || status === 410) return "Ese archivo ya no está en el catálogo";
-  return `El catálogo ha respondido con un error (${status})`;
-}
-
 export const ngradioImporter: Source<CatalogItem, CatalogTrack> = {
   id: "ngradio-importer",
   label: "Catálogo → biblioteca",
+  videos: ngradioClips as unknown as Source<SourceItem>,
   ready: (c) => /^https?:\/\/[^/]/.test(base(c)),
 
   async search(q, { config, tracks }, signal) {
-    const url = `${base(config)}/library?q=${encodeURIComponent(q.trim())}&limit=50&offset=0`;
-    const token = config.token.trim();
-    let res: Response;
-    try {
-      res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal });
-    } catch (e) {
-      if (signal?.aborted) throw e;
-      throw new Error("No se puede conectar con el catálogo");
-    }
-    if (!res.ok) throw new Error(reason(res.status));
-    const rows = (await res.json()) as CatalogTrack[];
-    if (!Array.isArray(rows)) throw new Error("El catálogo ha respondido algo que no es una lista");
+    const rows = await getRows<CatalogTrack>(config, `/library?q=${encodeURIComponent(q.trim())}&limit=50&offset=0`, signal);
     const have = finder(tracks);
     return rows.map((t) => ({
       id: String(t.id),

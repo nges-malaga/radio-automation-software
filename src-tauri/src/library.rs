@@ -1742,7 +1742,8 @@ pub async fn scan_folder(app: tauri::AppHandle, state: State<'_, AppState>, path
     }
     tauri::async_runtime::spawn_blocking(move || {
         let _ = app.emit("library://scan", serde_json::json!({ "phase": "list", "done": 0, "total": 0 }));
-        let entries = walk_audio(&root);
+        let music = music_dir_of(&data_dir);
+        let entries: Vec<PathBuf> = walk_audio(&root).into_iter().filter(|p| !crate::catalog::is_clip(&music, p)).collect();
         let _guard = lock_library();
         let mut tracks = read_library_internal(&data_dir);
         let added = catalog_in_place(&data_dir, &mut tracks, entries, |done, total| {

@@ -12,14 +12,61 @@ interface Props {
   onAdded: () => Promise<void>;
 }
 
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+type Show = "all" | "audio" | "video";
+type Job = SourceProgress & { error?: string };
 
-/** Resultados de una fuente, con su botón para traer cada canción a la biblioteca. */
-export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
+const SHOW: [Show, string][] = [
+  ["all", "Todo"],
+  ["audio", "Audio"],
+  ["video", "Vídeo"],
+];
+/** Vídeos que se pintan de una vez: el catálogo los da todos juntos */
+const MAX_VIDEOS = 200;
+
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const textOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Lista de una fuente, que se vuelve a pedir al cambiar lo escrito. `minLetters`: con menos no se pide. */
+function useRows(source: Source<SourceItem> | null, q: string, minLetters: number, ctxRef: { current: Parameters<Source["search"]>[1] }, config: SourceConfig) {
   const [items, setItems] = useState<SourceItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [jobs, setJobs] = useState<Record<string, SourceProgress & { error?: string }>>({});
+  const { url, token } = config;
+  useEffect(() => {
+    setError("");
+    if (!source || q.length < minLetters) {
+      setItems(null);
+      setBusy(false);
+      return;
+    }
+    const stop = new AbortController();
+    setBusy(true);
+    const t = window.setTimeout(
+      () => {
+        source
+          .search(q, ctxRef.current, stop.signal)
+          .then((r) => !stop.signal.aborted && setItems(r))
+          .catch((e) => {
+            if (stop.signal.aborted) return;
+            setItems(null);
+            setError(textOf(e));
+          })
+          .finally(() => !stop.signal.aborted && setBusy(false));
+      },
+      q ? 350 : 0,
+    );
+    return () => {
+      window.clearTimeout(t);
+      stop.abort();
+    };
+  }, [q, source, minLetters, url, token, ctxRef]);
+  return { items, busy, error };
+}
+
+/** Resultados de una fuente, con su botón para traer cada canción a la biblioteca (o cada vídeo a su carpeta). */
+export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
+  const [show, setShow] = useState<Show>("all");
+  const [jobs, setJobs] = useState<Record<string, Job>>({});
   const ctx = useMemo(
     () => ({
       config,
@@ -36,84 +83,92 @@ export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
   ctxRef.current = ctx;
 
   const q = query.trim();
-  const { url, token } = config;
-  useEffect(() => {
-    setError("");
-    if (q.length < 2) {
-      setItems(null);
-      setBusy(false);
-      return;
-    }
-    const stop = new AbortController();
-    setBusy(true);
-    const t = window.setTimeout(() => {
-      source
-        .search(q, ctxRef.current, stop.signal)
-        .then((r) => !stop.signal.aborted && setItems(r))
-        .catch((e) => {
-          if (stop.signal.aborted) return;
-          setItems(null);
-          setError(e instanceof Error ? e.message : String(e));
-        })
-        .finally(() => !stop.signal.aborted && setBusy(false));
-    }, 350);
-    return () => {
-      window.clearTimeout(t);
-      stop.abort();
-    };
-  }, [q, source, url, token]);
+  const videos = source.videos ?? null;
+  const audio = useRows(show === "video" ? null : source, q, 2, ctxRef, config);
+  // En «Vídeo», sin escribir nada salen todos
+  const clips = useRows(show === "audio" ? null : videos, q, show === "video" ? 0 : 2, ctxRef, config);
 
-  const bring = (item: SourceItem) => {
-    const set = (p: SourceProgress & { error?: string }) => setJobs((prev) => ({ ...prev, [item.id]: p }));
-    source.import(item, set, ctxRef.current).catch((e) => set({ fase: "error", progreso: 0, error: e instanceof Error ? e.message : String(e) }));
+  const bring = (from: Source<SourceItem>, key: string, item: SourceItem) => {
+    const set = (p: Job) => setJobs((prev) => ({ ...prev, [key]: p }));
+    from.import(item, set, ctxRef.current).catch((e) => set({ fase: "error", progreso: 0, error: textOf(e) }));
   };
 
+  const row = (from: Source<SourceItem>, it: SourceItem, video: boolean) => {
+    const key = `${from.id}:${it.id}`;
+    const job = jobs[key];
+    const running = job && (job.fase === "en cola" || job.fase === "trabajando");
+    return (
+      <li key={key} className="deezer-row src-row">
+        {it.cover ? <img src={it.cover} alt="" width={48} height={48} loading="lazy" /> : <div className="deezer-nocover" />}
+        <div className="deezer-info">
+          <strong title={`${it.artist} — ${it.title}`}>
+            {video && (
+              <span className="src-video" role="img" aria-label="Vídeo">
+                🎬
+              </span>
+            )}
+            {it.artist} — {it.title}
+          </strong>
+          <span>
+            {it.album ? `${it.album} · ` : ""}
+            {fmt(it.duration)}
+          </span>
+          {job?.error && <span className="src-error" role="alert">{job.error}</span>}
+        </div>
+        {it.inLibrary || job?.fase === "listo" ? (
+          <span className="src-badge">✓ {job?.yaEstaba ? "Ya estaba" : it.quality.toUpperCase()}</span>
+        ) : running ? (
+          <progress
+            className="src-progress"
+            max={1}
+            value={job.fase === "en cola" ? undefined : job.progreso}
+            aria-label={`${video ? "Descargando" : "Importando"} ${it.title}: ${job.fase}`}
+          />
+        ) : (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => bring(from, key, it)}
+            aria-label={video ? `Descargar el vídeo ${it.title}` : undefined}
+            title={video ? "Baja el vídeo a la subcarpeta «video» de la carpeta de música. No entra en la programación." : undefined}
+          >
+            {job?.fase === "error" ? "Reintentar" : video ? "↓ Vídeo" : "Importar"}
+          </button>
+        )}
+      </li>
+    );
+  };
+
+  const busy = audio.busy || clips.busy;
+  const found = (audio.items?.length ?? 0) + (clips.items?.length ?? 0);
+  const answered = (audio.items || clips.items) && !busy;
   return (
     <div className="src-panel">
-      {error ? (
-        <p className="form-error" role="alert">{error}</p>
-      ) : q.length < 2 ? (
+      {videos && (
+        <div className="seg src-show" role="group" aria-label="Qué se muestra del catálogo">
+          {SHOW.map(([id, label]) => (
+            <button key={id} type="button" className={`seg-btn${show === id ? " seg-on" : ""}`} aria-pressed={show === id} onClick={() => setShow(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {audio.error && <p className="form-error" role="alert">{audio.error}</p>}
+      {clips.error && clips.error !== audio.error && <p className="form-error" role="alert">Vídeos: {clips.error}</p>}
+      {show !== "video" && q.length < 2 ? (
         <p className="hint">Escribe al menos 2 letras en el buscador.</p>
-      ) : busy && !items ? (
+      ) : busy && !found ? (
         <p className="hint">Buscando…</p>
-      ) : items?.length === 0 ? (
-        <p className="hint">No hay nada en el catálogo con «{q}».</p>
+      ) : answered && !found && !audio.error && !clips.error ? (
+        <p className="hint">{q ? `No hay nada en el catálogo con «${q}».` : "No hay vídeos en el catálogo."}</p>
       ) : null}
       <ul className="deezer-list src-list" aria-busy={busy}>
-        {(items ?? []).map((it) => {
-          const job = jobs[it.id];
-          const running = job && (job.fase === "en cola" || job.fase === "trabajando");
-          return (
-            <li key={it.id} className="deezer-row src-row">
-              {it.cover ? <img src={it.cover} alt="" width={48} height={48} loading="lazy" /> : <div className="deezer-nocover" />}
-              <div className="deezer-info">
-                <strong title={`${it.artist} — ${it.title}`}>
-                  {it.artist} — {it.title}
-                </strong>
-                <span>
-                  {it.album ? `${it.album} · ` : ""}
-                  {fmt(it.duration)}
-                </span>
-                {job?.error && <span className="src-error" role="alert">{job.error}</span>}
-              </div>
-              {it.inLibrary || job?.fase === "listo" ? (
-                <span className="src-badge">✓ {it.quality === "mp3" ? "MP3" : "FLAC"}</span>
-              ) : running ? (
-                <progress
-                  className="src-progress"
-                  max={1}
-                  value={job.fase === "en cola" ? undefined : job.progreso}
-                  aria-label={`Importando ${it.title}: ${job.fase}`}
-                />
-              ) : (
-                <button type="button" className="btn btn-sm" onClick={() => bring(it)}>
-                  {job?.fase === "error" ? "Reintentar" : "Importar"}
-                </button>
-              )}
-            </li>
-          );
-        })}
+        {(audio.items ?? []).map((it) => row(source, it, false))}
+        {videos && (clips.items ?? []).slice(0, MAX_VIDEOS).map((it) => row(videos, it, true))}
       </ul>
+      {(clips.items?.length ?? 0) > MAX_VIDEOS && (
+        <p className="hint">Se muestran {MAX_VIDEOS} vídeos de {clips.items!.length}: escribe en el buscador para acotar.</p>
+      )}
     </div>
   );
 }
