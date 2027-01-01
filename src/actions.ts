@@ -1,4 +1,4 @@
-import type { ActionStep, Settings, StudioAction } from "./types";
+import type { ActionStep, ScenePart, Settings, StudioAction } from "./types";
 import { sceneName, scenesOf } from "./talkScenes";
 
 /**
@@ -8,6 +8,7 @@ import { sceneName, scenesOf } from "./talkScenes";
  */
 export const STEP_NAMES: Record<ActionStep["kind"], string> = {
   scene: "Recall de escena",
+  light: "Luz ON AIR",
   stop: "Stop música",
   cart: "Reproducir cuña",
   play: "Play música",
@@ -17,6 +18,11 @@ export const STEP_NAMES: Record<ActionStep["kind"], string> = {
   autodj: "AutoDJ",
   video: "Conmutar vídeo (PGM)",
 };
+
+/** Órdenes que se pueden añadir: en una acción, todas menos la luz; en HABLAR, también la luz. */
+export const stepKinds = (talk: boolean) => (Object.keys(STEP_NAMES) as ActionStep["kind"][]).filter((k) => talk || k !== "light");
+
+export const PART_NAMES: Record<ScenePart, string> = { all: "toda la consola", mics: "micros", music: "música y resto" };
 
 export const ACTION_COLORS = ["#3b82f6", "#ef4444", "#22c55e", "#f59e0b", "#a855f7", "#14b8a6", "#ec4899", "#64748b"];
 
@@ -60,6 +66,7 @@ export type PadAction = ReturnType<typeof padActions>[number];
 export function newStep(kind: ActionStep["kind"]): ActionStep {
   switch (kind) {
     case "scene": return { kind, sceneId: "off" };
+    case "light": return { kind, on: true };
     case "stop": return { kind, fadeSecs: 0.5 };
     case "cart": return { kind, trackId: "", label: "", wait: true };
     case "play": return { kind, mode: "resume" };
@@ -79,7 +86,8 @@ export function videoSourceName(s: Settings, source: string): string {
 
 export function stepText(st: ActionStep, s: Settings): string {
   switch (st.kind) {
-    case "scene": return `Escena: ${sceneName(s, st.sceneId)}`;
+    case "scene": return `Escena: ${sceneName(s, st.sceneId)}${st.part && st.part !== "all" ? ` · ${PART_NAMES[st.part]}` : ""}`;
+    case "light": return `Luz ON AIR ${st.on ? "ON" : "OFF"}`;
     case "stop": return "Stop música";
     case "cart": return `Cuña: ${st.label || "sin elegir"}`;
     case "play": return st.mode === "next" ? "Play: siguiente canción" : "Play música";
@@ -114,7 +122,8 @@ export interface ActionApi {
   ready(index: number): Promise<void>;
   /** Lanza la cuña; termina en su Segue o, si no tiene, al acabar (o al empezar si no se espera) */
   cart(index: number, wait: boolean): Promise<void>;
-  scene(id: string): Promise<void>;
+  scene(id: string, part?: ScenePart): Promise<void>;
+  light(on: boolean): Promise<void> | void;
   stop(fadeSecs: number): Promise<void>;
   play(mode: "resume" | "next"): Promise<void>;
   program(id: string): Promise<void> | void;
@@ -134,7 +143,8 @@ export async function runSteps(steps: ActionStep[], api: ActionApi): Promise<voi
     api.onStep(i);
     try {
       switch (s.kind) {
-        case "scene": await api.scene(s.sceneId); break;
+        case "scene": await api.scene(s.sceneId, s.part); break;
+        case "light": await api.light(s.on); break;
         case "stop":
           // La música no se para hasta que la cuña que va detrás está lista: sin hueco.
           if (steps[i + 1]?.kind === "cart") await api.ready(i + 1).catch(() => undefined);

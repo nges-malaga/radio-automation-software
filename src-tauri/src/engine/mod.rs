@@ -207,6 +207,9 @@ struct StripMeter {
     /// Multibanda: reducción de cada banda (dB)
     #[serde(skip_serializing_if = "Option::is_none")]
     mb: Option<[f32; 5]>,
+    /// Compresor multibanda: reducción de cada banda (dB)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mc: Option<[f32; 5]>,
     /// Procesador de voz: reducción del de-esser (dB)
     #[serde(skip_serializing_if = "Option::is_none")]
     vd: Option<f32>,
@@ -646,6 +649,7 @@ fn control_loop(
                             ci: cp.map(|x| x.0), cr: cp.map(|x| x.1),
                             mi: mx.map(|x| x.0), mo: mx.map(|x| x.1), ma: mx.map(|x| x.2),
                             mb,
+                            mc: d.mbc,
                             vd,
                         }
                     })

@@ -450,3 +450,77 @@ fn cart_plays_with_music_stopped_and_music_resumes() {
     s.run(0.05);
     assert!(s.ev.iter().any(|e| matches!(e, Event::Cart { state: "error", .. })));
 }
+
+// ---------------------------------------------------------- repaso de marcas
+
+#[test]
+fn short_spot_fades_out_even_inside_the_crossfade() {
+    // Spot de 5 s que entra con un crossfade de 6: a los 3 s empieza su fade
+    // out a mano y tiene que oírse, aunque la anterior aún se esté yendo.
+    let mut j = track("j", 5.0);
+    j.media_type = "commercial".into();
+    j.fade_out_start = 3.0;
+    let mut s = Sim::new(vec![(track("a", 20.0), tone(20.0, 0.0001)), (j, tone(5.0, 0.5)), (track("b", 20.0), tone(20.0, 0.0001))]);
+    s.p.fade_seconds = 6.0;
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(19.5);
+    assert!((s.at(16.0).0 - 0.5).abs() < 0.02, "el spot, entero al principio {}", s.at(16.0).0);
+    let p = s.at(18.1).0;
+    assert!((p - 0.25).abs() < 0.06, "a mitad de su fade out {p}");
+    assert!(s.at(18.95).0 < 0.06, "y casi en silencio al final {}", s.at(18.95).0);
+}
+
+#[test]
+fn segue_works_without_crossfade() {
+    // Crossfade a 0: el Segue puesto a mano manda igual.
+    let mut a = track("a", 20.0);
+    a.mix_point = 15.0;
+    let mut s = Sim::new(vec![(a, tone(20.0, 0.3)), (track("b", 20.0), tone(20.0, 0.2))]);
+    s.p.fade_seconds = 0.0;
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(17.0);
+    assert_eq!(s.indexes(), vec![-1, 0, 1]);
+    let (p, v) = s.at(16.5);
+    assert!(v == 2 && (p - 0.5).abs() < 0.03, "la actual sigue entera debajo {p} {v}");
+}
+
+#[test]
+fn resuming_inside_the_fade_out_does_not_jump_to_full() {
+    let mut a = track("a", 20.0);
+    a.fade_out_start = 10.0;
+    let mut s = Sim::new(vec![(a, tone(20.0, 0.5))]);
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(1.0);
+    s.p.seek(15.0, &mut s.core, &mut s.ld);
+    s.run(1.0);
+    let p = s.at(1.3).0;
+    assert!((p - 0.24).abs() < 0.04, "a la altura del fundido que toca {p}");
+}
+
+#[test]
+fn short_spot_segue_inside_the_crossfade() {
+    // Y su Segue: la siguiente entra donde está marcado, no al final.
+    let mut j = track("j", 5.0);
+    j.media_type = "commercial".into();
+    j.mix_point = 3.5;
+    let mut s = Sim::new(vec![(track("a", 20.0), tone(20.0, 0.0001)), (j, tone(5.0, 0.5)), (track("b", 20.0), tone(20.0, 0.2))]);
+    s.p.fade_seconds = 6.0;
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(19.5);
+    assert!((s.at(17.3).0 - 0.5).abs() < 0.02, "antes del Segue, solo el spot {}", s.at(17.3).0);
+    assert!((s.at(18.2).0 - 0.7).abs() < 0.03, "los dos a la vez {}", s.at(18.2).0);
+    assert_eq!(s.indexes(), vec![-1, 0, 1, 2], "una sola vez");
+}
+
+#[test]
+fn intro_overlay_fades_out() {
+    let mut a = track("a", 20.0);
+    a.intro_overlay = Some(Overlay { file: "x.wav".into(), at: 4.0, from: 1.0, to: Some(5.0), fade_out: 3.0, ..Default::default() });
+    let mut s = Sim::new(vec![(a, tone(20.0, 0.1))]);
+    s.ld.pcms.insert("ovl:x.wav".into(), tone(6.0, 0.4));
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(9.0);
+    assert!((s.at(5.5).0 - 0.5).abs() < 0.02, "antes del fade out, entera");
+    assert!((s.at(7.05).0 - 0.3).abs() < 0.03, "a la mitad {}", s.at(7.05).0);
+    assert!(s.at(7.95).0 < 0.14, "al final, callada {}", s.at(7.95).0);
+}

@@ -1,9 +1,12 @@
 import { callMain } from "../bridge";
 import { SceneManager } from "./SceneBar";
-import { currentScene, scenesOf, withDuck } from "../talkScenes";
+import { currentScene, scenesOf, talkSteps, withDuck } from "../talkScenes";
+import { newStep, stepKinds } from "../actions";
+import { hasVoiceGap, setVoiceGap } from "../fxPresets";
+import { StepAdd, StepList } from "./Actions";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { MobileSettings, Settings, TalkSettings, TouchSettings } from "../types";
+import type { ActionStep, MobileSettings, Settings, TalkSettings, TouchSettings } from "../types";
 import { availableMonitors } from "@tauri-apps/api/window";
 import { monitorKey } from "../touchWindow";
 import { Help } from "./Help";
@@ -346,7 +349,60 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          4 · Tally ON AIR{" "}
+          4 · Secuencia del botón{" "}
+          <Help>
+            {[
+              "HABLAR funciona como un botón de acción: al abrir y al cerrar hace estas órdenes de arriba abajo, cada una cuando termina la anterior.",
+              "«Consola» pone los niveles de las escenas HABLAR ON y HABLAR OFF, pero por partes: los micros por un lado y la música, con sus efectos, por otro. Entre medias, la espera que quieras.",
+              "Luz ON AIR enciende o apaga la luz testigo en ese momento. Sin esa orden, la luz va sola con el tally, como hasta ahora.",
+              "Si quitas la orden de los micros o de la música, Studio la aplica igualmente al terminar: nunca se quedan a medias. Si vuelves a pulsar antes de que acabe, corta y hace la otra secuencia desde donde iba.",
+            ]}
+          </Help>
+        </h4>
+        {([true, false] as const).map((on) => {
+          const steps = talkSteps(t, on);
+          const key = on ? "onSteps" : "offSteps";
+          const save = (next: ActionStep[] | undefined) => set({ [key]: next });
+          return (
+            <div key={key} className="talk-seq acx-body">
+              <div className="talk-sub">{on ? "Al abrir (HABLAR ON)" : "Al cerrar (HABLAR OFF)"}</div>
+              <StepList talk steps={steps} settings={settings} onChange={save} />
+              <div className="acx-line">
+                <StepAdd
+                  talk
+                  kinds={stepKinds(true)}
+                  onAdd={(k) => save([...steps, k === "scene" ? { kind: "scene", sceneId: on ? "on" : "off", part: "music" } : k === "light" ? { kind: "light", on } : k === "wait" ? { kind: "wait", secs: 0.3 } : newStep(k)])}
+                />
+                {t[key] && (
+                  <button type="button" className="btn btn-sm" onClick={() => save(undefined)}>
+                    Restablecer
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={hasVoiceGap(settings)}
+            disabled={!t.music.length}
+            onChange={(e) => onChange(setVoiceGap({ ...settings, talk: t }, e.target.checked, currentScene(settings)))}
+          />
+          <span>Hueco para la voz en la música</span>{" "}
+          <Help>
+            {[
+              "Al bajar la música, pone en ella el compresor multibanda con el preset «Hueco para la voz»: aparta unos 9 dB la zona donde se entiende el habla y deja casi igual los graves y el brillo. Al cerrar, lo quita.",
+              "Como la voz ya tiene sitio, puedes bajar menos el fader: prueba con la música a −12 dB en vez de −18.",
+              "El preset se retoca en la consola, en el efecto «Multibanda» de ese canal o bus. Necesita el motor de audio nativo.",
+            ]}
+          </Help>
+        </label>
+      </section>
+
+      <section className="talk-card">
+        <h4>
+          5 · Tally ON AIR{" "}
           <Help>Señalización de micros al aire: en el monitor de locutorio, en un rótulo a pantalla completa o con una luz testigo.</Help>
         </h4>
         <div className="talk-seg" role="radiogroup" aria-label="Disparo del tally">
@@ -423,7 +479,7 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
 
       <section className="talk-card">
         <h4>
-          5 · Pulsador externo (GPI) <span className="talk-opt">opcional</span>
+          6 · Pulsador externo (GPI) <span className="talk-opt">opcional</span>
         </h4>
         <p className="hint">Un pulsador o un interruptor conectado a la entrada de la Shelly (borne SW) también acciona HABLAR:</p>
         <ol className="talk-steps">

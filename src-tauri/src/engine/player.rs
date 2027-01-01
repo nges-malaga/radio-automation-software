@@ -113,6 +113,8 @@ pub struct Overlay {
     /// Cut in y cut out del propio audio (segundos de su archivo)
     pub from: f64,
     pub to: Option<f64>,
+    /// Su fade out: desde aquí (segundos de su archivo) baja hasta el final
+    pub fade_out: f64,
     #[serde(skip)]
     pub key: String,
 }
@@ -199,6 +201,8 @@ struct Deck {
     /// Duracion total del archivo (diagnostico)
     duration: f64,
     fade_out_set: bool,
+    /// Hasta aquí dura su fundido de entrada: el de salida no lo pisa
+    rise_until: u64,
 }
 
 enum Pending {
@@ -591,6 +595,7 @@ impl Player {
             end,
             duration: dur,
             fade_out_set: false,
+            rise_until: start_at,
         });
         self.add_overlay(track, ovl, start, start_at, core);
         self.fading_until = None;
@@ -621,6 +626,11 @@ impl Player {
         if first >= end {
             return;
         }
+        let mut gain = Env::constant(1.0);
+        let fade = (o.fade_out.max(0.0) * rate) as usize;
+        if fade > first && fade < end {
+            gain.schedule(begin + (fade - first) as u64, 1.0, begin + (end - first) as u64, 0.0);
+        }
         core.voices.add(Voice {
             id: 0,
             pcm,
@@ -628,7 +638,7 @@ impl Player {
             from: first,
             end,
             stop_at: None,
-            gain: Env::constant(1.0),
+            gain,
             norm: (10f64.powf(o.gain_db / 20.0)).clamp(0.01, 16.0) as f32,
         });
     }
@@ -832,7 +842,8 @@ impl Player {
                 self.fading_until = None;
             }
         }
-        let fading = self.fading_until.is_some() || matches!(self.pending, Some(Pending::Crossfade { .. }));
+        let crossing = matches!(self.pending, Some(Pending::Crossfade { .. }));
+        let fading = self.fading_until.is_some() || crossing;
 
         if pos >= d.end || !core.voices.alive(d.voice) && core.now > d.start_at {
             self.report_early(&d, "Fin de pista", pos);
@@ -842,11 +853,15 @@ impl Player {
 
         // Fade out: desde su punto hasta el final, la pista baja al silencio.
         let fade_out = self.fade_out_of(self.index);
-        if !fading && !d.fade_out_set && fade_out > 0.0 && pos >= fade_out && pos < d.end {
+        // No espera a que termine de irse la anterior: un spot más corto que el
+        // crossfade se quedaba sin él.
+        if !d.fade_out_set && core.now >= d.rise_until && fade_out > 0.0 && pos >= fade_out && pos < d.end {
             let now = core.now;
             let until = now + core.frames(d.end - pos);
             if let Some(v) = core.voices.get_mut(d.voice) {
-                let cur = v.gain.value_at(now);
+                // Al reanudar o saltar dentro del fundido, a la altura que toca
+                let due = ((d.end - pos) / (d.end - fade_out)).clamp(0.0, 1.0) as f32;
+                let cur = v.gain.value_at(now).min(due);
                 v.gain.schedule(now, cur, until, 0.0);
             }
             d.fade_out_set = true;
@@ -876,7 +891,10 @@ impl Player {
         } else {
             d.end - self.fade_seconds
         };
-        if !fading && self.index >= 0 && self.fade_seconds > 0.0 && pos >= cross_at && next >= 0 && next != self.index {
+        // El Segue y el final de una cuña mandan aunque la anterior aún se esté
+        // yendo; el Segue, también con el crossfade a 0.
+        let ready = if mix > 0.0 { !crossing } else { self.fade_seconds > 0.0 && if jingle { !crossing } else { !fading } };
+        if ready && self.index >= 0 && pos >= cross_at && next >= 0 && next != self.index {
             self.report_early(&d, if mix > 0.0 { "Segue" } else { "Crossfade" }, pos);
             self.eq_next = if eq { eq_secs } else { 0.0 };
             self.begin_crossfade(next as usize, mix > 0.0 || (jingle && !eq), remaining, core, ld);
@@ -928,6 +946,7 @@ impl Player {
         let rate = core.rate as f64;
         let mut gain = Env::constant(1.0);
         let overlap;
+        let mut rise_until = start_at;
         if available <= 0.05 {
             // La decodificacion tardo mas que la pista: empalme limpio.
             core.voices.fade_stop(d.voice, now, core.frames(0.01));
@@ -936,6 +955,7 @@ impl Player {
             overlap = fade_target.min(available);
             // Jingles, programas y comerciales entran siempre a volumen completo.
             let rise = if eq || (self.fade_in && !crate::library::no_auto_fades(&track.media_type)) { overlap } else { 0.03 };
+            rise_until = start_at + core.frames(rise);
             if eq {
                 gain.schedule_eq(start_at, 0.0, start_at + core.frames(rise), 1.0);
             } else {
@@ -986,6 +1006,7 @@ impl Player {
             end: next_end,
             duration: dur,
             fade_out_set: false,
+            rise_until,
         });
         let ovl = ready_overlays(&track, ld);
         self.add_overlay(&track, ovl, next_start, start_at, core);

@@ -144,6 +144,8 @@ export interface IntroOverlay {
   /** Cut in y cut out del propio audio (segundos de su archivo); sin ellos, entero */
   from?: number;
   to?: number;
+  /** Dónde empieza su fade out (segundos de su archivo; 0 = ninguno) */
+  fadeOut?: number;
   gainDb: number;
 }
 
@@ -213,10 +215,18 @@ export const LIVE_RECORD_DEFAULTS: Required<LiveRecordSettings> = {
   blockId: "",
 };
 
+/** Lo que suena de un audio entre su cut in y su cut out (segundos de su archivo). */
+export function tramoDe(c: Pick<Track, "trimStart" | "trimEnd" | "trimManual" | "durationSecs">): { from: number; to: number } {
+  const from = Math.max(0, c.trimStart || 0);
+  let to = c.trimEnd ?? c.durationSecs;
+  // Como el motor: un recorte automático de más de la mitad es un error del análisis
+  if (!c.trimManual && to < c.durationSecs / 2) to = c.durationSecs;
+  return { from, to: Math.min(c.durationSecs, to) };
+}
+
 export function effectiveDuration(t: Track): number {
-  const start = Math.max(0, t.trimStart || 0);
-  const end = t.trimEnd ?? t.durationSecs;
-  return Math.max(0, end - start);
+  const { from, to } = tramoDe(t);
+  return Math.max(0, to - from);
 }
 
 export interface AnalysisResult {
@@ -602,6 +612,21 @@ export interface PluginSlot {
   off?: boolean;
 }
 
+/** Compresor multibanda: 5 bandas (cortes en 120, 500, 2000 y 7000 Hz) */
+export interface MultibandSettings {
+  enabled: boolean;
+  bands: { thresholdDb: number; ratio: number; gainDb: number }[];
+  attackMs: number;
+  releaseMs: number;
+}
+
+export const MULTIBAND_DEFAULT: MultibandSettings = {
+  enabled: false,
+  bands: [0, 1, 2, 3, 4].map(() => ({ thresholdDb: -24, ratio: 2, gainDb: 0 })),
+  attackMs: 20,
+  releaseMs: 250,
+};
+
 export interface CompressorSettings {
   enabled: boolean;
   thresholdDb: number;
@@ -701,6 +726,7 @@ export interface MixerChannel {
   muted: boolean;
   leveler?: LevelerSettings;
   compressor?: CompressorSettings;
+  multiband?: MultibandSettings;
   /** Maximizador (motor nativo), lo último de la cadena */
   maximizer?: MaximizerSettings;
   /** Procesador de voz (solo canales): filtro, EQ y de-esser */
@@ -728,6 +754,7 @@ export interface MixerBus {
   muted: boolean;
   leveler?: LevelerSettings;
   compressor?: CompressorSettings;
+  multiband?: MultibandSettings;
   /** Maximizador (motor nativo), lo último de la cadena */
   maximizer?: MaximizerSettings;
   plugins?: PluginSlot[];
@@ -1237,7 +1264,10 @@ export interface ConsoleScene {
 
 /** Orden de una acción */
 export type ActionStep =
-  | { kind: "scene"; sceneId: string }
+  /** `part`: solo en la secuencia de HABLAR (los micros por un lado y la música por otro) */
+  | { kind: "scene"; sceneId: string; part?: ScenePart }
+  /** Luz ON AIR: solo en la secuencia de HABLAR */
+  | { kind: "light"; on: boolean }
   | { kind: "stop"; fadeSecs: number }
   | { kind: "cart"; trackId: string; label: string; wait: boolean }
   | { kind: "play"; mode: "resume" | "next" }
@@ -1266,6 +1296,9 @@ export interface ActionRun {
   running: boolean;
   error?: string;
 }
+/** Qué tiras de la escena: los micros de HABLAR, o la música y todo lo demás */
+export type ScenePart = "all" | "mics" | "music";
+
 /** Lo que guarda una escena de cada tira */
 export interface SceneStrip {
   gainDb: number;
@@ -1302,10 +1335,13 @@ export interface TalkSettings {
   scope?: string[];
   /** Preset de cada efecto que pone cada escena: escena → tira → efecto → id del preset (u "off" = apagado) */
   sceneFx?: Record<TalkScene, Record<string, Partial<Record<FxKind, string>>>>;
+  /** Secuencia del botón al abrir y al cerrar (sin ellas, la de serie) */
+  onSteps?: ActionStep[];
+  offSteps?: ActionStep[];
 }
 
 /** Efectos propios de la consola con presets */
-export type FxKind = "gate" | "voice" | "leveler" | "compressor" | "maximizer";
+export type FxKind = "gate" | "voice" | "leveler" | "compressor" | "multiband" | "maximizer";
 /** Preset guardado por el usuario: los ajustes enteros del efecto */
 export interface FxPreset {
   id: string;

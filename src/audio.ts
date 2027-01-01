@@ -378,7 +378,12 @@ export class RadioPlayer {
     source.connect(gain);
     gain.connect(this.master);
     const from = Math.min(o.from ?? 0, buf.duration);
-    source.start(when, from, Math.max(0, Math.min(o.to ?? buf.duration, buf.duration) - from));
+    const to = Math.max(from, Math.min(o.to ?? buf.duration, buf.duration));
+    source.start(when, from, to - from);
+    if (o.fadeOut && o.fadeOut > from && o.fadeOut < to) {
+      gain.gain.setValueAtTime(gain.gain.value, when + o.fadeOut - from);
+      gain.gain.linearRampToValueAtTime(0.0001, when + to - from);
+    }
     deck.overlay = { source, gain };
   }
 
@@ -878,7 +883,7 @@ export class RadioPlayer {
     if (
       !this.fading &&
       this.index >= 0 &&
-      this.fadeSeconds > 0 &&
+      (this.fadeSeconds > 0 || mixPoint > 0) &&
       pos >= crossfadeAt &&
       nextIdx >= 0 &&
       nextIdx !== this.index

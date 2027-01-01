@@ -28,6 +28,8 @@ export type LiveMeter = {
   ma?: number;
   /** Multibanda: reducción de cada banda (dB) */
   mb?: number[];
+  /** Compresor multibanda: reducción de cada banda (dB) */
+  mc?: number[];
   /** Procesador de voz: reducción del de-esser (dB) */
   vd?: number;
 };

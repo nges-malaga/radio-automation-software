@@ -15,11 +15,13 @@ pub struct StripDyn {
     pub max: Option<(f32, f32, f32)>,
     /// Multibanda: reducción de cada banda (dB)
     pub maxb: Option<[f32; 5]>,
+    /// Compresor multibanda: reducción de cada banda (dB)
+    pub mbc: Option<[f32; 5]>,
     /// Procesador de voz: reducción del de-esser (dB)
     pub voice: Option<f32>,
 }
 
-use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg, ProbeResult, Voice, VoiceCfg, VoiceProbe};
+use super::dsp::{Compressor, CompressorCfg, Gate, GateCfg, Leveler, LevelerCfg, Limiter, Maximizer, MaximizerCfg, Multiband, MultibandCfg, ProbeResult, Voice, VoiceCfg, VoiceProbe};
 use super::vst::{Host as VstHost, PluginCfg};
 use std::sync::Arc;
 
@@ -126,6 +128,8 @@ pub struct ChannelCfg {
     pub voice: VoiceCfg,
     pub leveler: LevelerCfg,
     pub compressor: CompressorCfg,
+    /// Compresor multibanda (tras el compresor)
+    pub multiband: MultibandCfg,
     /// Maximizador (lo ultimo de la cadena, tras los plugins)
     pub maximizer: MaximizerCfg,
     /// Plugins VST3 (en orden, despues del compresor)
@@ -157,6 +161,8 @@ pub struct BusCfg {
     pub insert: InsertCfg,
     pub leveler: LevelerCfg,
     pub compressor: CompressorCfg,
+    /// Compresor multibanda (tras el compresor)
+    pub multiband: MultibandCfg,
     /// Maximizador (lo ultimo de la cadena, tras los plugins)
     pub maximizer: MaximizerCfg,
     /// Plugins VST3 (en orden, despues del compresor)
@@ -307,6 +313,7 @@ struct Chan {
     voice: Option<Voice>,
     leveler: Option<Leveler>,
     comp: Option<Compressor>,
+    mbc: Option<Multiband>,
     fx: Vec<Arc<VstHost>>,
     max: Option<Maximizer>,
     /// Indice en `Plan::inserts`, si el canal tiene insert
@@ -366,6 +373,7 @@ struct Bus {
     insert: Option<usize>,
     leveler: Option<Leveler>,
     comp: Option<Compressor>,
+    mbc: Option<Multiband>,
     fx: Vec<Arc<VstHost>>,
     max: Option<Maximizer>,
 }
@@ -592,8 +600,9 @@ impl Plan {
             let pb = prev.and_then(|p| p.buses.iter().find(|x| x.key == key));
             let leveler = Leveler::new(&b.leveler).map(|lv| lv.carry(pb.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&b.compressor).map(|c| c.carry(pb.and_then(|x| x.comp.as_ref())));
+            let mbc = Multiband::next(&b.multiband, pb.and_then(|x| x.mbc.as_ref()));
             let max = Maximizer::new(&b.maximizer).map(|m| m.carry(pb.and_then(|x| x.max.as_ref())));
-            buses.push(Bus { gl, gr, key, out, buf: buf(), meter: Meter::default(), pan: b.pan, open: !b.muted, mg: balance(db_to_gain(b.gain_db), b.pan), insert, leveler, comp, fx: fx_of(&b.plugins), max });
+            buses.push(Bus { gl, gr, key, out, buf: buf(), meter: Meter::default(), pan: b.pan, open: !b.muted, mg: balance(db_to_gain(b.gain_db), b.pan), insert, leveler, comp, mbc, fx: fx_of(&b.plugins), max });
         }
         let bus_ids: Vec<&str> = cfg.mixer_buses.iter().map(|b| b.id.as_str()).collect();
 
@@ -670,9 +679,10 @@ impl Plan {
             let gate = Gate::new(&c.gate).map(|g| g.carry(pc.and_then(|x| x.gate.as_ref())));
             let leveler = Leveler::new(&c.leveler).map(|lv| lv.carry(pc.and_then(|x| x.leveler.as_ref())));
             let comp = Compressor::new(&c.compressor).map(|x| x.carry(pc.and_then(|y| y.comp.as_ref())));
+            let mbc = Multiband::next(&c.multiband, pc.and_then(|x| x.mbc.as_ref()));
             let max = Maximizer::new(&c.maximizer).map(|m| m.carry(pc.and_then(|y| y.max.as_ref())));
             let voice = Voice::new(&c.voice).map(|v| v.carry(pc.and_then(|y| y.voice.as_ref())));
-            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, mg: balance(db_to_gain(c.gain_db), c.pan), input_gain, agc, gate, voice, leveler, comp, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync), probe: pc.and_then(|x| x.probe.clone())});
+            chans.push(Chan { gl, gr, key, src, dest, sends, meter: Meter::default(), pan: c.pan, open, mg: balance(db_to_gain(c.gain_db), c.pan), input_gain, agc, gate, voice, leveler, comp, mbc, fx: fx_of(&c.plugins), max, mono: match c.mono_mode.as_str() { "sum" => 1, "left" => 2, "right" => 3, _ => 0 }, insert, sync: c.sync, delay: DelayLine::new(c.sync), probe: pc.and_then(|x| x.probe.clone())});
         }
 
         // Escucha del estudio: nunca por la salida que va al aire.
@@ -821,12 +831,12 @@ impl Plan {
     pub fn take_meters(&mut self) -> Vec<(String, f32, f32, StripDyn)> {
         let mut out = Vec::with_capacity(self.chans.len() + self.buses.len());
         for c in self.chans.iter_mut() {
-            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()), maxb: c.max.as_mut().and_then(|x| x.take_bands()), voice: c.voice.as_mut().map(|v| v.take_meter()) };
+            let dy = StripDyn { gate: c.gate.as_mut().map(|g| g.take_meter()), lv: c.leveler.as_ref().map(|l| l.meter()), comp: c.comp.as_mut().map(|x| x.take_meter()), max: c.max.as_mut().map(|x| x.take_meter()), maxb: c.max.as_mut().and_then(|x| x.take_bands()), mbc: c.mbc.as_mut().map(|x| x.take_gr()), voice: c.voice.as_mut().map(|v| v.take_meter()) };
             out.push((c.key.clone(), c.meter.l, c.meter.r, dy));
             c.meter = Meter::default();
         }
         for b in self.buses.iter_mut() {
-            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()), maxb: b.max.as_mut().and_then(|x| x.take_bands()), voice: None };
+            let dy = StripDyn { gate: None, lv: b.leveler.as_ref().map(|l| l.meter()), comp: b.comp.as_mut().map(|x| x.take_meter()), max: b.max.as_mut().map(|x| x.take_meter()), maxb: b.max.as_mut().and_then(|x| x.take_bands()), mbc: b.mbc.as_mut().map(|x| x.take_gr()), voice: None };
             out.push((b.key.clone(), b.meter.l, b.meter.r, dy));
             b.meter = Meter::default();
         }
@@ -957,7 +967,7 @@ impl Plan {
                 }
             }
             // Nivelador y compresor del canal (antes del fader).
-            if (c.voice.is_some() || c.leveler.is_some() || c.comp.is_some() || !c.fx.is_empty() || c.max.is_some() || c.sync) && src.len() >= n {
+            if (c.voice.is_some() || c.leveler.is_some() || c.comp.is_some() || c.mbc.is_some() || !c.fx.is_empty() || c.max.is_some() || c.sync) && src.len() >= n {
                 self.lv[..n].copy_from_slice(&src[..n]);
                 if let Some(v) = c.voice.as_mut() {
                     v.process(&mut self.lv[..n], c.mono != 0);
@@ -967,6 +977,9 @@ impl Plan {
                 }
                 if let Some(cp) = c.comp.as_mut() {
                     cp.process(&mut self.lv[..n]);
+                }
+                if let Some(mb) = c.mbc.as_mut() {
+                    mb.process(&mut self.lv[..n]);
                 }
                 for fx in &c.fx {
                     fx.process(&mut self.lv[..n], frames);
@@ -1058,6 +1071,9 @@ impl Plan {
             }
             if let Some(cp) = b.comp.as_mut() {
                 cp.process(&mut b.buf[..n]);
+            }
+            if let Some(mb) = b.mbc.as_mut() {
+                mb.process(&mut b.buf[..n]);
             }
             for fx in &b.fx {
                 fx.process(&mut b.buf[..n], frames);

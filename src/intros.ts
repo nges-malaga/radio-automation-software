@@ -1,4 +1,5 @@
-import type { IntroOverlay, IntroSettings, Track } from "./types";
+import { noAutoFades } from "./mediaTypes";
+import { tramoDe, type IntroOverlay, type IntroSettings, type Track } from "./types";
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -14,15 +15,6 @@ export function introGap(t: Track): number {
   if (!(t.introPoint > 0)) return 0;
   const start = Math.max(0, t.trimStart || 0);
   return Math.max(0, t.introPoint - start);
-}
-
-/** Lo que suena de un audio entre su cut in y su cut out (segundos de su archivo). */
-export function tramoDe(c: Pick<Track, "trimStart" | "trimEnd" | "trimManual" | "durationSecs">): { from: number; to: number } {
-  const from = Math.max(0, c.trimStart || 0);
-  let to = c.trimEnd ?? c.durationSecs;
-  // Como el motor: un recorte automático de más de la mitad es un error del análisis
-  if (!c.trimManual && to < c.durationSecs / 2) to = c.durationSecs;
-  return { from, to: Math.min(c.durationSecs, to) };
 }
 
 const dura = (c: Track) => {
@@ -56,5 +48,8 @@ export function pickIntro(
   const dur = to - from;
   const start = Math.max(0, t.trimStart || 0);
   const at = cfg.align === "start" ? start : Math.max(start, t.introPoint - dur);
-  return { file: chosen.file, durationSecs: dur, at, gainDb: cfg.gainDb || 0, from, to };
+  // Su fade out, salvo el automático en los tipos que no lo llevan
+  const fade = chosen.fadeOutStart || 0;
+  const fadeOut = fade > from && fade < to && !(chosen.markersAuto && noAutoFades(chosen.mediaType)) ? fade : 0;
+  return { file: chosen.file, durationSecs: dur, at, gainDb: cfg.gainDb || 0, from, to, fadeOut };
 }

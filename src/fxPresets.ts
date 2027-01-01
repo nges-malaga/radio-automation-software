@@ -1,4 +1,4 @@
-import type { FxKind, FxPreset, MixerBus, MixerChannel, Settings, TalkScene } from "./types";
+import type { FxKind, FxPreset, MixerBus, MixerChannel, MultibandSettings, Settings, TalkScene } from "./types";
 
 /** Presets propios de los efectos de la consola, y cuál pone cada escena. */
 
@@ -7,6 +7,7 @@ export const FX_NAMES: Record<FxKind, string> = {
   voice: "Voz",
   leveler: "Nivelador",
   compressor: "Compresor",
+  multiband: "Multibanda",
   maximizer: "Maximizador",
 };
 /** En una escena: el efecto, apagado */
@@ -31,11 +32,12 @@ export function savePreset(list: FxPreset[] | undefined, kind: FxKind, name: str
 }
 
 /** Qué pone una escena en cada tira. Lo que ya no existe (preset o tira borrados) no toca nada. */
-export function withSceneFx(s: Settings, scene: TalkScene): Settings {
+export function withSceneFx(s: Settings, scene: TalkScene, only: (key: string) => boolean = () => true): Settings {
   const want = s.talk?.sceneFx?.[scene];
   if (!want) return s;
   const put = <T extends MixerChannel | MixerBus>(x: T, key: string): T => {
     let out = x;
+    if (!only(key)) return out;
     for (const [k, id] of Object.entries(want[key] ?? {})) {
       const kind = k as FxKind;
       const cur = (out as unknown as Record<string, unknown>)[kind] as Value | null | undefined;
@@ -65,4 +67,54 @@ export function setSceneFx(s: Settings, scene: TalkScene, key: string, kind: FxK
   all[scene] = { ...(all[scene] ?? {}), [key]: strip };
   const next = { ...s, talk: { ...s.talk, sceneFx: all } };
   return active && id ? withSceneFx(next, scene) : next;
+}
+
+/**
+ * «Hueco para la voz»: en la música, aparta la zona donde se entiende el habla
+ * (500–7000 Hz) y deja casi igual los graves y el brillo. Medido en el motor
+ * con una canción a −16 LUFS: −2, −4, −9, −6 y −1 dB (ver dsp.rs).
+ */
+export const VOICE_GAP: MultibandSettings = {
+  enabled: true,
+  bands: [
+    { thresholdDb: -20, ratio: 1.5, gainDb: 0 },
+    { thresholdDb: -26, ratio: 2, gainDb: -1.5 },
+    { thresholdDb: -34, ratio: 3, gainDb: -3 },
+    { thresholdDb: -36, ratio: 3, gainDb: -2.5 },
+    { thresholdDb: -30, ratio: 1.5, gainDb: 0 },
+  ],
+  attackMs: 15,
+  releaseMs: 300,
+};
+export const VOICE_GAP_NAME = "Hueco para la voz";
+
+/** ¿HABLAR ON pone un multibanda en toda la música, y HABLAR OFF lo quita o lo cambia? */
+export function hasVoiceGap(s: Settings): boolean {
+  const t = s.talk;
+  const ids = new Set((s.fxPresets ?? []).filter((p) => p.kind === "multiband").map((p) => p.id));
+  return !!t?.music.length && t.music.every((k) => ids.has(t.sceneFx?.on?.[k]?.multiband ?? "") && !!t.sceneFx?.off?.[k]?.multiband);
+}
+
+/** Lo pone o lo quita en la música de HABLAR. Si el operador ya retocó el preset, se respeta. */
+export function setVoiceGap(s: Settings, on: boolean, active: TalkScene): Settings {
+  const t = s.talk;
+  if (!t) return s;
+  let next = s;
+  if (on && !(s.fxPresets ?? []).some((p) => p.kind === "multiband" && p.name === VOICE_GAP_NAME))
+    next = { ...s, fxPresets: savePreset(s.fxPresets, "multiband", VOICE_GAP_NAME, { ...VOICE_GAP }) };
+  const id = (next.fxPresets ?? []).find((p) => p.kind === "multiband" && p.name === VOICE_GAP_NAME)?.id ?? "";
+  for (const key of t.music) {
+    // En OFF vuelve a como estaba: apagado, o con el multibanda que ya llevara la música.
+    const strip = (next.mixerChannels ?? []).find((c) => `ch:${c.id}` === key) ?? (next.mixerBuses ?? []).find((b) => `bus:${b.id}` === key);
+    let back: string = FX_OFF;
+    if (on && active !== "on" && strip?.multiband?.enabled) {
+      const name = `Música normal (${strip.name})`.slice(0, FX_NAME_MAX);
+      next = { ...next, fxPresets: savePreset(next.fxPresets, "multiband", name, { ...strip.multiband }) };
+      back = next.fxPresets!.find((p) => p.kind === "multiband" && p.name === name)!.id;
+    }
+    if (!on && active === "on") next = withSceneFx(next, "off", (k) => k === key);
+    next = setSceneFx(next, "on", key, "multiband", on ? id : "", active === "on");
+    next = setSceneFx(next, "off", key, "multiband", on ? back : "", false);
+  }
+  return next;
 }

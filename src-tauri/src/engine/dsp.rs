@@ -663,6 +663,10 @@ struct BandComp {
     gr_db: f32,
     gain: f32,
     gr_max: f32,
+    /// Ganancia a la que va `gain` (al cambiar de ajuste, sin salto)
+    gain_to: f32,
+    /// El umbral se mide antes de la ganancia de la banda (compresor) o después (maximizador)
+    pre: bool,
 }
 
 /// Las 5 bandas: se separan (con la fase igualada para que, sin limitar,
@@ -679,19 +683,24 @@ pub struct MultiBand {
 impl MultiBand {
     fn new(cfg: &MaximizerCfg, ceiling_db: f32) -> MultiBand {
         let p = mb_profile(&cfg.profile);
-        let q = std::f32::consts::FRAC_1_SQRT_2;
         let att_ms = [15.0f32, 8.0, 4.0, 2.0, 1.0];
         let rel_ms = [400.0f32, 250.0, 150.0, 100.0, 80.0];
         let scale = if cfg.auto_release { 1.0 } else { (cfg.release_ms as f32 / 100.0).clamp(0.2, 5.0) };
         let coef = |ms: f32| (-1.0 / (ms.max(0.05) * 0.001 * 48_000.0)).exp();
-        let mut comp = [BandComp { thr_db: 0.0, slope: 0.0, att: 0.0, rel: 0.0, gr_db: 0.0, gain: 1.0, gr_max: 0.0 }; 5];
+        let mut comp = [BandComp { thr_db: 0.0, slope: 0.0, att: 0.0, rel: 0.0, gr_db: 0.0, gain: 1.0, gr_max: 0.0, gain_to: 1.0, pre: false }; 5];
         for (i, c) in comp.iter_mut().enumerate() {
             c.thr_db = ceiling_db - 8.0 + p.offset_db[i];
             c.slope = 1.0 - 1.0 / p.ratio;
             c.att = coef(att_ms[i]);
             c.rel = coef(rel_ms[i] * scale);
             c.gain = 10f32.powf(p.gain_db[i] / 20.0);
+            c.gain_to = c.gain;
         }
+        MultiBand::with(comp)
+    }
+
+    fn with(comp: [BandComp; 5]) -> MultiBand {
+        let q = std::f32::consts::FRAC_1_SQRT_2;
         let mut ap: [[Option<Biquad>; 3]; 3] = [[None; 3]; 3];
         for (i, row) in ap.iter_mut().enumerate() {
             for (k, slot) in row.iter_mut().enumerate() {
@@ -734,9 +743,10 @@ impl MultiBand {
         }
         let (mut y0, mut y1) = (0.0, 0.0);
         for (b, c) in bands.iter().zip(self.comp.iter_mut()) {
+            c.gain += (c.gain_to - c.gain) * BAND_GLIDE;
             let l = b[0] * c.gain;
             let r = b[1] * c.gain;
-            let pk = l.abs().max(r.abs()).max(1e-9);
+            let pk = if c.pre { b[0].abs().max(b[1].abs()) } else { l.abs().max(r.abs()) }.max(1e-9);
             let over = 20.0 * pk.log10() - c.thr_db;
             // Rodilla suave de 6 dB
             let want = if over <= -3.0 {
@@ -757,6 +767,174 @@ impl MultiBand {
             y1 += r * g;
         }
         (y0, y1)
+    }
+}
+
+/// Paso por muestra de la ganancia de una banda (unos 40 ms hasta llegar).
+const BAND_GLIDE: f32 = 1.0 / (0.04 * 48_000.0);
+
+/// Una banda del compresor multibanda.
+#[derive(Deserialize, Clone, Copy, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BandCfg {
+    pub threshold_db: f64,
+    pub ratio: f64,
+    /// Ganancia de la banda (dB), después de comprimir
+    pub gain_db: f64,
+}
+
+impl Default for BandCfg {
+    fn default() -> Self {
+        BandCfg { threshold_db: -18.0, ratio: 2.0, gain_db: 0.0 }
+    }
+}
+
+/// Compresor multibanda: las mismas 5 bandas del maximizador, cada una con
+/// su umbral, su ratio y su ganancia.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MultibandCfg {
+    pub enabled: bool,
+    pub bands: Vec<BandCfg>,
+    pub attack_ms: f64,
+    pub release_ms: f64,
+}
+
+impl Default for MultibandCfg {
+    fn default() -> Self {
+        MultibandCfg { enabled: false, bands: Vec::new(), attack_ms: 20.0, release_ms: 250.0 }
+    }
+}
+
+/// Entra y sale mezclándose con la señal limpia (80 ms): una escena puede
+/// ponerlo y quitarlo en antena sin chasquido.
+#[derive(Clone)]
+pub struct Multiband {
+    mb: MultiBand,
+    wet: f32,
+    wet_to: f32,
+}
+
+impl Multiband {
+    /// `prev`: el que sonaba. Apagado, sigue hasta terminar de irse.
+    pub fn next(cfg: &MultibandCfg, prev: Option<&Multiband>) -> Option<Multiband> {
+        if !cfg.enabled {
+            return prev.filter(|p| p.wet > 0.0).map(|p| Multiband { wet_to: 0.0, ..p.clone() });
+        }
+        let coef = |ms: f64| (-1.0 / (ms.clamp(0.5, 3000.0) as f32 * 0.001 * 48_000.0)).exp();
+        let mut comp = [BandComp { thr_db: 0.0, slope: 0.0, att: coef(cfg.attack_ms), rel: coef(cfg.release_ms), gr_db: 0.0, gain: 1.0, gr_max: 0.0, gain_to: 1.0, pre: true }; 5];
+        for (i, c) in comp.iter_mut().enumerate() {
+            let b = cfg.bands.get(i).copied().unwrap_or(BandCfg { ratio: 1.0, ..Default::default() });
+            c.thr_db = b.threshold_db.clamp(-60.0, 0.0) as f32;
+            c.slope = 1.0 - 1.0 / b.ratio.clamp(1.0, 20.0) as f32;
+            c.gain_to = 10f32.powf(b.gain_db.clamp(-24.0, 12.0) as f32 / 20.0);
+            c.gain = c.gain_to;
+            if let Some(old) = prev.map(|p| &p.mb.comp[i]) {
+                c.gain = old.gain;
+                c.gr_db = old.gr_db;
+            }
+        }
+        let mb = match prev {
+            Some(p) => MultiBand { comp, ..p.mb.clone() },
+            None => MultiBand::with(comp),
+        };
+        Some(Multiband { mb, wet: prev.map_or(0.0, |p| p.wet), wet_to: 1.0 })
+    }
+
+    pub fn take_gr(&mut self) -> [f32; 5] {
+        self.mb.take_gr()
+    }
+
+    pub fn process(&mut self, buf: &mut [f32]) {
+        if self.wet <= 0.0 && self.wet_to <= 0.0 {
+            return;
+        }
+        let step = 1.0 / (0.08 * 48_000.0);
+        for f in buf.chunks_exact_mut(2) {
+            self.wet = if self.wet < self.wet_to { (self.wet + step).min(self.wet_to) } else { (self.wet - step).max(self.wet_to) };
+            let (l, r) = self.mb.tick(f[0], f[1]);
+            f[0] += (l - f[0]) * self.wet;
+            f[1] += (r - f[1]) * self.wet;
+        }
+    }
+}
+
+#[cfg(test)]
+mod multiband_tests {
+    use super::*;
+
+    /// «Hueco para la voz», el preset de src/fxPresets.ts.
+    fn voice_gap() -> MultibandCfg {
+        let b = |threshold_db, ratio, gain_db| BandCfg { threshold_db, ratio, gain_db };
+        MultibandCfg { enabled: true, bands: vec![b(-20.0, 1.5, 0.0), b(-26.0, 2.0, -1.5), b(-34.0, 3.0, -3.0), b(-36.0, 3.0, -2.5), b(-30.0, 1.5, 0.0)], attack_ms: 15.0, release_ms: 300.0 }
+    }
+
+    /// Música de mentira: un tono por banda, con los niveles de una canción a −16 LUFS.
+    fn song(n: usize, at: usize) -> Vec<f32> {
+        let tones = [(70.0f32, -14.0f32), (250.0, -19.0), (1000.0, -22.0), (3500.0, -28.0), (10_000.0, -36.0)];
+        (at..at + n).flat_map(|i| {
+            let v: f32 = tones.iter().map(|(f, db)| 10f32.powf(db / 20.0) * (2.0 * std::f32::consts::PI * f * i as f32 / 48_000.0).sin()).sum();
+            [v, v]
+        }).collect()
+    }
+
+    /// Nivel (dB) de un tono dentro de la señal.
+    fn level(b: &[f32], f: f32) -> f32 {
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        let n = b.len() / 2;
+        for i in 0..n {
+            let w = 2.0 * std::f64::consts::PI * f as f64 * i as f64 / 48_000.0;
+            re += b[i * 2] as f64 * w.cos();
+            im += b[i * 2] as f64 * w.sin();
+        }
+        20.0 * ((re.hypot(im) * 2.0 / n as f64).max(1e-9) as f32).log10()
+    }
+
+    #[test]
+    fn voice_gap_lowers_speech_and_keeps_the_rest() {
+        let mut m = Multiband::next(&voice_gap(), None).unwrap();
+        let mut b = song(96_000, 0);
+        m.process(&mut b);
+        let (dry, wet) = (song(48_000, 48_000), &b[96_000..]);
+        let d: Vec<f32> = [70.0, 250.0, 1000.0, 3500.0, 10_000.0].iter().map(|f| level(wet, *f) - level(&dry, *f)).collect();
+        eprintln!("hueco para la voz (dB por banda): {d:.1?}");
+        assert!(d[0] > -3.0 && d[4] > -2.0, "graves y brillo se quedan {d:?}");
+        assert!(d[2] < -8.0 && d[2] > -14.0 && d[3] < -6.0, "la zona de la voz baja {d:?}");
+    }
+
+    #[test]
+    fn goes_in_and_out_without_clicks() {
+        let jump = |b: &[f32]| b.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0f32, f32::max);
+        let n = 480;
+        let (mut all, mut m) = (Vec::new(), None::<Multiband>);
+        for k in 0..200 {
+            // Entra a los 0,5 s y sale al segundo y medio
+            if k == 50 || k == 150 {
+                m = Multiband::next(&MultibandCfg { enabled: k == 50, ..voice_gap() }, m.as_ref());
+            }
+            let mut b = song(n, k * n);
+            if let Some(x) = m.as_mut() {
+                x.process(&mut b);
+            }
+            all.extend(b);
+        }
+        let clean = jump(&song(96_000, 0));
+        assert!(jump(&all) < clean * 1.1, "chasquido {} frente a {clean}", jump(&all));
+        // Al salir del todo, la señal es exactamente la original, y ya no gasta
+        let end = song(n, 199 * n);
+        assert_eq!(&all[all.len() - n * 2..], &end[..]);
+        assert!(Multiband::next(&MultibandCfg::default(), m.as_ref()).is_none());
+    }
+
+    #[test]
+    fn flat_bands_do_not_colour() {
+        let flat = MultibandCfg { enabled: true, bands: vec![BandCfg { ratio: 1.0, ..Default::default() }; 5], ..Default::default() };
+        let mut b = song(96_000, 0);
+        Multiband::next(&flat, None).unwrap().process(&mut b);
+        for f in [70.0, 250.0, 1000.0, 3500.0, 10_000.0] {
+            let d = level(&b[96_000..], f) - level(&song(48_000, 48_000), f);
+            assert!(d.abs() < 0.2, "{f} Hz {d}");
+        }
     }
 }
 

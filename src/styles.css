@@ -6174,3 +6174,18 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 .gpu-test-bars > i { flex: 1; }
 .gpu-test-bars > p { position: absolute; left: 0; right: 0; bottom: 8%; margin: 0 auto; width: fit-content; max-width: 80%; padding: 12px 20px; border-radius: 8px; background: #000; color: #fff; font-size: 15px; text-align: center; }
 .gpu-test-move { position: absolute; top: 45%; left: 0; width: 8%; height: 6%; background: #888; }
+
+/* ---- Compresor multibanda ---- */
+.mc-grid { display: grid; grid-template-columns: auto repeat(5, minmax(62px, 1fr)); gap: 8px 10px; align-items: center; }
+.mc-name { font-size: 11.5px; color: var(--text-dim); }
+.mc-band { display: flex; flex-direction: column; align-items: center; font-size: 12px; }
+.mc-band small { font-size: 10px; color: var(--text-faint); white-space: nowrap; }
+.mc-gr { display: flex; flex-direction: column; align-items: center; gap: 3px; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.mc-bar { position: relative; width: 16px; height: 70px; border-radius: 4px; background: #0b0e13; border: 1px solid #2a313d; overflow: hidden; }
+.mc-bar .dp-grfill { left: 0; right: 0; }
+.mc-field { display: flex; flex-direction: column; align-items: center; gap: 2px; font-family: var(--mono); font-size: 11px; }
+.mc-field input { width: 100%; min-width: 0; }
+.talk-seq { margin-bottom: 10px; }
+.mx-pop.mx-pop-wide:has(.mc-grid) { width: 500px; }
+.talk-seq .acx-fields select, .talk-seq .acx-add, .talk-seq .acx-fields input { height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-strong); background-color: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.talk-seq .acx-fields select, .talk-seq .acx-add { padding-right: 28px; }

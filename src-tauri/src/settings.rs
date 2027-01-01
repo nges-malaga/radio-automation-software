@@ -554,6 +554,9 @@ pub struct MixerChannel {
     pub voice: Option<serde_json::Value>,
     pub leveler: LevelerSettings,
     pub compressor: CompressorSettings,
+    /// Compresor multibanda (motor nativo)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multiband: Option<serde_json::Value>,
     /// Maximizador (motor nativo)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximizer: Option<MaximizerSettings>,
@@ -585,6 +588,7 @@ impl Default for MixerChannel {
             voice: None,
             leveler: LevelerSettings::default(),
             compressor: CompressorSettings::default(),
+            multiband: None,
             maximizer: None,
             plugins: Vec::new(),
             sync: false,
@@ -788,6 +792,9 @@ pub struct MixerBus {
     pub muted: bool,
     pub leveler: LevelerSettings,
     pub compressor: CompressorSettings,
+    /// Compresor multibanda (motor nativo)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multiband: Option<serde_json::Value>,
     /// Maximizador (motor nativo)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximizer: Option<MaximizerSettings>,
@@ -812,6 +819,7 @@ impl Default for MixerBus {
             muted: false,
             leveler: LevelerSettings::default(),
             compressor: CompressorSettings::default(),
+            multiband: None,
             maximizer: None,
             plugins: Vec::new(),
             insert: InsertSettings::default(),
@@ -2177,7 +2185,7 @@ pub fn pick_tracks(
     // Curva de energía: hora a la que sonará cada una y energía de la anterior.
     let curve = &s.energy_curve;
     let energy_of = |id: &str| -> u8 { by_id.get(id).map(|t| t.energy).unwrap_or(0) };
-    let dur_of = |id: &str| -> f64 { by_id.get(id).map(|t| t.duration_secs).unwrap_or(0.0) };
+    let dur_of = |id: &str| -> f64 { by_id.get(id).map(|t| (t.trim_end.unwrap_or(t.duration_secs) - t.trim_start.max(0.0)).max(0.0)).unwrap_or(0.0) };
     // Energías de lo que ya hay en la lista (para seguir la ola de energía).
     let seq0: Vec<u8> = {
         let mut v: Vec<u8> = playlist_track_ids.iter().rev().map(|id| energy_of(id)).filter(|e| *e > 0).take(12).collect();

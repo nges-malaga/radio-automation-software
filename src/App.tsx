@@ -75,11 +75,11 @@ import type {
   StreamMeta,
   StreamStatus,
 } from "./types";
-import { DEFAULT_ENERGY_CURVE, AVSYNC_DEFAULT, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
+import { DEFAULT_ENERGY_CURVE, AVSYNC_DEFAULT, DEFAULT_SETTINGS, type EnergyCurve, LIVE_CHECK_DEFAULTS, LIVE_RECORD_DEFAULTS, chapterAt, icecastStats, icecastStatsSource, campaignSchedules, effectiveDuration, tramoDe, eventSchedules, type IntroOverlay, type RelayOffer, RELAY_STREAM_ID, BROADCAST_ARCHIVE_DEFAULT } from "./types";
 import { pickIntro } from "./intros";
 import { LIVE_CHECK_REPEAT_MS, firstAsk, nextAsk } from "./livecheck";
 import { nearestIndex, moveRow, posToRow, rowToPos } from "./rowpos";
-import { elegirSlot, overlayDe, peticion, pisadoresDe, pasoDe, puntoSalida, type PisadorAudio, type PisadorSlot } from "./pisadores";
+import { elegirSlot, overlayDe, peticion, pisadoresDe, pasoDe, type PisadorAudio, type PisadorSlot } from "./pisadores";
 import { pisadorGenerar } from "./api";
 import { EMPTY_TRACK, RadioPlayer } from "./audio";
 import { SoundMixer } from "./mixer";
@@ -149,10 +149,10 @@ const REMOTE_INVOKE = new Set(["ndi_native", "engine_pfl", "engine_devices", "en
 import { TalkButton, TalkEnable } from "./components/TalkButton";
 import { SidePanel } from "./components/SidePanel";
 import { ActionPad } from "./components/Actions";
-import { actionProblem, padActions, runSteps, stepText } from "./actions";
-import { addScene, currentScene, deleteScene, markScene, protectScene, recallNow, renameScene, scenesOf, sceneTarget, storeCurrent, stripOf, talkReady, withStrips } from "./talkScenes";
+import { actionProblem, padActions, runSteps, stepText, type ActionApi } from "./actions";
+import { addScene, currentScene, deleteScene, markScene, protectScene, recallNow, renameScene, scenesOf, partOf, planScene, stripOf, talkReady, talkSteps, withStrips, type ScenePlan } from "./talkScenes";
 import { applyPatch, type SettingsPatch } from "./settingsPatch";
-import type { ActionRun, FxKind, ListAct, ListActView, StudioAction, SuggestView, TalkScene, TouchSettings } from "./types";
+import type { ActionRun, FxKind, ListAct, ListActView, ScenePart, StudioAction, SuggestView, TalkScene, TouchSettings } from "./types";
 import { DeckZoneLive, LiveBarLive, PlayerBarLive, cueTicker, posTicker, recTicker, useEndsAt, useTicker } from "./ticker";
 import { Clock } from "./components/Clock";
 import { SysMonitor } from "./components/SysMonitor";
@@ -880,8 +880,9 @@ export default function App() {
       previewWarned.current = true;
       showToast("El cue no tiene canal en la consola: créalo (Sonido) para oírlo en tus auriculares");
     }
-    const from = Math.max(0, track.trimStart || 0);
-    const to = Math.max(from + 0.05, track.trimEnd ?? track.durationSecs);
+    const tramo = tramoDe(track);
+    const from = tramo.from;
+    const to = Math.max(from + 0.05, tramo.to);
     previewFromRef.current = from;
     previewToRef.current = to;
     const play = () => {
@@ -1628,7 +1629,7 @@ export default function App() {
         } else {
           psince += 1;
         }
-        eta += Math.max(0, (puntoSalida(t) || t.durationSecs || 0) - Math.max(0, t.trimStart || 0)) * 1000;
+        eta += Math.max(0, pasoDe(t, settingsRef.current.fadeSeconds) - Math.max(0, t.trimStart || 0)) * 1000;
       }
     }
     // La que ya suena (y su anterior) conservan lo planificado.
@@ -3111,14 +3112,18 @@ export default function App() {
 
   // ---- Luz ON AIR: sigue a HABLAR o a los micros abiertos (Ajustes › Botón HABLAR).
   // ON AIR: con HABLAR, o con cualquiera de sus micros abierto (según Ajustes).
+  // Durante la secuencia de HABLAR: la luz la llevan sus órdenes, y al cerrar
+  // la señal aguanta hasta que se cierran los micros.
+  const [lightCmd, setLightCmd] = useState<boolean | null>(null);
+  const [airHold, setAirHold] = useState(false);
   const onAir = (() => {
     const t = settings.talk;
     if (!t) return false;
     // En las demás escenas no manda el botón: la señal sigue a los micros abiertos.
     if (t.lightMode === "mics" || !["off", "on"].includes(currentScene(settings))) return t.mics.some((id) => settings.mixerChannels.some((c) => c.id === id && !c.muted));
     return !!settings.talkActive;
-  })();
-  const lightWant = settings.talk && (settings.talk.lightOn || settings.talk.lightOff) ? onAir : null;
+  })() || airHold;
+  const lightWant = settings.talk && (settings.talk.lightOn || settings.talk.lightOff) ? lightCmd ?? onAir : null;
   // El cartel /onair (cualquier pantalla o tableta del estudio) lo lee de aquí.
   // El monitor de los locutores dibuja el marco rojo (si está activado en Ajustes).
   const onAirFrame = onAir && settings.talk?.screenFrame !== false;
@@ -3161,58 +3166,128 @@ export default function App() {
 
   // ---- Escenas de la consola (las del botón HABLAR y las que cree el usuario): al cambiar se
   // guarda la que se deja y se recupera la otra, con fundido en los faders.
-  const talkBusyRef = useRef(false);
-  const recallScene = useCallback(
-    async (scene: TalkScene) => {
+  // HABLAR las pone por partes, con su propia secuencia (Ajustes › Botón HABLAR).
+  const scenePlanRef = useRef<ScenePlan | null>(null);
+  /** Pone una escena, o una parte. Si `stop` lo corta a mitad del fundido, se queda donde iba. */
+  const applyScene = useCallback(
+    async (scene: TalkScene, part: ScenePart = "all", stop: () => boolean = () => false) => {
       const s0 = settingsRef.current;
       const t = s0.talk;
-      if (!t || !talkReady(s0)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
-      if (!scenesOf(t).some((x) => x.id === scene)) throw new Error("Esa escena ya no existe");
+      if (!t) return;
+      let plan = scenePlanRef.current?.scene === currentScene(s0) ? scenePlanRef.current : null;
+      let base = s0;
+      if (scene !== currentScene(s0)) ({ stored: base, plan } = planScene(s0, plan, scene));
       // La activa no cambia nada, salvo que esté protegida: vuelve a lo guardado.
-      if (talkBusyRef.current || (scene === currentScene(s0) && !t.protect?.includes(scene))) return;
-      talkBusyRef.current = true;
-      try {
-        const stored = storeCurrent(s0);
-        const target = sceneTarget(stored, scene);
-        const jump: typeof target = {};
-        const from: Record<string, number> = {};
-        for (const [key, to] of Object.entries(target)) {
-          const now = stripOf(s0, key);
-          if (!now) continue;
-          // Lo que se abre o se cierra, al momento y ya a su nivel; lo que sigue
-          // sonando llega a su nivel con el fundido.
-          if (now.muted || to.muted || Math.abs(now.gainDb - to.gainDb) < 0.05) jump[key] = to;
-          else from[key] = now.gainDb;
+      else if (!plan && t.protect?.includes(scene)) plan = planScene(s0, null, scene).plan;
+      if (!plan) return;
+      const parts = plan.parts.filter((x) => part === "all" || x === part);
+      plan.parts = plan.parts.filter((x) => !parts.includes(x));
+      scenePlanRef.current = plan;
+      const { target } = plan;
+      const mine = (key: string) => parts.includes(partOf(t, key));
+      const jump: typeof target = {};
+      const from: Record<string, number> = {};
+      const to: Record<string, number> = {};
+      for (const key of Object.keys(target).filter(mine)) {
+        const now = stripOf(s0, key);
+        const goal = target[key];
+        // Lo que se abre o se cierra, al momento y ya a su nivel; lo que sigue
+        // sonando llega a su nivel con el fundido.
+        if (now && !now.muted && !goal.muted && Math.abs(now.gainDb - goal.gainDb) >= 0.05) {
+          from[key] = now.gainDb;
+          to[key] = goal.gainDb;
+          continue;
         }
-        updateSettings(withSceneFx(markScene(withStrips(stored, jump), scene), scene));
-        // Fundido con la ganancia en vivo (sin guardar) y al final se guarda.
-        // Si el operador toca un fader mientras tanto, manda él.
-        const alive = () => {
-          for (const key of Object.keys(from)) if (stripOf(settingsRef.current, key)?.gainDb !== from[key]) delete from[key];
-          return Object.keys(from);
-        };
-        const steps = Object.keys(from).length ? Math.max(1, Math.round(t.fadeMs / 30)) : 0;
-        await new Promise((r) => window.setTimeout(r, 0));
-        for (let i = 1; i <= steps; i++) {
-          for (const key of alive()) {
-            const db = from[key] + (target[key].gainDb - from[key]) * (i / steps);
-            mixerRef.current?.setLiveGain(key, db);
-            const p = playerRef.current;
-            if (p instanceof NativePlayer) p.liveGain(key, db);
-          }
-          await new Promise((r) => window.setTimeout(r, 30));
-        }
-        const left = alive();
-        if (left.length) updateSettings(withStrips(settingsRef.current, Object.fromEntries(left.map((k) => [k, { gainDb: target[k].gainDb }]))));
-      } finally {
-        talkBusyRef.current = false;
+        if (now) jump[key] = goal;
+        delete target[key];
       }
+      updateSettings(withSceneFx(markScene(withStrips(base, jump), scene), scene, mine));
+      if (parts.includes("mics")) setAirHold(false);
+      // Fundido con la ganancia en vivo (sin guardar) y al final se guarda.
+      // Si el operador toca un fader mientras tanto, manda él.
+      const alive = () => {
+        for (const key of Object.keys(from))
+          if (stripOf(settingsRef.current, key)?.gainDb !== from[key]) {
+            delete from[key];
+            delete target[key];
+          }
+        return Object.keys(from);
+      };
+      const at: Record<string, number> = { ...from };
+      const steps = Object.keys(from).length ? Math.max(1, Math.round(t.fadeMs / 30)) : 0;
+      await new Promise((r) => window.setTimeout(r, 0));
+      for (let i = 1; i <= steps && !stop(); i++) {
+        for (const key of alive()) {
+          at[key] = from[key] + (to[key] - from[key]) * (i / steps);
+          mixerRef.current?.setLiveGain(key, at[key]);
+          const p = playerRef.current;
+          if (p instanceof NativePlayer) p.liveGain(key, at[key]);
+        }
+        await new Promise((r) => window.setTimeout(r, 30));
+      }
+      const cut = stop();
+      const left = alive();
+      if (left.length) updateSettings(withStrips(settingsRef.current, Object.fromEntries(left.map((k) => [k, { gainDb: cut ? at[k] : to[k] }]))));
+      if (!cut) for (const k of left) delete target[k];
+      if (!plan.parts.length && !Object.keys(target).length && scenePlanRef.current === plan) scenePlanRef.current = null;
     },
     [updateSettings],
   );
+  const runStudioRef = useRef<
+    (a: Pick<StudioAction, "id" | "name" | "steps">, tk: { stop: boolean }, wakers: Set<() => void>, hooks: Pick<ActionApi, "scene" | "light" | "onStep" | "onFail">) => Promise<void>
+  >(async () => undefined);
+  const sceneSeqRef = useRef<{ scene: TalkScene; stop: boolean; wake: () => void; done: Promise<void> } | null>(null);
+  /** Llama a una escena. HABLAR ON, y OFF al salir de él, van con su secuencia; otra llamada a mitad la corta. */
+  const recallScene = useCallback(async (scene: TalkScene) => {
+    const s0 = settingsRef.current;
+    if (!s0.talk || !talkReady(s0)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
+    if (!scenesOf(s0.talk).some((x) => x.id === scene)) throw new Error("Esa escena ya no existe");
+    while (sceneSeqRef.current) {
+      const cur = sceneSeqRef.current;
+      if (cur.scene === scene) return;
+      cur.stop = true;
+      cur.wake();
+      await cur.done;
+    }
+    const s = settingsRef.current;
+    const from = currentScene(s);
+    const t = s.talk!;
+    if (scene === from && !t.protect?.includes(scene) && scenePlanRef.current?.scene !== scene) {
+      // Se ha cortado antes de tocar nada (p. ej. solo se había encendido la luz)
+      setAirHold(false);
+      setLightCmd(null);
+      return;
+    }
+    const wakers = new Set<() => void>();
+    const tk = { scene, stop: false, wake: () => wakers.forEach((f) => f()), done: Promise.resolve() };
+    const steps = scene === "on" && from !== "on" ? talkSteps(t, true) : scene === "off" && from === "on" ? talkSteps(t, false) : [];
+    sceneSeqRef.current = tk;
+    tk.done = (async () => {
+      try {
+        // Al cerrar, ON AIR sigue encendido hasta que se cierran los micros.
+        if (scene === "off" && from === "on") setAirHold(true);
+        if (steps.length)
+          await runStudioRef.current({ id: `hablar-${scene}`, name: scene === "on" ? "HABLAR ON" : "HABLAR OFF", steps }, tk, wakers, {
+            scene: (_, part) => applyScene(scene, part, () => tk.stop),
+            light: (on) => setLightCmd(on),
+            onStep: () => undefined,
+            onFail: (i, message) => showToast(`HABLAR · orden ${i + 1}: ${message}`),
+          });
+        // Lo que la secuencia no haya puesto: los micros nunca se quedan a medias.
+        if (!tk.stop && (currentScene(settingsRef.current) !== scene || scenePlanRef.current || !steps.length)) await applyScene(scene, "all", () => tk.stop);
+      } finally {
+        if (sceneSeqRef.current === tk) sceneSeqRef.current = null;
+        if (!tk.stop) {
+          setAirHold(false);
+          setLightCmd(null);
+        }
+      }
+    })();
+    await tk.done;
+  }, [applyScene]);
   const setTalk = useCallback(
     async (on: boolean) => {
-      if (on === !!settingsRef.current.talkActive) return;
+      if (on === !!settingsRef.current.talkActive && !sceneSeqRef.current) return;
       if (on && currentScene(settingsRef.current) === "manual") throw new Error("HABLAR está deshabilitado: habilítalo con el interruptor de al lado");
       await recallScene(on ? "on" : "off");
     },
@@ -3246,6 +3321,34 @@ export default function App() {
     const wakers = new Set<() => void>();
     const tk = { stop: false, wake: () => wakers.forEach((f) => f()) };
     actionTokenRef.current = tk;
+    let error = "";
+    const step = (i: number): ActionRun => ({ id: a.id, step: i, total: a.steps.length, text: a.steps[i] ? stepText(a.steps[i], settingsRef.current) : "", running: true });
+    setActionRun(step(0));
+    return runStudioRef.current(a, tk, wakers, {
+      scene: (sid) => recallScene(sid),
+      light: () => undefined,
+      onStep: (i) => setActionRun(step(i)),
+      onFail: (i, message) => {
+        error = `Orden ${i + 1}: ${message}`;
+        showToast(`Acción «${a.name}» · ${error}`);
+      },
+    }).finally(() => {
+      actionTokenRef.current = null;
+      setActionRun(error ? { ...step(a.steps.length - 1), running: false, error } : null);
+    });
+  };
+  /** Cuñas de las secuencias en marcha (una acción y HABLAR pueden coincidir) */
+  const cartsRef = useRef(new Map<string, (state: string, message: string) => void>());
+  /** Hace las órdenes de una acción o de HABLAR. */
+  runStudioRef.current = (a, tk, wakers, hooks) => {
+    const pl = playerRef.current;
+    const nat = () => {
+      const x = playerRef.current;
+      if (!(x instanceof NativePlayer)) throw new Error("necesita el motor de audio de Studio en marcha");
+      return x;
+    };
+    if (pl instanceof NativePlayer) pl.onCart = (e) => cartsRef.current.get(e.id)?.(e.state, e.message);
+    const track = (tid: string) => tracksRef.current.find((t) => t.id === tid && !t.missing);
     const until = <T,>(pr: Promise<T>, ms: number, late: string) =>
       new Promise<T | undefined>((ok, ko) => {
         const done = () => (window.clearTimeout(t), wakers.delete(wake));
@@ -3257,13 +3360,8 @@ export default function App() {
     const never = new Promise<void>(() => undefined);
     const sleep = (ms: number) => until(never, ms, "").then(() => undefined);
     const key = (i: number) => `${a.id}:${i}`;
-    type Cart = { ready: Promise<void>; end: Promise<void>; fire: (state: string, message: string) => void; secs: number; trackId: string };
+    type Cart = { ready: Promise<void>; end: Promise<void>; secs: number; trackId: string };
     const carts = new Map<string, Cart>();
-    const prevCart = p.onCart;
-    p.onCart = (e) => carts.get(e.id)?.fire(e.state, e.message);
-    let error = "";
-    const step = (i: number): ActionRun => ({ id: a.id, step: i, total: a.steps.length, text: a.steps[i] ? stepText(a.steps[i], settingsRef.current) : "", running: true });
-    setActionRun(step(0));
     return runSteps(a.steps, {
       load: (list) => {
         for (const { index, trackId } of list) {
@@ -3273,16 +3371,15 @@ export default function App() {
           const ready = new Promise<void>((ok, ko) => ((okReady = ok), (koReady = ko)));
           const end = new Promise<void>((ok) => (okEnd = ok));
           ready.catch(() => undefined);
-          carts.set(key(index), {
-            ready, end, trackId, secs: effectiveDuration(t) || 600,
-            fire: (state, message) => {
-              if (state === "ready") okReady();
-              // «mix»: el Segue de la cuña (o casi su final si no tiene).
-              else if (state === "mix" || state === "end") okEnd();
-              else if (state === "error") (koReady(new Error(message || "no se pudo leer la cuña")), okEnd());
-            },
+          carts.set(key(index), { ready, end, trackId, secs: effectiveDuration(t) || 600 });
+          cartsRef.current.set(key(index), (state, message) => {
+            if (state === "ready") okReady();
+            // «mix»: el Segue de la cuña (o casi su final si no tiene).
+            else if (state === "mix" || state === "end") okEnd();
+            else if (state === "error") (koReady(new Error(message || "no se pudo leer la cuña")), okEnd());
           });
-          p.cartLoad(key(index), t);
+          const x = playerRef.current;
+          if (x instanceof NativePlayer) x.cartLoad(key(index), t);
         }
       },
       ready: async (i) => {
@@ -3293,16 +3390,15 @@ export default function App() {
       cart: async (i, wait) => {
         const c = carts.get(key(i));
         if (!c) return;
-        p.cartPlay(key(i));
+        nat().cartPlay(key(i));
         // También cuenta en el historial de emisión.
         anotaEmitidaRef.current(c.trackId);
         if (wait) await until(c.end, (c.secs + 20) * 1000, "la cuña no ha terminado a su hora");
       },
-      scene: async (sid) => {
-        for (let k = 0; talkBusyRef.current && k < 60; k++) await sleep(50);
-        await recallScene(sid);
-      },
+      scene: hooks.scene,
+      light: hooks.light,
       stop: async (secs) => {
+        const p = nat();
         if (heldRef.current) heldRef.current.stopped = true;
         if (!p.isPlaying) return;
         p.fadePause(secs);
@@ -3312,6 +3408,7 @@ export default function App() {
         for (let k = 0; p.isPlaying && k < 20 && !tk.stop; k++) await sleep(50);
       },
       play: async (mode) => {
+        const p = nat();
         // Lanzada desde la lista: lo que sigue es la canción de después.
         if (heldRef.current) {
           heldRef.current.followed = true;
@@ -3333,16 +3430,11 @@ export default function App() {
       },
       sleep,
       cancelled: () => tk.stop,
-      onStep: (i) => setActionRun(step(i)),
-      onFail: (i, message) => {
-        error = `Orden ${i + 1}: ${message}`;
-        showToast(`Acción «${a.name}» · ${error}`);
-      },
+      onStep: hooks.onStep,
+      onFail: hooks.onFail,
     }).finally(() => {
       // Lo que se lanzó sin esperar sigue sonando hasta su final.
-      p.onCart = prevCart;
-      actionTokenRef.current = null;
-      setActionRun(error ? { ...step(a.steps.length - 1), running: false, error } : null);
+      for (const k of carts.keys()) cartsRef.current.delete(k);
     });
   };
   // HABLAR desde un pulsador o interruptor (Shelly): /api/talk del servidor del móvil.
@@ -4818,7 +4910,7 @@ export default function App() {
     const toPub = (id: string | undefined) => {
       const t = id ? byId.get(id) : undefined;
       return t
-        ? { id: t.id, artist: t.artist, title: t.title, album: t.album, file: t.file, durationSecs: t.durationSecs, cover: t.cover }
+        ? { id: t.id, artist: t.artist, title: t.title, album: t.album, file: t.file, durationSecs: effectiveDuration(t), cover: t.cover }
         : null;
     };
     const lr = liveRunRef.current;
@@ -4936,7 +5028,7 @@ export default function App() {
       title: liveProgram?.name ?? songFields?.title ?? "",
       album: liveProgram?.album ?? songFields?.album ?? "",
       file: liveProgram ? "" : nowPlayingTrack?.file ?? "",
-      duration: liveProgram || !nowPlayingTrack?.durationSecs ? "" : String(Math.round(nowPlayingTrack.durationSecs)),
+      duration: liveProgram || !nowPlayingTrack?.durationSecs ? "" : String(Math.round(effectiveDuration(nowPlayingTrack))),
     }).catch(() => undefined);
   }, [nowPlayingText, liveText, songFields, nowPlayingTrack, liveProgram]);
 

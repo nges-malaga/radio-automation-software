@@ -1,6 +1,7 @@
 import { useRelDrag } from "../relDrag";
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { MAXIMIZER_DEFAULT, VOICE_DEFAULT, type VoiceSettings, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
+import { MAXIMIZER_DEFAULT, MULTIBAND_DEFAULT, type MultibandSettings, VOICE_DEFAULT, type VoiceSettings, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
+import { VOICE_GAP } from "../fxPresets";
 import { Help } from "./Help";
 import { onMeterTick } from "../meterClock";
 import { levelerOf } from "../leveler";
@@ -753,6 +754,128 @@ export function MaximizerPanel({
           help="Corto (10–50 ms): más fuerte pero puede distorsionar los graves. Largo (200–500 ms): más limpio, menos nivel."
           onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
       )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ compresor multibanda
+
+const MC_BANDS = ["Graves", "Cuerpo", "Medios", "Presencia", "Brillo"];
+const MC_RANGES = ["< 120", "120–500", "500–2k", "2k–7k", "> 7k"];
+const MC_PRESETS: { name: string; hint: string; v: Omit<MultibandSettings, "enabled"> }[] = [
+  { name: "Hueco para la voz", hint: "Para la música mientras se habla: aparta la zona de la voz y deja graves y brillo", v: VOICE_GAP },
+  {
+    name: "Música pareja",
+    hint: "Iguala un poco cada zona: canciones de distintas épocas suenan más parecidas",
+    v: { bands: [[-22, 2, 1], [-24, 1.8, 0], [-26, 1.8, 0], [-30, 2, 0.5], [-36, 2, 1]].map(([thresholdDb, ratio, gainDb]) => ({ thresholdDb, ratio, gainDb })), attackMs: 20, releaseMs: 250 },
+  },
+  { name: "Plano", hint: "Sin compresión ni color: para empezar de cero", v: { bands: MC_BANDS.map(() => ({ thresholdDb: -24, ratio: 1, gainDb: 0 })), attackMs: 20, releaseMs: 250 } },
+];
+
+/** Compresor multibanda: por cada banda, umbral, ratio y ganancia, con su reducción en vivo. */
+export function MultibandPanel({
+  owner,
+  label,
+  store,
+  meterKey,
+  isNative,
+  onChange,
+}: {
+  owner: { multiband?: MultibandSettings };
+  label: string;
+  store: Store;
+  meterKey: string;
+  isNative: boolean;
+  onChange: (m: MultibandSettings) => void;
+}) {
+  const saved: MultibandSettings = { ...MULTIBAND_DEFAULT, ...(owner.multiband ?? {}) };
+  const { v: m, preview, commit } = useDraft(saved, onChange);
+  const set = (p: Partial<MultibandSettings>) => commit({ ...m, ...p });
+  const withBand = (k: number, p: Partial<MultibandSettings["bands"][number]>): MultibandSettings => ({ ...m, bands: m.bands.map((b, i) => (i === k ? { ...b, ...p } : b)) });
+
+  const bars = useRef<(HTMLDivElement | null)[]>([]);
+  const txts = useRef<(HTMLSpanElement | null)[]>([]);
+  const gr = useRef([0, 0, 0, 0, 0]);
+  useMeterLoop(store, meterKey, (mt) => {
+    for (let k = 0; k < 5; k++) {
+      const v = mt?.mc?.[k] ?? 0;
+      const cur = gr.current[k];
+      gr.current[k] = v < cur ? v : cur + (v - cur) * 0.15;
+      const bar = bars.current[k];
+      const txt = txts.current[k];
+      if (bar) bar.style.height = `${clamp((-gr.current[k] / 18) * 100, 0, 100)}%`;
+      if (txt) txt.textContent = mt?.mc ? gr.current[k].toFixed(1) : "—";
+    }
+  });
+  const num = (k: number, key: "thresholdDb" | "ratio" | "gainDb", text: string, min: number, max: number, step: number) => (
+    <label className="mc-field">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={m.bands[k][key]}
+        aria-label={`${text}, ${MC_BANDS[k]}`}
+        onChange={(e) => preview(withBand(k, { [key]: Number(e.target.value) }))}
+        onPointerUp={(e) => commit(withBand(k, { [key]: Number((e.target as HTMLInputElement).value) }))}
+        onKeyUp={(e) => commit(withBand(k, { [key]: Number((e.target as HTMLInputElement).value) }))}
+      />
+      <span>{key === "ratio" ? `${m.bands[k].ratio.toFixed(1)}:1` : key === "gainDb" ? `${fmtDb(m.bands[k].gainDb)} dB` : `${m.bands[k].thresholdDb} dB`}</span>
+    </label>
+  );
+
+  return (
+    <div className="gp dp">
+      <div className="gp-head">
+        <label className="check-row">
+          <input type="checkbox" checked={m.enabled} aria-label={`Compresor multibanda de ${label}`} onChange={(e) => set({ enabled: e.target.checked })} />
+          <span>Compresor multibanda</span>
+        </label>
+        <Help>
+          Divide el sonido en 5 zonas y comprime cada una por su cuenta. Sirve, por ejemplo, para apartar en la música solo la zona
+          de la voz. El umbral dice desde dónde actúa; el ratio, cuánto frena; la ganancia sube o baja la zona entera. Se pone y se
+          quita con una transición corta, sin chasquidos, también desde una escena.
+        </Help>
+        <span className="gp-grow" />
+      </div>
+      <div className="mc-grid">
+        <span className="mc-name" />
+        {MC_BANDS.map((n, k) => (
+          <span key={n} className="mc-band">
+            <b>{n}</b>
+            <small>{MC_RANGES[k]} Hz</small>
+          </span>
+        ))}
+        <span className="mc-name">Reducción</span>
+        {MC_BANDS.map((n, k) => (
+          <span key={n} className="mc-gr" title={`Reducción en ${n} (0 a −18 dB)`}>
+            <span className="mc-bar">
+              <span className="dp-grfill" ref={(el) => { bars.current[k] = el as HTMLDivElement | null; }} />
+            </span>
+            <span ref={(el) => { txts.current[k] = el; }}>—</span>
+          </span>
+        ))}
+        <span className="mc-name">Umbral</span>
+        {MC_BANDS.map((n, k) => <span key={n}>{num(k, "thresholdDb", "Umbral", -60, 0, 1)}</span>)}
+        <span className="mc-name">Ratio</span>
+        {MC_BANDS.map((n, k) => <span key={n}>{num(k, "ratio", "Ratio", 1, 10, 0.1)}</span>)}
+        <span className="mc-name">Ganancia</span>
+        {MC_BANDS.map((n, k) => <span key={n}>{num(k, "gainDb", "Ganancia", -12, 12, 0.5)}</span>)}
+      </div>
+      <div className="gp-presets">
+        {MC_PRESETS.map((p) => (
+          <button key={p.name} type="button" className="btn btn-sm" title={p.hint} onClick={() => commit({ ...structuredClone(p.v), enabled: true })}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+      <Slider text="Ataque" min={1} max={200} step={1} value={m.attackMs} show={(v) => `${Math.round(v)} ms`}
+        help="Lo que tarda en frenar. Corto: más control; largo: respeta los golpes."
+        onPreview={(v) => preview({ ...m, attackMs: v })} onCommit={(v) => commit({ ...m, attackMs: v })} />
+      <Slider text="Relajación" min={30} max={1500} step={10} value={m.releaseMs} show={(v) => `${Math.round(v)} ms`}
+        help="Lo que tarda en soltar. Con música, 200–400 ms suena natural."
+        onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
+      {!isNative && <p className="hint">Este efecto necesita el motor de audio nativo.</p>}
     </div>
   );
 }

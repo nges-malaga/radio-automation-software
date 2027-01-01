@@ -1,4 +1,4 @@
-import type { ConsoleScene, Settings, SceneStrip, TalkScene, TalkSettings } from "./types";
+import type { ActionStep, ConsoleScene, ScenePart, Settings, SceneStrip, TalkScene, TalkSettings } from "./types";
 import { withSceneFx } from "./fxPresets";
 
 /**
@@ -164,4 +164,37 @@ export function protectScene(s: Settings, id: string, on: boolean): Settings {
   if (!st.talk) return s;
   const rest = (st.talk.protect ?? []).filter((x) => x !== id);
   return { ...st, talk: { ...st.talk, protect: on ? [...rest, id] : rest } };
+}
+
+// ------------------------------------------------------- secuencia de HABLAR
+
+/** De serie: micros y, un momento después, la música; al cerrar, al revés. */
+export function talkSteps(t: TalkSettings, on: boolean): ActionStep[] {
+  const own = on ? t.onSteps : t.offSteps;
+  if (own) return own;
+  const scene = (part: ScenePart): ActionStep => ({ kind: "scene", sceneId: on ? "on" : "off", part });
+  const light: ActionStep[] = (on ? t.lightOn : t.lightOff) ? [{ kind: "light", on }] : [];
+  return on ? [...light, scene("mics"), { kind: "wait", secs: 0.3 }, scene("music")] : [scene("music"), { kind: "wait", secs: 0.3 }, scene("mics"), ...light];
+}
+
+/** A qué parte de la escena pertenece una tira. */
+export const partOf = (t: TalkSettings, key: string): "mics" | "music" => (key.startsWith("ch:") && t.mics.includes(key.slice(3)) ? "mics" : "music");
+
+/** Cambio de escena por partes: lo que aún falta por poner. */
+export interface ScenePlan {
+  scene: TalkScene;
+  parts: ("mics" | "music")[];
+  /** Tiras que aún no han llegado a su valor */
+  target: Record<string, SceneStrip>;
+}
+
+/**
+ * Empieza a pasar a `scene`: guarda la que se deja y calcula los valores de la
+ * nueva. Si la que se deja estaba a medias (`plan`), lo que le faltaba se
+ * guarda con su valor, no con el de ese instante.
+ */
+export function planScene(s: Settings, plan: ScenePlan | null, scene: TalkScene): { stored: Settings; plan: ScenePlan } {
+  const half = plan && plan.scene === currentScene(s) ? plan.target : {};
+  const stored: Settings = { ...s, talk: storeCurrent(withStrips(s, half)).talk };
+  return { stored, plan: { scene, parts: ["mics", "music"], target: sceneTarget(stored, scene) } };
 }

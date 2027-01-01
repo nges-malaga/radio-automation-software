@@ -19,6 +19,13 @@ test("el cut in de la canción acorta el hueco", () => {
   assert.equal(pon({ trimStart: 5 }, { trimStart: 2, trimEnd: 8 }), undefined);
   assert.equal(pon({ trimStart: 3 }, { trimStart: 2, trimEnd: 8 }, { align: "start" }).at, 3);
 });
+test("su fade out va con ella; el automático, no en los tipos que suenan enteros", () => {
+  const v = { trimStart: 2, trimEnd: 8, fadeOutStart: 6 };
+  assert.equal(pon({}, v).fadeOut, 6);
+  assert.equal(pon({}, { ...v, mediaType: "jingle", markersAuto: true }).fadeOut, 0);
+  assert.equal(pon({}, { ...v, mediaType: "jingle", markersAuto: false }).fadeOut, 6);
+  assert.equal(pon({}, { ...v, fadeOutStart: 9 }).fadeOut, 0, "fuera de sus cortes");
+});
 test("sin cortes, entera como hasta ahora", () => {
   const o = pon({}, { durationSecs: 4 });
   assert.deepEqual([o.from, o.to, o.durationSecs, o.at], [0, 4, 4, 6]);

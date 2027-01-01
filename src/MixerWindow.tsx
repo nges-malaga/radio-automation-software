@@ -28,11 +28,11 @@ import { GatePanel, type LiveMeter } from "./components/GatePanel";
 import { SyncPanel } from "./components/SyncPanel";
 import { FxPresetContext, FxPresets } from "./components/FxPresets";
 import { levelerOf } from "./leveler";
-import { COMP_DEFAULT, CompressorPanel, LevelerPanel, MaximizerPanel, VoicePanel } from "./components/DynPanels";
+import { COMP_DEFAULT, CompressorPanel, LevelerPanel, MaximizerPanel, MultibandPanel, VoicePanel } from "./components/DynPanels";
 import { nativeDeviceOptions, nativeDevices, nativeInputs } from "./nativeEngine";
 import { IA_DEVICE as IA_SEND, MAX_GAIN_DB, MIN_GAIN_DB } from "./mixer";
 import type { AvSyncSettings, FxPreset, MixerAgc, MixerBus, MixerChannel, MixerSend, PluginSlot, Settings } from "./types";
-import { AVSYNC_DEFAULT, avSyncDelay, busOutputs, MAXIMIZER_DEFAULT, NET_INPUT_PREFIX, VOICE_DEFAULT } from "./types";
+import { AVSYNC_DEFAULT, avSyncDelay, busOutputs, MAXIMIZER_DEFAULT, MULTIBAND_DEFAULT, NET_INPUT_PREFIX, VOICE_DEFAULT } from "./types";
 import type { SharedState } from "./SettingsWindow";
 import { Help } from "./components/Help";
 import { MatchMics } from "./components/MatchMics";
@@ -1770,7 +1770,7 @@ function ChannelStrip({
   onPatch: (patch: Partial<MixerChannel>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "gate" | "voice" | "leveler" | "comp" | "max" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
+  const [pop, setPop] = useState<"" | "insert" | "gate" | "voice" | "leveler" | "comp" | "mband" | "max" | "vst" | "in" | "gain" | "out" | "send:new" | `send:${number}`>("");
   const close = useCallback(() => setPop(""), []);
   const sends = ch.sends ?? [];
   const busName = (id: string) => (id === IA_SEND ? "IA" : buses.find((b) => b.id === id)?.name ?? "—");
@@ -2011,6 +2011,18 @@ function ChannelStrip({
         <Pop open={pop === "comp"} onClose={close} wide>
           <FxPresets kind="compressor" strip={`ch:${ch.id}`} value={{ ...COMP_DEFAULT, ...(ch.compressor ?? {}) }} onApply={(compressor) => onPatch({ compressor })} />
           <CompressorPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
+        </Pop>
+        <button
+          type="button"
+          className={`mx-slot ${ch.multiband?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+          title="Compresor multibanda (clic para ajustar)"
+          onClick={() => setPop(pop === "mband" ? "" : "mband")}
+        >
+          Multibanda
+        </button>
+        <Pop open={pop === "mband"} onClose={close} wide>
+          <FxPresets kind="multiband" strip={`ch:${ch.id}`} value={{ ...MULTIBAND_DEFAULT, ...(ch.multiband ?? {}) }} onApply={(multiband) => onPatch({ multiband })} />
+          <MultibandPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(multiband) => onPatch({ multiband })} />
         </Pop>
         <FxSlots owner={`ch:${ch.id}`} plugins={ch.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
         <button
@@ -2270,7 +2282,7 @@ function BusStrip({
   onPatch: (patch: Partial<MixerBus>) => void;
   onRemove: () => void;
 }) {
-  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "max" | "vst" | "io" | "sync">("");
+  const [pop, setPop] = useState<"" | "insert" | "leveler" | "comp" | "mband" | "max" | "vst" | "io" | "sync">("");
   const close = useCallback(() => setPop(""), []);
   const out = bus.outputDeviceId || "default";
   const extras = bus.extraOutputIds ?? [];
@@ -2346,6 +2358,18 @@ function BusStrip({
         <Pop open={pop === "comp"} onClose={close} wide>
           <FxPresets kind="compressor" strip={`bus:${bus.id}`} value={{ ...COMP_DEFAULT, ...(bus.compressor ?? {}) }} onApply={(compressor) => onPatch({ compressor })} />
           <CompressorPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(compressor) => onPatch({ compressor })} />
+        </Pop>
+        <button
+          type="button"
+          className={`mx-slot ${bus.multiband?.enabled ? "mx-slot-on" : "mx-fx-idle"}`}
+          title="Compresor multibanda (clic para ajustar)"
+          onClick={() => setPop(pop === "mband" ? "" : "mband")}
+        >
+          Multibanda
+        </button>
+        <Pop open={pop === "mband"} onClose={close} wide>
+          <FxPresets kind="multiband" strip={`bus:${bus.id}`} value={{ ...MULTIBAND_DEFAULT, ...(bus.multiband ?? {}) }} onApply={(multiband) => onPatch({ multiband })} />
+          <MultibandPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(multiband) => onPatch({ multiband })} />
         </Pop>
         <FxSlots owner={`bus:${bus.id}`} plugins={bus.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
         <button

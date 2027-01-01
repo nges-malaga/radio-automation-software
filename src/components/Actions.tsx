@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { trackUrl } from "../api";
-import { ACTION_COLORS, buttonImage, copyAction, newAction, newStep, STEP_NAMES, stepText, type PadAction } from "../actions";
+import { ACTION_COLORS, buttonImage, copyAction, newAction, newStep, stepKinds, STEP_NAMES, stepText, type PadAction } from "../actions";
 import { callMain } from "../bridge";
 import { beginDrag } from "../dnd";
 import { scenesOf } from "../talkScenes";
-import type { ActionRun, ActionStep, Settings, StudioAction } from "../types";
+import type { ActionRun, ActionStep, ScenePart, Settings, StudioAction } from "../types";
 import { Help } from "./Help";
 
 /** Botonera de acciones del control remoto. */
@@ -134,9 +134,17 @@ function OnOff({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }
   );
 }
 
-function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings; set: (s: ActionStep) => void }) {
+function StepFields({ st, settings, set, talk = false }: { st: ActionStep; settings: Settings; set: (s: ActionStep) => void; talk?: boolean }) {
   switch (st.kind) {
     case "scene": {
+      if (talk)
+        return (
+          <select aria-label="Qué parte de la consola" value={st.part ?? "all"} onChange={(e) => set({ ...st, part: e.target.value as ScenePart })}>
+            <option value="mics">{st.sceneId === "on" ? "Abrir los micros" : "Cerrar los micros"}</option>
+            <option value="music">{st.sceneId === "on" ? "Bajar la música y poner sus efectos" : "Subir la música y quitar sus efectos"}</option>
+            <option value="all">Todo a la vez</option>
+          </select>
+        );
       const list = scenesOf(settings.talk);
       return (
         <select aria-label="Escena" value={st.sceneId} onChange={(e) => set({ ...st, sceneId: e.target.value })}>
@@ -187,6 +195,7 @@ function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings;
         </select>
       );
     }
+    case "light":
     case "live":
     case "autodj":
       return <OnOff on={st.on} onChange={(on) => set({ ...st, on })} />;
@@ -205,6 +214,54 @@ function StepFields({ st, settings, set }: { st: ActionStep; settings: Settings;
       );
     }
   }
+}
+
+const swap = <T,>(xs: T[], i: number, j: number): T[] => {
+  if (j < 0 || j >= xs.length) return xs;
+  const out = [...xs];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+};
+
+/** Las órdenes de una secuencia, con sus campos. `talk`: la secuencia de HABLAR (la escena ya se sabe cuál es). */
+export function StepList({ steps, settings, onChange, talk = false }: { steps: ActionStep[]; settings: Settings; onChange: (s: ActionStep[]) => void; talk?: boolean }) {
+  return (
+    <ol className="acx-steps">
+      {steps.map((st, i) => (
+        <li key={i}>
+          <span className="acx-num">{i + 1}</span>
+          <span className="acx-kind">{talk && st.kind === "scene" ? "Consola" : STEP_NAMES[st.kind]}</span>
+          <span className="acx-fields">
+            <StepFields key={st.kind === "cart" ? st.trackId : st.kind} st={st} settings={settings} talk={talk} set={(x) => onChange(steps.map((y, k) => (k === i ? x : y)))} />
+          </span>
+          <span className="acx-minis">
+            <button type="button" className="acx-mini" aria-label={`Subir la orden ${i + 1}`} disabled={i === 0} onClick={() => onChange(swap(steps, i, i - 1))}>
+              ↑
+            </button>
+            <button type="button" className="acx-mini" aria-label={`Bajar la orden ${i + 1}`} disabled={i === steps.length - 1} onClick={() => onChange(swap(steps, i, i + 1))}>
+              ↓
+            </button>
+            <button type="button" className="acx-mini" aria-label={`Quitar la orden ${i + 1}`} onClick={() => onChange(steps.filter((_, k) => k !== i))}>
+              ✕
+            </button>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function StepAdd({ kinds, onAdd, talk = false }: { kinds: ActionStep["kind"][]; onAdd: (k: ActionStep["kind"]) => void; talk?: boolean }) {
+  return (
+    <select className="acx-add" aria-label="Añadir orden" value="" onChange={(e) => e.target.value && onAdd(e.target.value as ActionStep["kind"])}>
+      <option value="">+ Añadir orden…</option>
+      {kinds.map((k) => (
+        <option key={k} value={k}>
+          {talk && k === "scene" ? "Consola (micros o música)" : STEP_NAMES[k]}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 /** Imagen del botón: elegir, cambiar o quitar. */
@@ -256,12 +313,6 @@ export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave
   const listRef = useRef(list);
   listRef.current = list;
   const patch = (id: string, p: Partial<StudioAction>) => onSave(listRef.current.map((a) => (a.id === id ? { ...a, ...p } : a)));
-  const swap = <T,>(xs: T[], i: number, j: number): T[] => {
-    if (j < 0 || j >= xs.length) return xs;
-    const out = [...xs];
-    [out[i], out[j]] = [out[j], out[i]];
-    return out;
-  };
   return (
     <div className="acx-edit">
       {list.map((a, n) => {
@@ -307,37 +358,9 @@ export function ActionsEditor({ settings, onSave }: { settings: Settings; onSave
                   </span>
                 </div>
                 <ImagePick image={a.image} onChange={(image) => patch(a.id, { image })} />
-                <ol className="acx-steps">
-                  {a.steps.map((st, i) => (
-                    <li key={i}>
-                      <span className="acx-num">{i + 1}</span>
-                      <span className="acx-kind">{STEP_NAMES[st.kind]}</span>
-                      <span className="acx-fields">
-                        <StepFields key={st.kind === "cart" ? st.trackId : st.kind} st={st} settings={settings} set={(x) => steps(a.steps.map((y, k) => (k === i ? x : y)))} />
-                      </span>
-                      <span className="acx-minis">
-                        <button type="button" className="acx-mini" aria-label={`Subir la orden ${i + 1}`} disabled={i === 0} onClick={() => steps(swap(a.steps, i, i - 1))}>
-                          ↑
-                        </button>
-                        <button type="button" className="acx-mini" aria-label={`Bajar la orden ${i + 1}`} disabled={i === a.steps.length - 1} onClick={() => steps(swap(a.steps, i, i + 1))}>
-                          ↓
-                        </button>
-                        <button type="button" className="acx-mini" aria-label={`Quitar la orden ${i + 1}`} onClick={() => steps(a.steps.filter((_, k) => k !== i))}>
-                          ✕
-                        </button>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                <StepList steps={a.steps} settings={settings} onChange={steps} />
                 <div className="acx-line">
-                  <select className="acx-add" aria-label="Añadir orden" value="" onChange={(e) => e.target.value && steps([...a.steps, newStep(e.target.value as ActionStep["kind"])])}>
-                    <option value="">+ Añadir orden…</option>
-                    {(Object.keys(STEP_NAMES) as ActionStep["kind"][]).map((k) => (
-                      <option key={k} value={k}>
-                        {STEP_NAMES[k]}
-                      </option>
-                    ))}
-                  </select>
+                  <StepAdd kinds={stepKinds(false)} onAdd={(k) => steps([...a.steps, newStep(k)])} />
                   <Help>
                     {[
                       "Las órdenes se hacen de arriba abajo, cada una cuando termina la anterior.",
