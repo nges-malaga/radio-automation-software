@@ -32,13 +32,14 @@ test("registro y visibilidad", () => {
 test("search mapea y marca lo que ya está en Studio", async () => {
   reply(200, [row(), row({ id: 8, isrc: null, title: "Lúna", quality: "mp3" }), row({ id: 9, isrc: "X", title: "Otra" })]);
   const tracks = [
-    { artist: "—", title: "—", isrc: "ES-123-45-67890", durationSecs: 1 },
-    { artist: "ana", title: "Luna", durationSecs: 186 },
+    { id: "t1", artist: "—", title: "—", isrc: "ES-123-45-67890", durationSecs: 1 },
+    { id: "t2", artist: "ana", title: "Luna", durationSecs: 186 },
+    { id: "v1", artist: "Ana", title: "Otra", durationSecs: 185, file: "C:\\m\\video\\Ana - Otra.mp4" },
   ];
   const r = await src.search(" sol & mar ", ctx({ tracks }));
   assert.equal(reply.last.url, "https://cat.test/library?q=sol%20%26%20mar&limit=50&offset=0");
   assert.equal(reply.last.init.headers.Authorization, "Bearer clave");
-  assert.deepEqual(r.map((x) => [x.id, x.quality, x.duration, x.inLibrary]), [["7", "flac", 185, true], ["8", "mp3", 185, true], ["9", "flac", 185, false]]);
+  assert.deepEqual(r.map((x) => [x.id, x.quality, x.duration, x.inLibrary, x.trackId]), [["7", "flac", 185, true, "t1"], ["8", "mp3", 185, true, "t2"], ["9", "flac", 185, false, undefined]]);
 });
 
 test("sin token no se manda cabecera; 401 no da resultados", async () => {

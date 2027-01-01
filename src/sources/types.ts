@@ -12,6 +12,8 @@ export interface SourceItem {
   quality: "flac" | "mp3" | "mp4";
   /** Ya está en la biblioteca de Studio */
   inLibrary: boolean;
+  /** Cuál es, si está */
+  trackId?: string;
 }
 
 export interface SourceProgress {
@@ -34,6 +36,8 @@ export interface SourceContext {
   tracks: Track[];
   /** Da de alta en el catálogo un archivo que ya está en la carpeta de música y refresca las listas. */
   catalogue: (path: string) => Promise<void>;
+  /** Hay una lista elegida: `catalogue` lo mete en ella */
+  toList?: boolean;
 }
 
 export interface Source<I extends SourceItem = SourceItem, F = unknown> {

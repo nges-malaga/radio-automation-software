@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { importFilesDedup } from "../api";
+import { importFilesDedup, setTrackBlocks } from "../api";
 import type { Source, SourceConfig, SourceItem, SourceProgress } from "../sources/types";
-import type { Track } from "../types";
+import type { Block, Track } from "../types";
+import { ImportTarget, useImportTarget } from "./ImportTarget";
 
 interface Props {
   source: Source<SourceItem>;
   config: SourceConfig;
   tracks: Track[];
+  blocks: Block[];
   /** Lo escrito en el buscador de la biblioteca */
   query: string;
   onAdded: () => Promise<void>;
@@ -64,20 +66,23 @@ function useRows(source: Source<SourceItem> | null, q: string, minLetters: numbe
 }
 
 /** Resultados de una fuente, con su botón para traer cada canción a la biblioteca (o cada vídeo a su carpeta). */
-export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
+export function SourcePanel({ source, config, tracks, blocks, query, onAdded }: Props) {
   const [show, setShow] = useState<Show>("all");
   const [jobs, setJobs] = useState<Record<string, Job>>({});
+  const [target, setTarget] = useImportTarget(blocks);
+  const blockId = target?.id ?? null;
   const ctx = useMemo(
     () => ({
       config,
       tracks,
+      toList: !!blockId,
       catalogue: async (path: string) => {
-        const r = await importFilesDedup([path], "a", null, true);
+        const r = await importFilesDedup([path], "a", blockId, true);
         if (r.added + r.existing === 0) throw new Error("El archivo se bajó, pero no se pudo dar de alta");
         await onAdded();
       },
     }),
-    [config, tracks, onAdded],
+    [config, tracks, blockId, onAdded],
   );
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
@@ -93,9 +98,23 @@ export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
     from.import(item, set, ctxRef.current).catch((e) => set({ fase: "error", progreso: 0, error: textOf(e) }));
   };
 
+  // Otra lista: lo ya traído se puede mandar también a ella
+  const pickTarget = (id: string) => {
+    setTarget(id);
+    setJobs((prev) => Object.fromEntries(Object.entries(prev).filter(([, j]) => j.fase !== "listo")));
+  };
+  const addToList = (key: string, track: Track) => {
+    if (!blockId) return;
+    setTrackBlocks(track.id, [...track.blocks, blockId])
+      .then(onAdded)
+      .catch((e) => setJobs((prev) => ({ ...prev, [key]: { fase: "error", progreso: 0, error: textOf(e) } })));
+  };
+
   const row = (from: Source<SourceItem>, it: SourceItem, video: boolean) => {
     const key = `${from.id}:${it.id}`;
     const job = jobs[key];
+    // La ficha de ahora, no la de cuando se buscó
+    const mine = it.trackId ? tracks.find((t) => t.id === it.trackId) : undefined;
     const running = job && (job.fase === "en cola" || job.fase === "trabajando");
     return (
       <li key={key} className="deezer-row src-row">
@@ -115,8 +134,12 @@ export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
           </span>
           {job?.error && <span className="src-error" role="alert">{job.error}</span>}
         </div>
-        {it.inLibrary || job?.fase === "listo" ? (
-          <span className="src-badge">✓ {job?.yaEstaba ? "Ya estaba" : it.quality.toUpperCase()}</span>
+        {mine && target && job?.fase !== "listo" && !mine.blocks.includes(target.id) ? (
+          <button type="button" className="btn btn-sm" onClick={() => addToList(key, mine)} title={`Ya está en la biblioteca: añadirla a «${target.name}»`}>
+            + Lista
+          </button>
+        ) : it.inLibrary || job?.fase === "listo" ? (
+          <span className="src-badge">✓ {mine && target ? "En la lista" : job?.yaEstaba ? "Ya estaba" : it.quality.toUpperCase()}</span>
         ) : running ? (
           <progress
             className="src-progress"
@@ -130,7 +153,7 @@ export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
             className="btn btn-sm"
             onClick={() => bring(from, key, it)}
             aria-label={video ? `Descargar el vídeo ${it.title}` : undefined}
-            title={video ? "Baja el vídeo a la subcarpeta «video» de la carpeta de música. No entra en la programación." : undefined}
+            title={video ? target ? `Baja el vídeo y lo mete en la lista «${target.name}»` : "Baja el vídeo a la subcarpeta «video» de la carpeta de música. No entra en la programación." : undefined}
           >
             {job?.fase === "error" ? "Reintentar" : video ? "↓ Vídeo" : "Importar"}
           </button>
@@ -144,15 +167,18 @@ export function SourcePanel({ source, config, tracks, query, onAdded }: Props) {
   const answered = (audio.items || clips.items) && !busy;
   return (
     <div className="src-panel">
-      {videos && (
-        <div className="seg src-show" role="group" aria-label="Qué se muestra del catálogo">
-          {SHOW.map(([id, label]) => (
-            <button key={id} type="button" className={`seg-btn${show === id ? " seg-on" : ""}`} aria-pressed={show === id} onClick={() => setShow(id)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="src-bar">
+        {videos && (
+          <div className="seg src-show" role="group" aria-label="Qué se muestra del catálogo">
+            {SHOW.map(([id, label]) => (
+              <button key={id} type="button" className={`seg-btn${show === id ? " seg-on" : ""}`} aria-pressed={show === id} onClick={() => setShow(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <ImportTarget blocks={blocks} value={target} onChange={pickTarget} />
+      </div>
       {audio.error && <p className="form-error" role="alert">{audio.error}</p>}
       {clips.error && clips.error !== audio.error && <p className="form-error" role="alert">Vídeos: {clips.error}</p>}
       {show !== "video" && q.length < 2 ? (

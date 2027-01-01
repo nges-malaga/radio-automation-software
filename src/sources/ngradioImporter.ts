@@ -49,16 +49,18 @@ const nameOf = (artist: string, title: string) => `${fold(artist).trim()}|${fold
 
 /** Busca en la biblioteca de Studio: por ISRC o por artista, título y duración. */
 function finder(tracks: Track[]) {
-  const isrcs = new Set<string>();
-  const names = new Map<string, number[]>();
+  const isrcs = new Map<string, string>();
+  const names = new Map<string, Track[]>();
   for (const t of tracks) {
-    if (isrcOf(t.isrc)) isrcs.add(isrcOf(t.isrc));
+    // El videoclip de una canción no es la canción
+    if (/\.(mp4|m4v|mov|mkv)$/i.test(t.file ?? "")) continue;
+    if (isrcOf(t.isrc)) isrcs.set(isrcOf(t.isrc), t.id);
     const k = nameOf(t.artist, t.title);
-    names.set(k, [...(names.get(k) ?? []), t.durationSecs]);
+    names.set(k, [...(names.get(k) ?? []), t]);
   }
-  return (t: CatalogTrack) =>
-    (!!isrcOf(t.isrc) && isrcs.has(isrcOf(t.isrc))) ||
-    (names.get(nameOf(t.artist, t.title)) ?? []).some((d) => Math.abs(d - t.duration / 1000) < 3);
+  return (t: CatalogTrack): string | undefined =>
+    (isrcOf(t.isrc) && isrcs.get(isrcOf(t.isrc))) ||
+    (names.get(nameOf(t.artist, t.title)) ?? []).find((x) => Math.abs(x.durationSecs - t.duration / 1000) < 3)?.id;
 }
 
 export const ngradioImporter: Source<CatalogItem, CatalogTrack> = {
@@ -70,17 +72,21 @@ export const ngradioImporter: Source<CatalogItem, CatalogTrack> = {
   async search(q, { config, tracks }, signal) {
     const rows = await getRows<CatalogTrack>(config, `/library?q=${encodeURIComponent(q.trim())}&limit=50&offset=0`, signal);
     const have = finder(tracks);
-    return rows.map((t) => ({
-      id: String(t.id),
-      artist: t.artist ?? "",
-      title: t.title ?? "",
-      album: t.album ?? "",
-      duration: Math.round((t.duration || 0) / 1000),
-      cover: t.cover ?? "",
-      quality: t.quality === "mp3" ? "mp3" : "flac",
-      inLibrary: have(t),
-      track: t,
-    }));
+    return rows.map((t) => {
+      const trackId = have(t);
+      return {
+        id: String(t.id),
+        artist: t.artist ?? "",
+        title: t.title ?? "",
+        album: t.album ?? "",
+        duration: Math.round((t.duration || 0) / 1000),
+        cover: t.cover ?? "",
+        quality: t.quality === "mp3" ? "mp3" : "flac",
+        inLibrary: trackId !== undefined,
+        trackId,
+        track: t,
+      };
+    });
   },
 
   async import(item, onProgress, { config, catalogue }) {

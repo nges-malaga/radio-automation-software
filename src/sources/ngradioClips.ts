@@ -26,7 +26,8 @@ export interface ClipItem extends SourceItem {
 
 /**
  * Videoclips que ya están en el bucket. Se bajan a la subcarpeta `video/` de la
- * carpeta de música y no se dan de alta: no entran en la programación.
+ * carpeta de música. Solo se dan de alta si se ha elegido una lista; si no, no
+ * entran ni en la biblioteca ni en la programación.
  */
 export const ngradioClips: Source<ClipItem, CatalogClip & { path: string }> = {
   id: "ngradio-clips",
@@ -55,7 +56,7 @@ export const ngradioClips: Source<ClipItem, CatalogClip & { path: string }> = {
       }));
   },
 
-  async import(item, onProgress, { config }) {
+  async import(item, onProgress, { config, catalogue, toList }) {
     const c = item.clip;
     const job = `clip-${item.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     onProgress({ fase: "en cola", progreso: 0 });
@@ -73,6 +74,7 @@ export const ngradioClips: Source<ClipItem, CatalogClip & { path: string }> = {
         sha256: c.sha256 ?? "",
         size: c.size ?? 0,
       });
+      if (toList) await catalogue(r.path);
       onProgress({ fase: "listo", progreso: 1, yaEstaba: r.existed });
       return { ...c, path: r.path };
     } catch (e) {

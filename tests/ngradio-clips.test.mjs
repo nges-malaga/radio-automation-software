@@ -72,6 +72,15 @@ for (const existed of [false, true]) {
   });
 }
 
+test("con una lista elegida, el vídeo se da de alta en ella", async () => {
+  reply(200, [row()]);
+  const [v] = await src.search("", ctx());
+  T.invoke = async () => ({ path: "/musica/video/Ana - Sol.mp4", existed: true });
+  const added = [];
+  await src.import(v, () => {}, ctx({ toList: true, catalogue: async (p) => added.push(p) }));
+  assert.deepEqual(added, ["/musica/video/Ana - Sol.mp4"]);
+});
+
 test("sha256 distinto: error", async () => {
   reply(200, [row()]);
   const [v] = await src.search("", ctx());

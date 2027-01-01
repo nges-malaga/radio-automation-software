@@ -1,23 +1,26 @@
 import { useState } from "react";
-import { importFilesDedup, trackUrl } from "../api";
-import type { Track } from "../types";
+import { importFilesDedup, setTrackBlocks, trackUrl } from "../api";
+import type { Block, Track } from "../types";
+import { ImportTarget, useImportTarget } from "./ImportTarget";
 import { importFromUrl, type UrlImported } from "../urlImport";
 import { Help } from "./Help";
 
 interface Props {
   tracks: Track[];
+  blocks: Block[];
   onAdded: () => Promise<void>;
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /** Pestaña «Enlace directo»: se pega una dirección y el audio entra en la biblioteca. */
-export function UrlImport({ tracks, onAdded }: Props) {
+export function UrlImport({ tracks, blocks, onAdded }: Props) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState<UrlImported | null>(null);
+  const [target, setTarget] = useImportTarget(blocks);
   const track = done && tracks.find((t) => t.id === done.id);
 
   const go = async () => {
@@ -26,11 +29,17 @@ export function UrlImport({ tracks, onAdded }: Props) {
     setDone(null);
     try {
       const r = await importFromUrl(url, setProgress, async (path) => {
-        const res = await importFilesDedup([path], "a", null, true);
+        const res = await importFilesDedup([path], "a", target?.id ?? null, true);
         if (!res.ids[0]) throw new Error("El archivo se bajó, pero no se pudo dar de alta");
         await onAdded();
         return res.ids[0];
       });
+      // Ya estaba: no se baja otra vez, pero sí va a la lista elegida
+      const old = r.duplicate && target ? tracks.find((t) => t.id === r.id) : undefined;
+      if (old && target && !old.blocks.includes(target.id)) {
+        await setTrackBlocks(old.id, [...old.blocks, target.id]);
+        await onAdded();
+      }
       setDone(r);
       setUrl("");
     } catch (e) {
@@ -76,6 +85,7 @@ export function UrlImport({ tracks, onAdded }: Props) {
           Si ya está en la biblioteca, no se duplica.
         </Help>
       </form>
+      <ImportTarget blocks={blocks} value={target} onChange={setTarget} />
       {error && <p className="form-error" role="alert">{error}</p>}
       {done && (
         <div className="deezer-row src-row" role="status">

@@ -90,6 +90,8 @@ import {
   IconLink,
   IconBolt,
   IconList,
+  IconSort,
+  IconVideo,
   IconFolder,
   IconMore,
   IconTag,
@@ -103,7 +105,29 @@ import { EMPTY_FILTER, filterCount, matchFilter } from "../trackFilters";
 import type { TrackFilter } from "../trackFilters";
 
 type Mode = "blocks" | "music" | "explorer" | "tags" | "history" | "url" | `src:${string}`;
-type SortKey = "title" | "album" | "genre" | "added" | "duration";
+type SortKey = "title" | "artist" | "album" | "genre" | "added" | "duration";
+type Sort = { key: SortKey; dir: 1 | -1 };
+
+/** Campos por los que se ordena y cómo se llama cada sentido */
+const SORTS: { key: SortKey; label: string; up: string; down: string }[] = [
+  { key: "title", label: "Nombre", up: "De la A a la Z", down: "De la Z a la A" },
+  { key: "artist", label: "Artista", up: "De la A a la Z", down: "De la Z a la A" },
+  { key: "album", label: "Álbum", up: "De la A a la Z", down: "De la Z a la A" },
+  { key: "genre", label: "Estilo", up: "De la A a la Z", down: "De la Z a la A" },
+  { key: "added", label: "Fecha de alta", up: "Las más antiguas primero", down: "Las más recientes primero" },
+  { key: "duration", label: "Duración", up: "Las más cortas primero", down: "Las más largas primero" },
+];
+const SORT_KEY = "omnicaster.browser.sort";
+
+function readSort(): Sort {
+  try {
+    const v = JSON.parse(localStorage.getItem(SORT_KEY) ?? "null") as Sort | null;
+    if (v && SORTS.some((x) => x.key === v.key)) return { key: v.key, dir: v.dir === -1 ? -1 : 1 };
+  } catch {
+    /* sin almacenamiento */
+  }
+  return { key: "title", dir: 1 };
+}
 
 /** Fecha de alta en la biblioteca, corta (dd/mm/aa). */
 const fmtAdded = (secs: number | undefined) =>
@@ -353,7 +377,7 @@ function MusicBrowserBase({
   const [query, setQuery] = useState("");
   /** Filtro discreto del operario: idioma y energía */
   const [qfilter, setQfilter] = useState<TrackFilter>(EMPTY_FILTER);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "title", dir: 1 });
+  const [sort, setSort] = useState<Sort>(readSort);
   const [show, setShow] = useShowPrefs();
   const [selectedId, setSelectedId] = useState("");
   const [ctx, setCtx] = useState<CtxMenu | null>(null);
@@ -742,6 +766,7 @@ function MusicBrowserBase({
         d = x - y;
       } else if (sort.key === "duration") d = a.durationSecs - b.durationSecs;
       else if (sort.key === "album") d = a.album.localeCompare(b.album, "es");
+      else if (sort.key === "artist") d = a.artist.localeCompare(b.artist, "es") || a.title.localeCompare(b.title, "es");
       else if (sort.key === "genre") d = a.genre.localeCompare(b.genre, "es");
       else d = a.title.localeCompare(b.title, "es");
       if (d === 0) d = a.artist.localeCompare(b.artist, "es");
@@ -781,10 +806,16 @@ function MusicBrowserBase({
     });
   };
 
-  const toggleSort = (key: SortKey) => {
-    // La fecha de alta empieza por las más recientes.
-    setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "added" ? -1 : 1 }));
+  const changeSort = (v: Sort) => {
+    setSort(v);
+    try {
+      localStorage.setItem(SORT_KEY, JSON.stringify(v));
+    } catch {
+      /* sin almacenamiento */
+    }
   };
+  // El historial va por hora de emisión y las demás pestañas no tienen esta lista
+  const sortable = !source && mode !== "url" && mode !== "explorer" && mode !== "history" && !(mode === "music" && !selection);
 
   const closeCtx = useCallback(() => setCtx(null), []);
 
@@ -1102,8 +1133,13 @@ function MusicBrowserBase({
                   }}
                   title={`${t.title} — ${t.artist}`}
                 >
-                  <span className="brow-cover" aria-hidden="true">
+                  <span className="brow-cover" role={isVideoFile(t.file) ? "img" : undefined} aria-label={isVideoFile(t.file) ? "Tiene vídeo" : undefined} aria-hidden={!isVideoFile(t.file)}>
                     {t.cover ? <img src={coverSrc(t.cover)} alt="" loading="lazy" draggable={false} /> : <IconNote size={13} />}
+                    {isVideoFile(t.file) && (
+                      <span className="brow-video" title="Tiene vídeo">
+                        <IconVideo size={11} />
+                      </span>
+                    )}
                   </span>
                   <div className="bcell bcol-name">
                     <span className="brow-title">
@@ -1115,7 +1151,6 @@ function MusicBrowserBase({
                       )}
                       {show.quality && qualityBadge(t)}
                       {show.type && t.mediaType && <span className="badge-type">{mediaTypeLabel(t.mediaType)}</span>}
-                      {isVideoFile(t.file) && <span className="badge-video">VÍDEO</span>}
                       {t.missing &&
                         (t.file.trim() ? (
                           <span className="badge-missing" title={`No está en este equipo: ${t.file}. Usa «Reubicar archivo» si lo moviste.`}>
@@ -1214,6 +1249,7 @@ function MusicBrowserBase({
           />
         </div>
         <FilterBar tracks={tracks} filter={qfilter} onChange={setQfilter} simple />
+        {sortable && <SortPicker sort={sort} onChange={changeSort} />}
         <ShowPicker show={show} onChange={setShow} />
         <button
           type="button"
@@ -1277,11 +1313,11 @@ function MusicBrowserBase({
 
       {source && sourceConfig ? (
         <div className="browser-body browser-body-full">
-          <SourcePanel key={source.id} source={source} config={sourceConfig} tracks={tracks} query={query} onAdded={onTrackSaved} />
+          <SourcePanel key={source.id} source={source} config={sourceConfig} tracks={tracks} blocks={blocks} query={query} onAdded={onTrackSaved} />
         </div>
       ) : mode === "url" ? (
         <div className="browser-body browser-body-full">
-          <UrlImport tracks={tracks} onAdded={onTrackSaved} />
+          <UrlImport tracks={tracks} blocks={blocks} onAdded={onTrackSaved} />
         </div>
       ) : mode === "explorer" ? (
         <div className="browser-body browser-body-full">
@@ -1664,31 +1700,6 @@ function MusicBrowserBase({
               <span className="crumb-count">{filtered.length} canciones</span>
             </div>
           )}
-
-          <div className="browser-cols">
-            <span aria-hidden="true" />
-            <button type="button" className="bcol bcol-name" onClick={() => toggleSort("title")}>
-              Nombre
-              {sort.key === "title" && <span className="sort-mark">{sort.dir === 1 ? "↑" : "↓"}</span>}
-            </button>
-            <button type="button" className="bcol" onClick={() => toggleSort("album")}>
-              Álbum
-              {sort.key === "album" && <span className="sort-mark">{sort.dir === 1 ? "↑" : "↓"}</span>}
-            </button>
-            <button type="button" className="bcol bcol-added" onClick={() => toggleSort("added")} title="Fecha en que entró en la biblioteca">
-              Alta
-              {sort.key === "added" && <span className="sort-mark">{sort.dir === 1 ? "↑" : "↓"}</span>}
-            </button>
-            <button
-              type="button"
-              className="bcol bcol-dur"
-              onClick={() => toggleSort("duration")}
-              title={mode === "history" ? "Hora en que sonó" : "Duración"}
-            >
-              {mode === "history" ? "Emitida" : "Dur."}
-              {sort.key === "duration" && <span className="sort-mark">{sort.dir === 1 ? "↑" : "↓"}</span>}
-            </button>
-          </div>
 
           {mode === "history" ? (
             <div className="browser-rows" role="list" onClick={() => {
@@ -2096,6 +2107,58 @@ function useShowPrefs(): [ShowPrefs, (v: ShowPrefs) => void] {
     }
   };
   return [v, set];
+}
+
+/** Botón junto al buscador: por qué campo y en qué sentido se ordena la lista. */
+function SortPicker({ sort, onChange }: { sort: Sort; onChange: (v: Sort) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", off);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", off);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const now = SORTS.find((x) => x.key === sort.key) ?? SORTS[0];
+  const text = `Ordenar: ${now.label} · ${sort.dir === 1 ? now.up : now.down}`;
+  return (
+    <div className="show-picker sort-picker" ref={ref}>
+      <button
+        type="button"
+        className={`btn btn-sm icon-only ${open ? "btn-accent" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        title={text}
+        aria-label={text}
+        aria-expanded={open}
+      >
+        <IconSort size={14} />
+      </button>
+      {open && (
+        <div className="show-picker-menu" role="group" aria-label="Ordenar la lista">
+          <div className="show-picker-head">Ordenar por</div>
+          {SORTS.map((x) => (
+            <label key={x.key} className="show-picker-item">
+              {/* La fecha de alta empieza por las más recientes */}
+              <input type="radio" name="browser-sort" checked={sort.key === x.key} onChange={() => onChange({ key: x.key, dir: x.key === "added" ? -1 : 1 })} />
+              {x.label}
+            </label>
+          ))}
+          <div className="show-picker-head show-picker-sep">Sentido</div>
+          {([1, -1] as const).map((d) => (
+            <label key={d} className="show-picker-item">
+              <input type="radio" name="browser-sort-dir" checked={sort.dir === d} onChange={() => onChange({ key: sort.key, dir: d })} />
+              {d === 1 ? now.up : now.down}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Botón junto al buscador: elegir qué etiquetas se ven en cada canción. */

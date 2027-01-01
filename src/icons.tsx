@@ -271,3 +271,16 @@ export const IconMic = ({ size = 16 }: IconProps) => (
     <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
   </svg>
 );
+
+export const IconSort = ({ size = 16 }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 5v14M3.5 15.5 7 19l3.5-3.5M17 19V5M13.5 8.5 17 5l3.5 3.5" />
+  </svg>
+);
+
+export const IconVideo = ({ size = 16 }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <rect x="2" y="5.5" width="13.5" height="13" rx="2.5" />
+    <path d="M17 10.6 21 7.7a.7.7 0 0 1 1.1.6v7.4a.7.7 0 0 1-1.1.6l-4-2.9Z" />
+  </svg>
+);
