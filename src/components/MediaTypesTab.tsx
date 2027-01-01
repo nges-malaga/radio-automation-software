@@ -1,3 +1,4 @@
+import { Advanced } from "./Advanced";
 import type { MediaTypeCfg, Settings } from "../types";
 import { DEFAULT_MEDIA_TYPES } from "../mediaTypes";
 import { EMPTY_STREAM_META, MetaFields } from "./MetaFields";
@@ -111,6 +112,7 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
               </Help>
             )}
 
+            <Advanced id={`mtype-${m.id || "music"}`} changed={typeChanged(m)}>
             {!music && (
               <label className="check-field">
                 <input type="checkbox" checked={m.inMusic} onChange={(e) => patch(m.id, { inMusic: e.target.checked })} />
@@ -150,6 +152,7 @@ export function MediaTypesTab({ settings: s, onChange }: { settings: Settings; o
                 legend={`Metadatos al emitirse un ${m.label.toLowerCase() || "archivo de este tipo"}`}
               />
             )}
+            </Advanced>
 
             {!BUILT_IN.has(m.id) && (
               <div className="edit-actions">
@@ -182,4 +185,10 @@ function withMusic(list: MediaTypeCfg[]): MediaTypeCfg[] {
   const rest = list.filter((m) => m.id !== "");
   for (const d of DEFAULT_MEDIA_TYPES) if (d.id && !rest.some((m) => m.id === d.id)) rest.push({ ...d });
   return [music, ...rest];
+}
+
+/** ¿Trata el audio de otra forma que como viene de serie? */
+function typeChanged(m: MediaTypeCfg): boolean {
+  const d = DEFAULT_MEDIA_TYPES.find((x) => x.id === m.id);
+  return !!m.meta || (!!d && (m.inMusic !== d.inMusic || m.autodj !== d.autodj || m.energy !== d.energy || m.normalize !== d.normalize));
 }

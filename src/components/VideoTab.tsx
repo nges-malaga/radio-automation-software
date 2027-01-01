@@ -1,3 +1,4 @@
+import { Advanced } from "./Advanced";
 import type {
   SongCorner,
   NdiProbe,
@@ -524,6 +525,10 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
         hint="Por dónde sale el vídeo en el estudio: un monitor o HDMI, NDI a la red o una tarjeta SDI. Cada salida elige qué vídeo saca (PGM, playout o una entrada) y, si lleva audio, cuál. Funcionan siempre que el motor de vídeo esté activo, sin pulsar EMITIR: están listas antes de salir al aire y los cambios se aplican solos. Las de internet (RTMP) están en Ajustes › Streaming y van con EMITIR VÍDEO."
       />
 
+      <Advanced
+        id="video"
+        changed={!!v.direct || (v.encoder ?? "auto") !== "auto" || !!v.gpuPath || (v.maxHeight ?? 720) !== 720 || (v.returnFps ?? 25) !== 25 || !!v.ndiLowBandwidth || !!v.ndiFfmpegPath}
+      >
       <fieldset className="fieldset">
         <legend>Rendimiento</legend>
         <label className="check-field">
@@ -655,6 +660,7 @@ export function VideoTab({ settings, onChange, streamStatus = null }: Props) {
           </ul>
         )}
       </fieldset>
+      </Advanced>
 
       <Help>
         La tarjeta SDI requiere el SDK DeckLink instalado en el equipo. NDI usa FFmpeg con soporte

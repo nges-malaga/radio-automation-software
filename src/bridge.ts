@@ -388,7 +388,8 @@ export function readStateSnapshot<T>(): T | null {
 }
 
 /** Abre (o trae al frente) una ventana de herramienta. */
-export async function openToolWindow(kind: ToolKind): Promise<boolean> {
+/** `tab`: el apartado de Ajustes que se abre (si la ventana ya está, pasa a él). */
+export async function openToolWindow(kind: ToolKind, tab?: string): Promise<boolean> {
   try {
     // La consola, con la principal a pantalla completa, también a pantalla completa (en la misma pantalla).
     let full = false;
@@ -419,11 +420,12 @@ export async function openToolWindow(kind: ToolKind): Promise<boolean> {
         await existing.show().catch(() => undefined);
       }
       await existing.setFocus().catch(() => undefined);
+      if (tab) await emit("settings://tab", tab).catch(() => undefined);
       return true;
     }
     const size = await fittedSize(kind);
     const win = new WebviewWindow(kind, {
-      url: `index.html?w=${kind}`,
+      url: `index.html?w=${kind}${tab ? `&tab=${tab}` : ""}`,
       title: size.title,
       width: size.width,
       height: size.height,

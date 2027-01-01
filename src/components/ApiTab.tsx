@@ -1,3 +1,4 @@
+import { Advanced } from "./Advanced";
 import { useCallback, useEffect, useState } from "react";
 import { apiNewToken, apiSetLogin, apiSetUpdateToken, apiStatus, type ApiStatus } from "../api";
 import type { ApiSettings, Settings } from "../types";
@@ -66,6 +67,14 @@ export function ApiTab({ settings, onChange, showToast }: Props) {
           <input type="checkbox" checked={api.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
           Activar la API
         </label>
+        <p className={`hint ${status?.error ? "hint-error" : ""}`}>
+          {status?.error
+            ? status.error
+            : status?.running
+              ? `En marcha en http://${status.address}/ · túnel: cloudflared tunnel --url http://127.0.0.1:${api.port}`
+              : "Parada."}
+        </p>
+        <Advanced id="api" changed={api.port !== 9000 || api.bindAll}>
         <div className="field-row">
           <label className="field">
             <span className="field-label">Puerto</span>
@@ -82,13 +91,7 @@ export function ApiTab({ settings, onChange, showToast }: Props) {
             Aceptar conexiones de la red local
           </label>
         </div>
-        <p className={`hint ${status?.error ? "hint-error" : ""}`}>
-          {status?.error
-            ? status.error
-            : status?.running
-              ? `En marcha en http://${status.address}/ · túnel: cloudflared tunnel --url http://127.0.0.1:${api.port}`
-              : "Parada."}
-        </p>
+        </Advanced>
       </fieldset>
 
       <fieldset className="fieldset">

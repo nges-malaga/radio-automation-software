@@ -1,3 +1,4 @@
+import { Advanced } from "./Advanced";
 import { useCallback, useEffect, useState } from "react";
 import { aiEnrichStart, aiEnrichStatus, aiEnrichStop, aiModels, aiOpencodeVersion, type AiEnrichStatus } from "../api";
 import { DEFAULT_SETTINGS, type AiSettings, type Settings } from "../types";
@@ -423,7 +424,9 @@ export function AiTab({ settings, onChange, showToast }: Props) {
           </Help>
         </fieldset>
       )}
-      <PlatformKeys settings={settings} onChange={onChange} />
+      <Advanced id="ai" changed={!!(settings.platformApi?.spotifyClientId || settings.platformApi?.youtubeApiKey)}>
+        <PlatformKeys settings={settings} onChange={onChange} />
+      </Advanced>
     </>
   );
 }

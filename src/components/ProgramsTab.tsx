@@ -1,3 +1,4 @@
+import { Advanced } from "./Advanced";
 import { ArchiveFields } from "./ArchiveFields";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -304,6 +305,58 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast, onScre
           Grabación automática con LIVE activo <Help>Empieza a grabar al activar LIVE y termina al quitarlo.</Help>
         </label>
         <div className="field-row">
+          <label className="field" style={{ flex: 1 }}>
+            <span className="field-label">
+              Carpeta de grabación <Help>Dónde se guardan. Vacía: «Directos», dentro de la carpeta de música.</Help>
+            </span>
+            <input value={rec.folder} placeholder="Directos (dentro de la carpeta de música)" onChange={(e) => setRec({ folder: e.target.value })} />
+          </label>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ alignSelf: "flex-end" }}
+            onClick={() => void pickAnyFolder().then((f) => f && setRec({ folder: f }))}
+          >
+            Elegir…
+          </button>
+        </div>
+        <label className="check-field">
+          <input type="checkbox" checked={rec.addToLibrary} onChange={(e) => setRec({ addToLibrary: e.target.checked })} />
+          Añadir la grabación a la biblioteca al terminar (con la etiqueta «directo») <Help>Así se puede buscar, programar en un evento o volver a emitir como cualquier otra pista.</Help>
+        </label>
+        {rec.addToLibrary && (
+          <label className="field">
+            <span className="field-label">
+              Y meterla en la lista <Help>La grabación se añade también a esa lista, por ejemplo para una redifusión automática.</Help>
+            </span>
+            <select value={rec.blockId} onChange={(e) => setRec({ blockId: e.target.value })}>
+              <option value="">Ninguna</option>
+              {blocks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {rec.addToLibrary && (
+          <Help>
+            Cada programa puede llevar sus grabaciones a otra lista (al desplegarlo, abajo). Un evento
+            con «La más reciente de una lista» emite siempre la última grabación de esa lista: por
+            ejemplo, la repetición del último directo.
+          </Help>
+        )}
+        <Help>
+          Cada cambio de programa o de sus datos durante el directo queda apuntado con su segundo
+          exacto, junto al archivo y como capítulos dentro de él. Al poner la grabación en una
+          lista, el título que se emite va cambiando igual que en el directo. El sonido se graba
+          tal como sale al aire (16 bits).
+        </Help>
+        <Advanced
+          id="liverec"
+          changed={(["format", "compression", "bitrateKbps", "sampleRate", "channels", "nameTemplate"] as const).some((k) => rec[k] !== LIVE_RECORD_DEFAULTS[k])}
+        >
+        <div className="field-row">
           <label className="field">
             <span className="field-label">
               Formato <Help>FLAC guarda el sonido sin pérdida y ocupa mucho. AAC ocupa mucho menos y suena muy bien desde 192 kbps.</Help>
@@ -357,22 +410,6 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast, onScre
             </select>
           </label>
         </div>
-        <div className="field-row">
-          <label className="field" style={{ flex: 1 }}>
-            <span className="field-label">
-              Carpeta de grabación <Help>Dónde se guardan. Vacía: «Directos», dentro de la carpeta de música.</Help>
-            </span>
-            <input value={rec.folder} placeholder="Directos (dentro de la carpeta de música)" onChange={(e) => setRec({ folder: e.target.value })} />
-          </label>
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{ alignSelf: "flex-end" }}
-            onClick={() => void pickAnyFolder().then((f) => f && setRec({ folder: f }))}
-          >
-            Elegir…
-          </button>
-        </div>
         <label className="field">
           <span className="field-label">
               Nombre del archivo <Help>Cómo se llama cada grabación. Las palabras entre llaves se cambian por la fecha, el programa, etc.</Help>
@@ -387,38 +424,7 @@ export function ProgramsTab({ settings, blocks = [], onChange, showToast, onScre
           Puedes usar {"{programa}"}, {"{subtitulo}"}, {"{fecha}"} y {"{hora}"}. Ejemplo:{" "}
           <b>{example}.{rec.format === "aac" ? "m4a" : "flac"}</b>
         </p>
-        <label className="check-field">
-          <input type="checkbox" checked={rec.addToLibrary} onChange={(e) => setRec({ addToLibrary: e.target.checked })} />
-          Añadir la grabación a la biblioteca al terminar (con la etiqueta «directo») <Help>Así se puede buscar, programar en un evento o volver a emitir como cualquier otra pista.</Help>
-        </label>
-        {rec.addToLibrary && (
-          <label className="field">
-            <span className="field-label">
-              Y meterla en la lista <Help>La grabación se añade también a esa lista, por ejemplo para una redifusión automática.</Help>
-            </span>
-            <select value={rec.blockId} onChange={(e) => setRec({ blockId: e.target.value })}>
-              <option value="">Ninguna</option>
-              {blocks.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {rec.addToLibrary && (
-          <Help>
-            Cada programa puede llevar sus grabaciones a otra lista (al desplegarlo, abajo). Un evento
-            con «La más reciente de una lista» emite siempre la última grabación de esa lista: por
-            ejemplo, la repetición del último directo.
-          </Help>
-        )}
-        <Help>
-          Cada cambio de programa o de sus datos durante el directo queda apuntado con su segundo
-          exacto, junto al archivo y como capítulos dentro de él. Al poner la grabación en una
-          lista, el título que se emite va cambiando igual que en el directo. El sonido se graba
-          tal como sale al aire (16 bits).
-        </Help>
+        </Advanced>
       </fieldset>
 
       <div className="prog-list">

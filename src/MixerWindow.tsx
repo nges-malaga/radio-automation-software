@@ -848,6 +848,7 @@ function ConsoleTalk({ on, disabled }: { on: boolean; disabled: boolean }) {
       <TalkButton
         on={on}
         disabled={disabled}
+        onSettings={IS_MANDO ? undefined : () => void callMain("openSettings", "talk").catch(() => undefined)}
         onToggle={(v) => void callMain("mandoDo", "talk", [v]).catch((e) => window.alert(e instanceof Error ? e.message : String(e)))}
       />
     </div>

@@ -1896,9 +1896,10 @@ export default function App() {
     [],
   );
 
-  const openSettings = useCallback(() => {
+  const openSettings = useCallback((tab?: SettingsTab) => {
+    if (tab) setSettingsTab(tab);
     // Ajustes en su propia ventana; si no se puede abrir, como panel.
-    void openToolWindow("settings").then((ok) => {
+    void openToolWindow("settings", tab).then((ok) => {
       if (ok) return;
       setSettingsMounted(true);
       setSettingsOpen(true);
@@ -3240,7 +3241,7 @@ export default function App() {
   /** Llama a una escena. HABLAR ON, y OFF al salir de él, van con su secuencia; otra llamada a mitad la corta. */
   const recallScene = useCallback(async (scene: TalkScene) => {
     const s0 = settingsRef.current;
-    if (!s0.talk || !talkReady(s0)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
+    if (!s0.talk || !talkReady(s0)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Botón HABLAR.");
     if (!scenesOf(s0.talk).some((x) => x.id === scene)) throw new Error("Esa escena ya no existe");
     while (sceneSeqRef.current) {
       const cur = sceneSeqRef.current;
@@ -5243,6 +5244,7 @@ export default function App() {
       }
       return out;
     },
+    openSettings: (tab?: SettingsTab) => openSettings(tab),
     mandoDo: async (what: string, a: unknown[] = []) => {
       const n = (i: number) => Number(a[i] ?? -1);
       const confirmed = async (fn: () => Promise<void> | void) => {
@@ -5322,7 +5324,7 @@ export default function App() {
           return recallScene(k);
         }
         case "scene-new": {
-          if (!talkReady(settingsRef.current)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Control remoto › Botón HABLAR.");
+          if (!talkReady(settingsRef.current)) throw new Error("Configura el botón HABLAR en Studio: Ajustes › Botón HABLAR.");
           return updateSettings(addScene(settingsRef.current, String(a[0] ?? "")));
         }
         case "scene-rename": return updateSettings(renameScene(settingsRef.current, String(a[0] ?? ""), String(a[1] ?? "")));
@@ -7022,7 +7024,7 @@ export default function App() {
           <button
             type="button"
             className="icon-btn"
-            onClick={openSettings}
+            onClick={() => openSettings()}
             title="Ajustes de rotación y AutoDJ"
             aria-label="Ajustes"
           >
@@ -7377,6 +7379,7 @@ export default function App() {
             <TalkButton
               disabled={currentScene(settings) === "manual"}
               on={!!settings.talkActive}
+              onSettings={() => openSettings("talk")}
               onToggle={(v) => void setTalk(v).catch((e) => showToast(e instanceof Error ? e.message : String(e)))}
             />
             {talkReady(settings) && (

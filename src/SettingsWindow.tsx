@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
+import { isSettingsTab } from "./settingsNav";
 import { WindowControls } from "./components/WindowControls";
 import { callMainTimeout, onMainState, readStateSnapshot } from "./bridge";
 import { listBlocks, listTracks } from "./api";
@@ -35,7 +36,7 @@ export function SettingsWindow() {
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [tab, setTab] = useState<SettingsTab>(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    return (t as SettingsTab) || "general";
+    return isSettingsTab(t) ? t : "general";
   });
   const [toast, setToast] = useState("");
   const toastTimer = useRef(0);
@@ -66,6 +67,7 @@ export function SettingsWindow() {
         });
       }),
     );
+    offs.push(listen<string>("settings://tab", (e) => isSettingsTab(e.payload) && setTab(e.payload)));
     let libTimer = 0;
     offs.push(
       listen("library://changed", () => {

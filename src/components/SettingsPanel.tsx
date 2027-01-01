@@ -19,6 +19,10 @@ import { IS_LINUX, confirmAsk, logsOpen, logsTail, requestQuit, trackUrl } from 
 import { callMain } from "../bridge";
 import { RemoteTab } from "./RemoteTab";
 import { MobileTab } from "./MobileTab";
+import { TalkTab } from "./TalkTab";
+import { Advanced } from "./Advanced";
+import { SettingsNav, findSetting } from "./SettingsNav";
+import { changedSettings, navItemOf, tabPath, type SettingHit, type SettingsTab } from "../settingsNav";
 import { NetworkTab } from "./NetworkTab";
 import { LANGUAGE_CATALOG, languageFlag, languageName } from "../languages";
 import { IconFolder, IconPlus, IconTrash, LogoRadio } from "../icons";
@@ -229,81 +233,7 @@ function DiagnosticsSection({ showToast }: { showToast: (msg: string) => void })
   );
 }
 
-/** Menú lateral de Ajustes, por áreas de trabajo de la emisora. */
-const NAV_GROUPS: { title: string; items: { id: SettingsTab; label: string; sub: string; linux?: boolean }[] }[] = [
-  {
-    title: "Emisora",
-    items: [
-      { id: "general", label: "General", sub: "Identidad, apariencia y arranque" },
-      { id: "programs", label: "Programas", sub: "Metadatos, cartelas y grabación del directo" },
-    ],
-  },
-  {
-    title: "Programación",
-    items: [
-      { id: "autodj", label: "AutoDJ", sub: "Rotación, curva de energía e intros" },
-      { id: "mediatypes", label: "Tipos de medio", sub: "Música, jingles, programas, cuñas" },
-      { id: "events", label: "Eventos", sub: "Franjas y emisiones programadas" },
-      { id: "campaigns", label: "Campañas", sub: "Cuñas y jingles por pases" },
-      { id: "actions", label: "Acciones", sub: "Secuencias de órdenes con un botón" },
-    ],
-  },
-  {
-    title: "Audio y vídeo",
-    items: [
-      { id: "sound", label: "Consola", sub: "Canales, buses y salidas" },
-      { id: "plugins", label: "Plugins VST", sub: "Carpetas y plugins visibles" },
-      { id: "video", label: "Vídeo", sub: "PGM, retorno, fuentes y encoder" },
-    ],
-  },
-  {
-    title: "Emisión",
-    items: [
-      { id: "streaming", label: "Streaming", sub: "Icecast, FLAC, AAC, RTMP y NDI" },
-      { id: "calls", label: "Llamadas", sub: "Oyentes al aire desde NGRADIO" },
-    ],
-  },
-  {
-    title: "Conexiones",
-    items: [
-      { id: "cloud", label: "Nube (maestro)", sub: "Equipos de la emisora y panel web" },
-      { id: "mobile", label: "Control remoto", sub: "Directo, lista y consola desde el móvil" },
-      { id: "ai", label: "Inteligencia artificial", sub: "Metadatos IA, asistente y transcripción" },
-      { id: "api", label: "API", sub: "Datos para la web de la emisora" },
-      { id: "notify", label: "Notificaciones", sub: "Avisos GET/POST por eventos" },
-    ],
-  },
-  {
-    title: "Sistema",
-    items: [
-      { id: "backup", label: "Mantenimiento", sub: "Actualizaciones, copias de seguridad y diagnóstico" },
-      { id: "remote", label: "Acceso remoto", sub: "VNC, WireGuard y carpeta compartida", linux: true },
-      { id: "network", label: "Red", sub: "IP, DNS, Wi-Fi y nombre del equipo", linux: true },
-    ],
-  },
-];
-
-export type SettingsTab =
-  | "general"
-  | "autodj"
-  | "mediatypes"
-  | "campaigns"
-  | "actions"
-  | "events"
-  | "programs"
-  | "sound"
-  | "plugins"
-  | "ai"
-  | "video"
-  | "streaming"
-  | "calls"
-  | "api"
-  | "notify"
-  | "backup"
-  | "remote"
-  | "mobile"
-  | "cloud"
-  | "network";
+export type { SettingsTab };
 
 export function SettingsPanel({
   settings,
@@ -335,6 +265,23 @@ export function SettingsPanel({
   // Elemento que abrir al cambiar de pestaña (evento o campaña recién pasado)
   const [openItem, setOpenItem] = useState("");
   const s = settings;
+  const pages = navItemOf(tab).tabs.filter((t) => !t.linux || IS_LINUX);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const jump = useRef(0);
+  const goTo = (hit: SettingHit) => {
+    onTabChange(hit.tab);
+    window.clearTimeout(jump.current);
+    if (!hit.label) return void contentRef.current?.scrollTo({ top: 0 });
+    // La página puede tardar un momento en pintarse
+    let tries = 0;
+    const look = () => {
+      if (contentRef.current && findSetting(contentRef.current, hit.label)) return;
+      if (++tries < 15) jump.current = window.setTimeout(look, 80);
+      else showToast(`«${hit.label}» está en ${tabPath(hit.tab)}: sale al abrir o activar lo que lo lleva`);
+    };
+    jump.current = window.setTimeout(look, 60);
+  };
+  useEffect(() => () => window.clearTimeout(jump.current), []);
   return (
     <div
       className={windowed ? "settings-windowed" : `modal-backdrop ${hidden ? "modal-hidden" : ""}`}
@@ -370,25 +317,7 @@ export function SettingsPanel({
 
         <div className="settings-body">
           <nav className="settings-nav">
-            {NAV_GROUPS.map((g) => (
-              <div key={g.title} className="settings-nav-group">
-                <div className="settings-nav-title">{g.title}</div>
-                {g.items
-                  .filter((it) => !it.linux || IS_LINUX)
-                  .map((it) => (
-                    <button
-                      key={it.id}
-                      type="button"
-                      className={`settings-nav-btn ${tab === it.id ? "settings-nav-on" : ""}`}
-                      onClick={() => onTabChange(it.id)}
-                      title={it.sub}
-                    >
-                      {it.label}
-                      <span>{it.sub}</span>
-                    </button>
-                  ))}
-              </div>
-            ))}
+            <SettingsNav tab={tab} onTab={onTabChange} onHit={goTo} />
             <div className="settings-nav-power">
               {IS_LINUX ? (
                 <>
@@ -412,11 +341,19 @@ export function SettingsPanel({
             </div>
           </nav>
 
-          <div className="settings-content">
+          <div className="settings-content" ref={contentRef}>
+            {pages.length > 1 && (
+              <div className="talk-seg settings-pages" role="tablist" aria-label={navItemOf(tab).label}>
+                {pages.map((t) => (
+                  <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => onTabChange(t.id)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {tab === "general" && (
               <GeneralTab
                 settings={s}
-                blocks={blocks}
                 showToast={showToast}
                 onChange={onChange}
                 onPickMusicFolder={onPickMusicFolder}
@@ -429,7 +366,9 @@ export function SettingsPanel({
             )}
             {tab === "sound" && (
               <>
-                <AudioBufferField settings={s} onChange={onChange} />
+                <Advanced id="sound" changed={changedSettings(s, ["audioBufferMs"]) || !!s.audioDriver}>
+                  <AudioBufferField settings={s} onChange={onChange} />
+                </Advanced>
                 <MixerEmbedded settings={s} onChange={onChange} />
               </>
             )}
@@ -491,10 +430,12 @@ export function SettingsPanel({
               />
             )}
             {tab === "actions" && <ActionsTab settings={s} onChange={onChange} />}
+            {tab === "talk" && <TalkTab settings={s} onChange={onChange} />}
             {tab === "mobile" && <MobileTab settings={s} onChange={onChange} />}
             {tab === "cloud" && (
               <>
                 <CloudTab showToast={showToast} settings={s} onChange={onChange} />
+                <Advanced id="cloud" changed={!!s.catalogUrl}>
                 <fieldset className="fieldset">
                   <legend>Catálogo propio</legend>
                   <label className="field">
@@ -510,6 +451,7 @@ export function SettingsPanel({
                     <input type="password" value={s.catalogToken ?? ""} autoComplete="new-password" spellCheck={false} onChange={(e) => onChange({ ...s, catalogToken: e.target.value })} />
                   </label>
                 </fieldset>
+                </Advanced>
               </>
             )}
             {tab === "remote" && <RemoteTab settings={s} onChange={onChange} showToast={showToast} />}
@@ -518,8 +460,10 @@ export function SettingsPanel({
               <>
                 <UpdateSection showToast={showToast} />
                 <BackupTab showToast={showToast} />
-                <FfmpegSection showToast={showToast} />
-                <DiagnosticsSection showToast={showToast} />
+                <Advanced id="backup">
+                  <FfmpegSection showToast={showToast} />
+                  <DiagnosticsSection showToast={showToast} />
+                </Advanced>
               </>
             )}
             {tab === "notify" && <NotificationsTab settings={s} onChange={onChange} showToast={showToast} />}
@@ -542,7 +486,6 @@ export function SettingsPanel({
 
 function GeneralTab({
   settings: s,
-  blocks,
   showToast: _showToast,
   onChange,
   onPickMusicFolder,
@@ -553,7 +496,6 @@ function GeneralTab({
   onClearLogo,
 }: {
   settings: Settings;
-  blocks: Block[];
   showToast: (msg: string) => void;
   onChange: (s: Settings) => void;
   onPickMusicFolder: () => Promise<void>;
@@ -563,9 +505,6 @@ function GeneralTab({
   onPickLogo: () => Promise<void>;
   onClearLogo: () => Promise<void>;
 }) {
-  const defaultBlock = blocks.some((block) => block.id === s.defaultBlockId)
-    ? s.defaultBlockId
-    : "";
   return (
     <>
       <fieldset className="fieldset">
@@ -671,7 +610,7 @@ function GeneralTab({
       </fieldset>
 
       <fieldset className="fieldset">
-        <legend>Inicio y automatización</legend>
+        <legend>Inicio y silencio</legend>
         <label className="check-field">
           <input
             type="checkbox"
@@ -680,6 +619,65 @@ function GeneralTab({
           />
           Reproducir automáticamente al iniciar el programa <Help>Al abrir OmniCaster empieza a sonar la lista sin pulsar nada. Útil si el equipo se reinicia solo.</Help>
         </label>
+        <label className="check-field">
+          <input
+            type="checkbox"
+            checked={s.silenceDetection}
+            onChange={(e) => onChange({ ...s, silenceDetection: e.target.checked })}
+          />
+          Detección de silencio (pasa a la siguiente canción o activa la reproducción) <Help>Si hay más de 3 segundos de silencio, salta a la siguiente pista o arranca la lista. Evita quedarse en silencio en antena.</Help>
+        </label>
+        {s.silenceDetection && (
+          <label className="field">
+            <span className="field-label">
+              Umbral de silencio: {s.silenceThresholdDb ?? -55} dBFS
+            </span>
+            <input
+              type="range"
+              min={-80}
+              max={-20}
+              step={1}
+              value={s.silenceThresholdDb ?? -55}
+              onChange={(e) => onChange({ ...s, silenceThresholdDb: Number(e.target.value) })}
+            />
+            <Help>
+              Por debajo de este nivel se considera silencio (3 s seguidos). Súbelo si salta
+              con pasajes suaves; bájalo si no detecta silencios con ruido de fondo.
+            </Help>
+          </label>
+        )}
+      </fieldset>
+
+
+      <fieldset className="fieldset">
+        <legend>Carpeta de música</legend>
+        <Help>
+          Las canciones que importes se copian aquí, para que la biblioteca siempre tenga su
+          propia copia. La canción es sus metadatos: si mueves el archivo, sigue viva y se puede
+          reubicar.
+        </Help>
+        <div className="music-path-row">
+          <span className="music-path" title={s.musicPath || "Carpeta interna de la app"}>
+            {s.musicPath || "Carpeta interna de la app"}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => void onPickMusicFolder()}>
+            <IconFolder size={14} />
+            Elegir carpeta
+          </button>
+          {s.musicPath !== "" && (
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={() => onChange({ ...s, musicPath: "" })}
+            >
+              Usar la interna
+            </button>
+          )}
+        </div>
+      </fieldset>
+      <Advanced id="general" changed={changedSettings(s, ["renameFiles", "wavToFlac", "fadeInNext", "pastVisible", "keepPlayed", "nowPlayingPath", "nowPlayingTemplate", "liveFilePath", "liveTemplate"])}>
+        <fieldset className="fieldset">
+          <legend>Archivos y lista de emisión</legend>
         <label className="check-field">
           <input
             type="checkbox"
@@ -715,14 +713,6 @@ function GeneralTab({
             completo y solo baja la que sale: así no se pierde el arranque de las canciones enérgicas.
           </Help>
         </label>
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={s.silenceDetection}
-            onChange={(e) => onChange({ ...s, silenceDetection: e.target.checked })}
-          />
-          Detección de silencio (pasa a la siguiente canción o activa la reproducción) <Help>Si hay más de 3 segundos de silencio, salta a la siguiente pista o arranca la lista. Evita quedarse en silencio en antena.</Help>
-        </label>
         <label className="field">
           <span className="field-label">
             Pistas emitidas visibles en la lista: {s.pastVisible ?? 5}
@@ -756,48 +746,7 @@ function GeneralTab({
             Las más antiguas se quitan de la lista que suena (siguen en la biblioteca). Así la lista no crece sin fin.
           </Help>
         </label>
-        {s.silenceDetection && (
-          <label className="field">
-            <span className="field-label">
-              Umbral de silencio: {s.silenceThresholdDb ?? -55} dBFS
-            </span>
-            <input
-              type="range"
-              min={-80}
-              max={-20}
-              step={1}
-              value={s.silenceThresholdDb ?? -55}
-              onChange={(e) => onChange({ ...s, silenceThresholdDb: Number(e.target.value) })}
-            />
-            <Help>
-              Por debajo de este nivel se considera silencio (3 s seguidos). Súbelo si salta
-              con pasajes suaves; bájalo si no detecta silencios con ruido de fondo.
-            </Help>
-          </label>
-        )}
-        <label className="field">
-          <span className="field-label">
-              Lista por defecto del AutoDJ <Help>De qué lista saca canciones el AutoDJ cuando ningún evento indica otra. En Automático usa las listas marcadas con el rayo en Música.</Help>
-            </span>
-          <select
-            value={defaultBlock}
-            onChange={(e) => onChange({ ...s, defaultBlockId: e.target.value })}
-          >
-            <option value="">Automático (según Música)</option>
-            {blocks.map((block) => (
-              <option key={block.id} value={block.id}>
-                {block.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Help>
-          Si eliges una lista, el AutoDJ saca las próximas canciones de ahí. En «Automático»
-          usa las listas marcados con el rayo en Música; si no hay ninguno, toda la biblioteca.
-          Un evento activo tiene prioridad sobre esta selección.
-        </Help>
-      </fieldset>
-
+        </fieldset>
       <fieldset className="fieldset">
         <legend>Archivo nowplaying</legend>
         <Help>
@@ -901,35 +850,7 @@ function GeneralTab({
           .
         </Help>
       </fieldset>
-
-
-
-      <fieldset className="fieldset">
-        <legend>Carpeta de música</legend>
-        <Help>
-          Las canciones que importes se copian aquí, para que la biblioteca siempre tenga su
-          propia copia. La canción es sus metadatos: si mueves el archivo, sigue viva y se puede
-          reubicar.
-        </Help>
-        <div className="music-path-row">
-          <span className="music-path" title={s.musicPath || "Carpeta interna de la app"}>
-            {s.musicPath || "Carpeta interna de la app"}
-          </span>
-          <button type="button" className="btn btn-sm" onClick={() => void onPickMusicFolder()}>
-            <IconFolder size={14} />
-            Elegir carpeta
-          </button>
-          {s.musicPath !== "" && (
-            <button
-              type="button"
-              className="ghost-btn"
-              onClick={() => onChange({ ...s, musicPath: "" })}
-            >
-              Usar la interna
-            </button>
-          )}
-        </div>
-      </fieldset>
+      </Advanced>
     </>
   );
 }
@@ -958,8 +879,67 @@ function AutoDjTab({
     onChange({ ...s, languageWeights: { ...weights, [code]: Math.max(0, Math.min(100, v)) } });
   const anyWeight = Object.values(weights).some((v) => v > 0);
   const sumW = langs.reduce((a, c) => a + (weights[c] ?? 0), 0);
+  const defaultBlock = blocks.some((block) => block.id === s.defaultBlockId)
+    ? s.defaultBlockId
+    : "";
   return (
     <>
+
+      <fieldset className="fieldset">
+        <legend>De dónde saca la música</legend>
+        <label className="field">
+          <span className="field-label">
+              Lista por defecto del AutoDJ <Help>De qué lista saca canciones el AutoDJ cuando ningún evento indica otra. En Automático usa las listas marcadas con el rayo en Música.</Help>
+            </span>
+          <select
+            value={defaultBlock}
+            onChange={(e) => onChange({ ...s, defaultBlockId: e.target.value })}
+          >
+            <option value="">Automático (según Música)</option>
+            {blocks.map((block) => (
+              <option key={block.id} value={block.id}>
+                {block.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Help>
+          Si eliges una lista, el AutoDJ saca las próximas canciones de ahí. En «Automático»
+          usa las listas marcados con el rayo en Música; si no hay ninguno, toda la biblioteca.
+          Un evento activo tiene prioridad sobre esta selección.
+        </Help>
+      </fieldset>
+
+      <fieldset className="fieldset">
+        <legend>Reglas de rotación</legend>
+        <Help>
+          El AutoDJ respeta estas reglas cuando añade pistas a la lista. Si no hay
+          ninguna que las cumpla, elige la que más tiempo lleve sin sonar.
+        </Help>
+        <MinField
+          label="Separación de tema"
+          help="Minutos que tienen que pasar para que el AutoDJ repita la misma canción. 480 son 8 horas."
+          value={s.repeatTrackMinutes}
+          onCommit={(v) => onChange({ ...s, repeatTrackMinutes: v })}
+        />
+        <MinField
+          label="Separación de artista"
+          help="Minutos que tienen que pasar para que vuelva a sonar el mismo artista."
+          value={s.repeatArtistMinutes}
+          onCommit={(v) => onChange({ ...s, repeatArtistMinutes: v })}
+        />
+        <label className="check-field">
+          <input
+            type="checkbox"
+            checked={s.avoidConsecutiveArtist}
+            onChange={(e) => onChange({ ...s, avoidConsecutiveArtist: e.target.checked })}
+          />
+          Evitar artista consecutivo <Help>El AutoDJ no pone dos canciones seguidas del mismo artista.</Help>
+        </label>
+      </fieldset>
+
+      <EnergyCurveField s={s} onChange={onChange} />
+
       <fieldset className="fieldset">
         <legend>Intros</legend>
         <Help>
@@ -1033,6 +1013,7 @@ function AutoDjTab({
 
       <PisadoresSection settings={s} onChange={onChange} />
 
+      <Advanced id="autodj" changed={changedSettings(s, ["languages", "languageWeights", "repeatTitleMinutes", "autopilotMinUpcoming", "autopilotFillTo"])}>
       <fieldset className="fieldset">
         <legend>Idiomas</legend>
         <Help>
@@ -1079,43 +1060,14 @@ function AutoDjTab({
       </fieldset>
 
       <fieldset className="fieldset">
-        <legend>Reglas de rotación</legend>
-        <Help>
-          El AutoDJ respeta estas reglas cuando añade pistas a la lista. Si no hay
-          ninguna que las cumpla, elige la que más tiempo lleve sin sonar.
-        </Help>
-        <MinField
-          label="Separación de tema"
-          help="Minutos que tienen que pasar para que el AutoDJ repita la misma canción. 480 son 8 horas."
-          value={s.repeatTrackMinutes}
-          onCommit={(v) => onChange({ ...s, repeatTrackMinutes: v })}
-        />
+        <legend>Relleno y repetición</legend>
         <MinField
           label="Separación de título"
           help="Lo mismo, para canciones distintas que se llaman igual (versiones, remezclas o directos)."
           value={s.repeatTitleMinutes}
           onCommit={(v) => onChange({ ...s, repeatTitleMinutes: v })}
         />
-        <MinField
-          label="Separación de artista"
-          help="Minutos que tienen que pasar para que vuelva a sonar el mismo artista."
-          value={s.repeatArtistMinutes}
-          onCommit={(v) => onChange({ ...s, repeatArtistMinutes: v })}
-        />
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={s.avoidConsecutiveArtist}
-            onChange={(e) => onChange({ ...s, avoidConsecutiveArtist: e.target.checked })}
-          />
-          Evitar artista consecutivo <Help>El AutoDJ no pone dos canciones seguidas del mismo artista.</Help>
-        </label>
-      </fieldset>
 
-      <EnergyCurveField s={s} onChange={onChange} />
-
-      <fieldset className="fieldset">
-        <legend>AutoDJ</legend>
         <MinField
           label="Umbral de relleno: pistas restantes"
           unit="pistas"
@@ -1135,6 +1087,7 @@ function AutoDjTab({
           el rayo de cada lista. Las campañas programadas se configuran en la pestaña Campañas.
         </Help>
       </fieldset>
+      </Advanced>
     </>
   );
 }

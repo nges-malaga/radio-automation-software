@@ -6268,3 +6268,36 @@ html.linux .lcheck-urgent, html.linux .onair-frame { animation-timing-function: 
 .seq + .check-row > input { margin-right: 8px; }
 .seq-reset { border: 0; background: none; color: var(--text-dim); font: inherit; cursor: pointer; padding: 6px; }
 .seq-reset:hover { color: var(--text); text-decoration: underline; }
+
+/* ---- Ajustes: buscador, páginas y configuración avanzada ---- */
+.set-search { position: relative; margin: 0 2px 8px; flex: 0 0 auto; }
+.set-search input { width: 100%; height: 32px; padding: 0 8px 0 30px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+.set-search input:focus { outline: none; border-color: var(--accent); }
+.set-search svg { position: absolute; left: 8px; top: 8px; color: var(--text-faint); pointer-events: none; }
+.settings-nav .settings-nav-btn { font-size: 13px; font-weight: 500; padding: 7px 8px; }
+.settings-nav .settings-nav-on { font-weight: 600; }
+.set-hits { display: flex; flex-direction: column; gap: 2px; }
+.set-hits .settings-nav-btn span { white-space: normal; font-size: 11.5px; color: var(--text-dim); }
+.set-hits .settings-nav-btn.on { background: var(--panel-2); }
+.set-none { margin: 0; padding: 4px 8px; color: var(--text-dim); font-size: 12.5px; line-height: 1.4; }
+.settings-pages { align-self: flex-start; flex: 0 0 auto; }
+.adv { flex: 0 0 auto; }
+.adv > summary { display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-top: 1px solid var(--line); cursor: pointer; list-style: none; font-weight: 600; color: var(--text-dim); }
+.adv > summary::-webkit-details-marker { display: none; }
+.adv > summary::before { content: ""; width: 7px; height: 7px; margin: 0 3px 0 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .12s; }
+.adv[open] > summary::before { transform: rotate(45deg) translate(-2px, -2px); }
+.adv > summary:hover { color: var(--text); }
+.adv > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.adv > summary em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--warn); }
+.adv-body { display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }
+.adv-body > .talk-card { margin-bottom: 0; }
+.fieldset > .adv { margin-top: 6px; }
+.set-found { animation: set-found 2.4s ease-out; border-radius: 4px; }
+@keyframes set-found { 0%, 60% { background: var(--accent-soft); box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 5px var(--accent); } 100% { background: transparent; box-shadow: none; } }
+.talk-wrap { display: contents; }
+.talk-luz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.talk-shelly select { height: 32px; padding: 0 28px 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background-color: var(--bg); color: var(--text); font: inherit; }
+.talk-shelly input, .talk-light input { height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
+.talk-shelly input:focus, .talk-light input:focus { outline: none; border-color: var(--accent); }
+.talk-card .check-row > input { margin-right: 8px; }
+.talk-card .talk-sliders + .check-row { margin-top: 10px; }

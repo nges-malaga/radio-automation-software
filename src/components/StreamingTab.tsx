@@ -1,3 +1,4 @@
+import { Advanced } from "./Advanced";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type {
@@ -607,10 +608,6 @@ export function StreamingTab({
           Emitir el vídeo al iniciar OmniCaster <Help>Al abrir el programa empiezan solas las salidas de vídeo RTMP y WHIP activadas, sin pulsar EMITIR VÍDEO. Tarda unos segundos más que el audio, para que la cámara ya esté abierta. Ojo: si la cámara está puesta en antena, se verá en cuanto arranque.</Help>
         </span>
       </label>
-
-      <StudioRelayFields settings={settings} onChange={onChange} />
-
-      <NetInputsFields settings={settings} onChange={onChange} />
 
       <fieldset className="fieldset">
         <legend>Audio por Icecast y SRT</legend>
@@ -1247,6 +1244,12 @@ export function StreamingTab({
         title="Salidas de vídeo por internet (RTMP / WHIP)"
         hint="YouTube, Facebook, Twitch, Restream… Cada salida elige su vídeo y su audio (el bus Streaming de la consola o el embebido de una capturadora). WHIP (Restream) da latencia sub-segundo: pega la «URL WHIP» que te da Restream. Las salidas locales (pantalla/HDMI, NDI, tarjeta SDI) se configuran en Ajustes › Vídeo. Si cambias salidas con la emisión en marcha, pulsa «Aplicar cambios»."
       />
+
+      <Advanced id="streaming" title="Señales que entran de fuera (avanzado)" changed={!!settings.studioRelay?.enabled || !!settings.netInputs?.length}>
+      <StudioRelayFields settings={settings} onChange={onChange} />
+
+      <NetInputsFields settings={settings} onChange={onChange} />
+      </Advanced>
     </>
   );
 }
