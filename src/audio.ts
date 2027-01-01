@@ -377,7 +377,8 @@ export class RadioPlayer {
     gain.gain.value = Math.pow(10, (o.gainDb || 0) / 20);
     source.connect(gain);
     gain.connect(this.master);
-    source.start(when);
+    const from = Math.min(o.from ?? 0, buf.duration);
+    source.start(when, from, Math.max(0, Math.min(o.to ?? buf.duration, buf.duration) - from));
     deck.overlay = { source, gain };
   }
 

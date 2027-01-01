@@ -110,6 +110,9 @@ pub struct Overlay {
     /// Segundo del archivo de la pista donde empieza
     pub at: f64,
     pub gain_db: f64,
+    /// Cut in y cut out del propio audio (segundos de su archivo)
+    pub from: f64,
+    pub to: Option<f64>,
     #[serde(skip)]
     pub key: String,
 }
@@ -611,12 +614,18 @@ impl Player {
             return; // ya se paso el momento
         }
         let begin = start_at + core.frames(delay.max(0.0));
-        let end = pcm.frames();
+        // Sus cortes, en muestras del propio audio
+        let rate = core.rate as f64;
+        let end = o.to.map_or(pcm.frames(), |t| ((t.max(0.0) * rate) as usize).min(pcm.frames()));
+        let first = (o.from.max(0.0) * rate) as usize;
+        if first >= end {
+            return;
+        }
         core.voices.add(Voice {
             id: 0,
             pcm,
             start_at: begin,
-            from: 0,
+            from: first,
             end,
             stop_at: None,
             gain: Env::constant(1.0),

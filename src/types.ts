@@ -137,9 +137,13 @@ export interface Track {
 /** Audio de un bloque de intros que suena sobre el hueco inicio→intro de una pista. */
 export interface IntroOverlay {
   file: string;
+  /** Lo que suena, ya con sus cortes */
   durationSecs: number;
   /** Segundo del archivo de la pista donde empieza el intro */
   at: number;
+  /** Cut in y cut out del propio audio (segundos de su archivo); sin ellos, entero */
+  from?: number;
+  to?: number;
   gainDb: number;
 }
 

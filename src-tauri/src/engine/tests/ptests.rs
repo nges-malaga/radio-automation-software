@@ -200,7 +200,7 @@ fn trims_and_gain() {
 #[test]
 fn intro_overlay_sounds_over_the_intro_gap() {
     let mut a = track("a", 20.0);
-    a.intro_overlay = Some(Overlay { file: "x.wav".into(), at: 4.0, gain_db: 0.0, key: String::new() });
+    a.intro_overlay = Some(Overlay { file: "x.wav".into(), at: 4.0, gain_db: 0.0, ..Default::default() });
     let mut s = Sim::new(vec![(a, tone(20.0, 0.2))]);
     s.ld.pcms.insert("ovl:x.wav".into(), tone(2.0, 0.4));
     s.p.play_at(0, &mut s.core, &mut s.ld);
@@ -214,6 +214,28 @@ fn intro_overlay_sounds_over_the_intro_gap() {
 }
 
 #[test]
+fn intro_overlay_respects_its_own_cuts() {
+    // Voz de 6 s con silencio hasta 2 y desde 4 (aquí, tonos más fuertes que
+    // no deben oírse): solo suenan esos 2 s, y justo desde `at`.
+    let mut a = track("a", 20.0);
+    a.intro_overlay = Some(Overlay { file: "x.wav".into(), at: 4.0, from: 2.0, to: Some(4.0), ..Default::default() });
+    let mut s = Sim::new(vec![(a, tone(20.0, 0.1))]);
+    let mut data = tone(6.0, 0.8).data.clone();
+    let r = RATE as usize * 2;
+    data[2 * r..4 * r].copy_from_slice(&tone(2.0, 0.3).data);
+    s.ld.pcms.insert("ovl:x.wav".into(), Arc::new(Pcm { rate: RATE, data }));
+    s.p.play_at(0, &mut s.core, &mut s.ld);
+    s.run(9.0);
+    assert!((s.at(3.5).0 - 0.1).abs() < 0.01, "antes, solo la canción");
+    for t in [4.5, 5.5] {
+        let (p, v) = s.at(t);
+        assert!((p - 0.4).abs() < 0.02 && v == 2, "en {t}: la voz entre sus cortes {p} {v}");
+    }
+    let (p, v) = s.at(6.6);
+    assert!((p - 0.1).abs() < 0.01 && v == 1, "tras el cut out, nada {p} {v}");
+}
+
+#[test]
 fn pisador_that_arrives_late_still_sounds() {
     // El pisador del final se genera con la pista ya sonando: en cuanto
     // llega en la lista, se programa en su momento (y solo una vez).
@@ -223,7 +245,7 @@ fn pisador_that_arrives_late_still_sounds() {
     s.p.play_at(0, &mut s.core, &mut s.ld);
     s.run(3.0);
     let mut a2 = a.clone();
-    a2.outro_overlay = Some(Overlay { file: "v.wav".into(), at: 10.0, gain_db: 0.0, key: String::new() });
+    a2.outro_overlay = Some(Overlay { file: "v.wav".into(), at: 10.0, gain_db: 0.0, ..Default::default() });
     s.p.set_playlist(vec![a2.clone()], &mut s.ld);
     s.run(6.0);
     s.p.set_playlist(vec![a2], &mut s.ld);
