@@ -88,6 +88,14 @@ export const VOICE_GAP: MultibandSettings = {
 };
 export const VOICE_GAP_NAME = "Hueco para la voz";
 
+const bands = (rows: [number, number, number][]) => rows.map(([thresholdDb, ratio, gainDb]) => ({ thresholdDb, ratio, gainDb }));
+/** Presets de fábrica del multibanda. */
+export const MULTIBAND_FACTORY: { name: string; value: MultibandSettings }[] = [
+  { name: VOICE_GAP_NAME, value: VOICE_GAP },
+  { name: "Música pareja", value: { enabled: true, bands: bands([[-22, 2, 1], [-24, 1.8, 0], [-26, 1.8, 0], [-30, 2, 0.5], [-36, 2, 1]]), attackMs: 20, releaseMs: 250 } },
+  { name: "Plano", value: { enabled: true, bands: bands([[-24, 1, 0], [-24, 1, 0], [-24, 1, 0], [-24, 1, 0], [-24, 1, 0]]), attackMs: 20, releaseMs: 250 } },
+];
+
 /** ¿HABLAR ON pone un multibanda en toda la música, y HABLAR OFF lo quita o lo cambia? */
 export function hasVoiceGap(s: Settings): boolean {
   const t = s.talk;

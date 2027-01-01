@@ -21,7 +21,7 @@ const HELP = [
 ];
 
 /** Presets propios de un efecto y cuál pone cada escena en esta tira. */
-export function FxPresets({ kind, strip, value, onApply }: { kind: FxKind; strip: string; value: object; onApply: (v: never) => void }) {
+export function FxPresets({ kind, strip, value, factory = [], onApply }: { kind: FxKind; strip: string; value: object; factory?: { name: string; value: object }[]; onApply: (v: never) => void }) {
   const ctx = useContext(FxPresetContext);
   const [picked, setPicked] = useState("");
   const [name, setName] = useState<string | null>(null);
@@ -31,6 +31,8 @@ export function FxPresets({ kind, strip, value, onApply }: { kind: FxKind; strip
   const list = presetsOf(ctx.presets, kind);
   const active = list.find((p) => p.id === picked && sameFx(p.value, v)) ?? list.find((p) => sameFx(p.value, v));
   const last = active ?? list.find((p) => p.id === picked);
+  // Con los mismos ajustes, el propio manda sobre el de fábrica
+  const fab = last ? undefined : factory.find((p) => sameFx(p.value as FxPreset["value"], v));
   const clash = name !== null && list.some((p) => p.name.toLowerCase() === name.trim().toLowerCase());
   const save = () => {
     if (!name?.trim()) return;
@@ -40,6 +42,12 @@ export function FxPresets({ kind, strip, value, onApply }: { kind: FxKind; strip
     setName(null);
   };
   const uses = ctx.scenes.filter((x) => ctx.sceneFx?.[x.id]?.[strip]?.[kind]).length;
+  const own = list.map((p) => (
+    <option key={p.id} value={p.id}>
+      {p.name}
+      {p.id === last?.id && !active ? " (modificado)" : ""}
+    </option>
+  ));
   return (
     <div className="fxp">
       <div className="fxp-row">
@@ -89,8 +97,14 @@ export function FxPresets({ kind, strip, value, onApply }: { kind: FxKind; strip
           <>
             <select
               aria-label="Preset"
-              value={last?.id ?? ""}
+              value={last?.id ?? (fab ? `f:${fab.name}` : "")}
               onChange={(e) => {
+                const f = factory.find((x) => `f:${x.name}` === e.target.value);
+                if (f) {
+                  setPicked("");
+                  onApply(structuredClone(f.value) as never);
+                  return;
+                }
                 const p = list.find((x) => x.id === e.target.value);
                 if (!p) return;
                 setPicked(p.id);
@@ -98,14 +112,18 @@ export function FxPresets({ kind, strip, value, onApply }: { kind: FxKind; strip
               }}
             >
               <option value="" disabled>
-                {list.length ? "Elegir…" : "Sin presets guardados"}
+                {factory.length ? "A medida" : list.length ? "Elegir…" : "Sin presets guardados"}
               </option>
-              {list.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.id === last?.id && !active ? " (modificado)" : ""}
-                </option>
-              ))}
+              {factory.length > 0 && (
+                <optgroup label="De fábrica">
+                  {factory.map((p) => (
+                    <option key={p.name} value={`f:${p.name}`}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {factory.length > 0 && list.length > 0 ? <optgroup label="Tuyos">{own}</optgroup> : own}
             </select>
             {last && !active && (
               <button type="button" className="btn btn-sm" title={`Volver a los ajustes de «${last.name}»`} onClick={() => onApply(structuredClone(last.value) as never)}>

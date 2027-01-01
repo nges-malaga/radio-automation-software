@@ -4,6 +4,7 @@ import { currentScene, scenesOf, talkSteps, withDuck } from "../talkScenes";
 import { newStep, stepKinds } from "../actions";
 import { hasVoiceGap, setVoiceGap } from "../fxPresets";
 import { StepAdd, StepList } from "./Actions";
+import { TalkTimelineView } from "./TalkTimelineView";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ActionStep, MobileSettings, Settings, TalkSettings, TouchSettings } from "../types";
@@ -353,35 +354,39 @@ function TalkFields({ settings, onChange, base }: Props & { base: string }) {
           <Help>
             {[
               "HABLAR funciona como un botón de acción: al abrir y al cerrar hace estas órdenes de arriba abajo, cada una cuando termina la anterior.",
-              "«Consola» pone los niveles de las escenas HABLAR ON y HABLAR OFF, pero por partes: los micros por un lado y la música, con sus efectos, por otro. Entre medias, la espera que quieras.",
+              "El dibujo muestra cuándo pasa cada cosa, con los tiempos reales. Arrastra el borde de una espera para alargarla o acortarla.",
+              "Los niveles salen de las escenas HABLAR ON y HABLAR OFF, pero por partes: los micros por un lado y la música, con sus efectos, por otro.",
               "Luz ON AIR enciende o apaga la luz testigo en ese momento. Sin esa orden, la luz va sola con el tally, como hasta ahora.",
               "Si quitas la orden de los micros o de la música, Studio la aplica igualmente al terminar: nunca se quedan a medias. Si vuelves a pulsar antes de que acabe, corta y hace la otra secuencia desde donde iba.",
             ]}
           </Help>
         </h4>
-        {([true, false] as const).map((on) => {
-          const steps = talkSteps(t, on);
-          const key = on ? "onSteps" : "offSteps";
-          const save = (next: ActionStep[] | undefined) => set({ [key]: next });
-          return (
-            <div key={key} className="talk-seq acx-body">
-              <div className="talk-sub">{on ? "Al abrir (HABLAR ON)" : "Al cerrar (HABLAR OFF)"}</div>
-              <StepList talk steps={steps} settings={settings} onChange={save} />
-              <div className="acx-line">
-                <StepAdd
-                  talk
-                  kinds={stepKinds(true)}
-                  onAdd={(k) => save([...steps, k === "scene" ? { kind: "scene", sceneId: on ? "on" : "off", part: "music" } : k === "light" ? { kind: "light", on } : k === "wait" ? { kind: "wait", secs: 0.3 } : newStep(k)])}
-                />
-                {t[key] && (
-                  <button type="button" className="btn btn-sm" onClick={() => save(undefined)}>
-                    Restablecer
-                  </button>
-                )}
+        <div className="seq">
+          {([true, false] as const).map((on) => {
+            const steps = talkSteps(t, on);
+            const key = on ? "onSteps" : "offSteps";
+            const save = (next: ActionStep[] | undefined) => set({ [key]: next });
+            return (
+              <div key={key} className="seq-col">
+                <h5>{on ? "Al abrir" : "Al cerrar"}</h5>
+                <TalkTimelineView steps={steps} talk={t} on={on} voiceGap={hasVoiceGap(settings)} onWait={(i, secs) => save(steps.map((s, k) => (k === i && s.kind === "wait" ? { ...s, secs } : s)))} />
+                <StepList talk steps={steps} settings={settings} onChange={save} />
+                <div className="seq-foot">
+                  <StepAdd
+                    talk
+                    kinds={stepKinds(true)}
+                    onAdd={(k) => save([...steps, k === "scene" ? { kind: "scene", sceneId: on ? "on" : "off", part: "music" } : k === "light" ? { kind: "light", on } : k === "wait" ? { kind: "wait", secs: 0.3 } : newStep(k)])}
+                  />
+                  {t[key] && (
+                    <button type="button" className="seq-reset" onClick={() => save(undefined)}>
+                      Restablecer
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
         <label className="check-row">
           <input
             type="checkbox"

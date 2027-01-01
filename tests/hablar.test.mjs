@@ -49,3 +49,18 @@ test("hueco para la voz: se pone en ON, se quita en OFF y no pisa el multibanda 
   assert.deepEqual(withSceneFx(withSceneFx(s, "on"), "off").mixerChannels[1].multiband, own);
   assert.equal(hasVoiceGap(setVoiceGap(s, false, "off")), false);
 });
+
+const { talkTimeline, axisStep } = await load('export * from "./talkTimeline";');
+test("línea de tiempo: coincide con lo que hace el botón", () => {
+  const t = S({ lightOn: "a", lightOff: "b" }).talk;
+  const on = talkTimeline(talkSteps(t, true), t, true);
+  assert.deepEqual([on.mics, on.music, on.light], [0, [0.3, 0.7], [{ at: 0, on: true }]]);
+  const off = talkTimeline(talkSteps(t, false), t, false);
+  assert.ok(Math.abs(off.mics - 0.7) < 1e-9);
+  assert.deepEqual([off.music, off.light[0].on], [[0, 0.4], false]);
+  // Lo que falta se hace al final, y la luz acaba como ON AIR
+  const x = talkTimeline([{ kind: "wait", secs: 2 }, { kind: "light", on: false }], t, true);
+  assert.deepEqual([x.mics, x.music[0], x.light.at(-1).on], [2, 2, true]);
+  assert.deepEqual(talkTimeline(talkSteps(S().talk, true), S().talk, true).light, [], "sin luz no hay pista de luz");
+  for (const n of [0.5, 1, 3, 40, 4000]) assert.ok(n / axisStep(n) <= 8.01);
+});

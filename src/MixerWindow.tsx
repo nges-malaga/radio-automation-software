@@ -1,3 +1,4 @@
+import { MULTIBAND_FACTORY } from "./fxPresets";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -2021,7 +2022,7 @@ function ChannelStrip({
           Multibanda
         </button>
         <Pop open={pop === "mband"} onClose={close} wide>
-          <FxPresets kind="multiband" strip={`ch:${ch.id}`} value={{ ...MULTIBAND_DEFAULT, ...(ch.multiband ?? {}) }} onApply={(multiband) => onPatch({ multiband })} />
+          <FxPresets kind="multiband" factory={MULTIBAND_FACTORY} strip={`ch:${ch.id}`} value={{ ...MULTIBAND_DEFAULT, ...(ch.multiband ?? {}) }} onApply={(multiband) => onPatch({ multiband })} />
           <MultibandPanel owner={ch} label={ch.name} store={meters} meterKey={`ch:${ch.id}`} isNative={isNative} onChange={(multiband) => onPatch({ multiband })} />
         </Pop>
         <FxSlots owner={`ch:${ch.id}`} plugins={ch.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />
@@ -2368,7 +2369,7 @@ function BusStrip({
           Multibanda
         </button>
         <Pop open={pop === "mband"} onClose={close} wide>
-          <FxPresets kind="multiband" strip={`bus:${bus.id}`} value={{ ...MULTIBAND_DEFAULT, ...(bus.multiband ?? {}) }} onApply={(multiband) => onPatch({ multiband })} />
+          <FxPresets kind="multiband" factory={MULTIBAND_FACTORY} strip={`bus:${bus.id}`} value={{ ...MULTIBAND_DEFAULT, ...(bus.multiband ?? {}) }} onApply={(multiband) => onPatch({ multiband })} />
           <MultibandPanel owner={bus} label={bus.name} store={meters} meterKey={`bus:${bus.id}`} isNative={isNative} onChange={(multiband) => onPatch({ multiband })} />
         </Pop>
         <FxSlots owner={`bus:${bus.id}`} plugins={bus.plugins ?? []} isNative={isNative} onChange={(plugins) => onPatch({ plugins })} />

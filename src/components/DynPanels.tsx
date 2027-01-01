@@ -1,7 +1,7 @@
 import { useRelDrag } from "../relDrag";
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { MAXIMIZER_DEFAULT, MULTIBAND_DEFAULT, type MultibandSettings, VOICE_DEFAULT, type VoiceSettings, type CompressorSettings, type LevelerSettings, type MaximizerProfile, type MaximizerSettings } from "../types";
-import { VOICE_GAP } from "../fxPresets";
+import { Knob } from "./Knob";
 import { Help } from "./Help";
 import { onMeterTick } from "../meterClock";
 import { levelerOf } from "../leveler";
@@ -761,18 +761,28 @@ export function MaximizerPanel({
 // ------------------------------------------------------------ compresor multibanda
 
 const MC_BANDS = ["Graves", "Cuerpo", "Medios", "Presencia", "Brillo"];
-const MC_RANGES = ["< 120", "120–500", "500–2k", "2k–7k", "> 7k"];
-const MC_PRESETS: { name: string; hint: string; v: Omit<MultibandSettings, "enabled"> }[] = [
-  { name: "Hueco para la voz", hint: "Para la música mientras se habla: aparta la zona de la voz y deja graves y brillo", v: VOICE_GAP },
-  {
-    name: "Música pareja",
-    hint: "Iguala un poco cada zona: canciones de distintas épocas suenan más parecidas",
-    v: { bands: [[-22, 2, 1], [-24, 1.8, 0], [-26, 1.8, 0], [-30, 2, 0.5], [-36, 2, 1]].map(([thresholdDb, ratio, gainDb]) => ({ thresholdDb, ratio, gainDb })), attackMs: 20, releaseMs: 250 },
-  },
-  { name: "Plano", hint: "Sin compresión ni color: para empezar de cero", v: { bands: MC_BANDS.map(() => ({ thresholdDb: -24, ratio: 1, gainDb: 0 })), attackMs: 20, releaseMs: 250 } },
-];
+const MC_RANGES = ["hasta 120 Hz", "de 120 a 500 Hz", "de 500 Hz a 2 kHz", "de 2 a 7 kHz", "desde 7 kHz"];
+const MC_CUTS = [20, 120, 500, 2000, 7000, 20000];
+const MC_W = 620;
+const MC_H = 220;
+const MC_TOP = 12;
+const MC_BOT = -24;
+const mcX = (hz: number) => (Math.log(hz / 20) / Math.log(1000)) * MC_W;
+const mcY = (db: number) => ((MC_TOP - clamp(db, MC_BOT, MC_TOP)) / (MC_TOP - MC_BOT)) * MC_H;
+const MC_MID = MC_BANDS.map((_, k) => (mcX(MC_CUTS[k]) + mcX(MC_CUTS[k + 1])) / 2);
+/** Cuánto pesa cada banda en cada punto del dibujo: los cruces son suaves, como los del filtro. */
+const MC_STEPS = 124;
+const MC_WEIGHT = Array.from({ length: MC_STEPS + 1 }, (_, i) => {
+  const x = (i / MC_STEPS) * MC_W;
+  const up = MC_CUTS.slice(1, 5).map((c) => {
+    const u = clamp((x - mcX(c)) / 56 + 0.5, 0, 1);
+    return u * u * (3 - 2 * u);
+  });
+  return MC_BANDS.map((_, k) => (k ? up[k - 1] : 1) - (k < 4 ? up[k] : 0));
+});
+const mcCurve = (v: number[]) => MC_WEIGHT.map((w, i) => `${i ? "L" : "M"}${((i / MC_STEPS) * MC_W).toFixed(1)} ${mcY(w.reduce((a, b, k) => a + b * v[k], 0)).toFixed(1)}`).join("");
 
-/** Compresor multibanda: por cada banda, umbral, ratio y ganancia, con su reducción en vivo. */
+/** Compresor multibanda: la respuesta de las 5 zonas en vivo; la ganancia se arrastra en el dibujo y el resto, con los mandos. */
 export function MultibandPanel({
   owner,
   label,
@@ -790,91 +800,136 @@ export function MultibandPanel({
 }) {
   const saved: MultibandSettings = { ...MULTIBAND_DEFAULT, ...(owner.multiband ?? {}) };
   const { v: m, preview, commit } = useDraft(saved, onChange);
-  const set = (p: Partial<MultibandSettings>) => commit({ ...m, ...p });
-  const withBand = (k: number, p: Partial<MultibandSettings["bands"][number]>): MultibandSettings => ({ ...m, bands: m.bands.map((b, i) => (i === k ? { ...b, ...p } : b)) });
+  const [sel, setSel] = useState(2);
+  const bandOf = (k: number) => m.bands[k] ?? { thresholdDb: -24, ratio: 1, gainDb: 0 };
+  const withBand = (k: number, p: Partial<MultibandSettings["bands"][number]>): MultibandSettings => ({ ...m, bands: MC_BANDS.map((_, i) => (i === k ? { ...bandOf(i), ...p } : bandOf(i))) });
+  const b = bandOf(sel);
+  const gains = MC_BANDS.map((_, k) => bandOf(k).gainDb);
+  const flat = mcCurve(gains);
 
-  const bars = useRef<(HTMLDivElement | null)[]>([]);
-  const txts = useRef<(HTMLSpanElement | null)[]>([]);
+  const svg = useRef<SVGSVGElement | null>(null);
+  const live = useRef<SVGPathElement | null>(null);
+  const cut = useRef<SVGPathElement | null>(null);
+  const txts = useRef<(HTMLElement | null)[]>([]);
   const gr = useRef([0, 0, 0, 0, 0]);
+  const drag = useRef<{ k: number; y: number; start: number; v: number } | null>(null);
   useMeterLoop(store, meterKey, (mt) => {
-    for (let k = 0; k < 5; k++) {
+    const now = gr.current.map((cur, k) => {
       const v = mt?.mc?.[k] ?? 0;
-      const cur = gr.current[k];
-      gr.current[k] = v < cur ? v : cur + (v - cur) * 0.15;
-      const bar = bars.current[k];
-      const txt = txts.current[k];
-      if (bar) bar.style.height = `${clamp((-gr.current[k] / 18) * 100, 0, 100)}%`;
-      if (txt) txt.textContent = mt?.mc ? gr.current[k].toFixed(1) : "—";
+      return v < cur ? v : Math.abs(v - cur) < 0.02 ? v : cur + (v - cur) * 0.15;
+    });
+    gr.current = now;
+    const d = mcCurve(now.map((v, k) => v + gains[k]));
+    if (live.current && live.current.getAttribute("d") !== d) {
+      live.current.setAttribute("d", d);
+      // Lo que se quita: entre la ganancia puesta y lo que sale
+      const back = mcCurve(gains).slice(1).split("L").reverse().join("L");
+      cut.current?.setAttribute("d", `${d}L${back}Z`);
     }
+    now.forEach((v, k) => {
+      const t = txts.current[k];
+      const s = mt?.mc ? (v > -0.05 ? "0,0" : `−${Math.abs(v).toFixed(1).replace(".", ",")}`) : "–";
+      if (t && t.textContent !== s) t.textContent = s;
+    });
   });
-  const num = (k: number, key: "thresholdDb" | "ratio" | "gainDb", text: string, min: number, max: number, step: number) => (
-    <label className="mc-field">
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={m.bands[k][key]}
-        aria-label={`${text}, ${MC_BANDS[k]}`}
-        onChange={(e) => preview(withBand(k, { [key]: Number(e.target.value) }))}
-        onPointerUp={(e) => commit(withBand(k, { [key]: Number((e.target as HTMLInputElement).value) }))}
-        onKeyUp={(e) => commit(withBand(k, { [key]: Number((e.target as HTMLInputElement).value) }))}
-      />
-      <span>{key === "ratio" ? `${m.bands[k].ratio.toFixed(1)}:1` : key === "gainDb" ? `${fmtDb(m.bands[k].gainDb)} dB` : `${m.bands[k].thresholdDb} dB`}</span>
-    </label>
-  );
+  const dbText = (v: number) => `${fmtDb(v).replace(".", ",")} dB`;
 
   return (
-    <div className="gp dp">
+    <div className={`gp dp mc ${m.enabled ? "" : "mc-off"}`}>
       <div className="gp-head">
         <label className="check-row">
-          <input type="checkbox" checked={m.enabled} aria-label={`Compresor multibanda de ${label}`} onChange={(e) => set({ enabled: e.target.checked })} />
+          <input type="checkbox" checked={m.enabled} aria-label={`Compresor multibanda de ${label}`} onChange={(e) => commit({ ...m, enabled: e.target.checked })} />
           <span>Compresor multibanda</span>
         </label>
         <Help>
           Divide el sonido en 5 zonas y comprime cada una por su cuenta. Sirve, por ejemplo, para apartar en la música solo la zona
-          de la voz. El umbral dice desde dónde actúa; el ratio, cuánto frena; la ganancia sube o baja la zona entera. Se pone y se
-          quita con una transición corta, sin chasquidos, también desde una escena.
+          de la voz. La línea fina es la ganancia que pones; la gruesa, lo que sale ahora mismo, y lo sombreado, lo que está quitando.
+          Toca una zona para ajustarla y arrastra su punto para subirla o bajarla.
         </Help>
-        <span className="gp-grow" />
       </div>
-      <div className="mc-grid">
-        <span className="mc-name" />
-        {MC_BANDS.map((n, k) => (
-          <span key={n} className="mc-band">
-            <b>{n}</b>
-            <small>{MC_RANGES[k]} Hz</small>
-          </span>
-        ))}
-        <span className="mc-name">Reducción</span>
-        {MC_BANDS.map((n, k) => (
-          <span key={n} className="mc-gr" title={`Reducción en ${n} (0 a −18 dB)`}>
-            <span className="mc-bar">
-              <span className="dp-grfill" ref={(el) => { bars.current[k] = el as HTMLDivElement | null; }} />
-            </span>
-            <span ref={(el) => { txts.current[k] = el; }}>—</span>
-          </span>
-        ))}
-        <span className="mc-name">Umbral</span>
-        {MC_BANDS.map((n, k) => <span key={n}>{num(k, "thresholdDb", "Umbral", -60, 0, 1)}</span>)}
-        <span className="mc-name">Ratio</span>
-        {MC_BANDS.map((n, k) => <span key={n}>{num(k, "ratio", "Ratio", 1, 10, 0.1)}</span>)}
-        <span className="mc-name">Ganancia</span>
-        {MC_BANDS.map((n, k) => <span key={n}>{num(k, "gainDb", "Ganancia", -12, 12, 0.5)}</span>)}
+      <div className="mc-plot">
+        <svg
+          ref={svg}
+          viewBox={`0 0 ${MC_W} ${MC_H}`}
+          aria-label="Respuesta del multibanda"
+          onPointerDown={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const x = ((e.clientX - r.left) / r.width) * MC_W;
+            const y = ((e.clientY - r.top) / r.height) * MC_H;
+            const k = MC_CUTS.slice(1, 5).filter((c) => x >= mcX(c)).length;
+            setSel(k);
+            // Solo se arrastra desde el punto: tocar la zona la elige sin moverla.
+            if (Math.hypot(x - MC_MID[k], y - mcY(gains[k])) > 20) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { k, y: e.clientY, start: gains[k], v: gains[k] };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d) return;
+            const perPx = (MC_TOP - MC_BOT) / e.currentTarget.getBoundingClientRect().height;
+            d.v = clamp(Math.round((d.start + (d.y - e.clientY) * perPx) * 2) / 2, -12, 12);
+            preview(withBand(d.k, { gainDb: d.v }));
+          }}
+          onPointerUp={() => {
+            const d = drag.current;
+            drag.current = null;
+            if (d && d.v !== d.start) commit(withBand(d.k, { gainDb: d.v }));
+          }}
+          onPointerCancel={() => {
+            const d = drag.current;
+            drag.current = null;
+            if (d) commit(withBand(d.k, { gainDb: d.start }));
+          }}
+        >
+          <rect className="mc-zone" x={mcX(MC_CUTS[sel])} width={mcX(MC_CUTS[sel + 1]) - mcX(MC_CUTS[sel])} y={0} height={MC_H} />
+          {[6, 0, -6, -12, -18].map((db) => (
+            <g key={db}>
+              <line className={db ? "mc-line" : "mc-line mc-zero"} x1={0} x2={MC_W} y1={mcY(db)} y2={mcY(db)} />
+              <text className="mc-txt" x={MC_W - 5} y={mcY(db) - 4} textAnchor="end">{db > 0 ? `+${db}` : db < 0 ? `−${-db}` : "0 dB"}</text>
+            </g>
+          ))}
+          {MC_CUTS.slice(1, 5).map((c) => (
+            <g key={c}>
+              <line className="mc-cut" x1={mcX(c)} x2={mcX(c)} y1={0} y2={MC_H} />
+              <text className="mc-txt" x={mcX(c) + 5} y={MC_H - 6}>{c < 1000 ? c : `${c / 1000}k`}</text>
+            </g>
+          ))}
+          <path ref={cut} className="mc-cutarea" />
+          <path className="mc-flat" d={flat} />
+          <path ref={live} className="mc-live" />
+          {MC_BANDS.map((n, k) => (
+            <circle key={n} className={`mc-dot ${k === sel ? "on" : ""}`} cx={MC_MID[k]} cy={mcY(gains[k])} r={k === sel ? 7 : 5} />
+          ))}
+        </svg>
+        <div className="mc-tabs" role="radiogroup" aria-label="Banda" style={{ gridTemplateColumns: MC_BANDS.map((_, k) => `${mcX(MC_CUTS[k + 1]) - mcX(MC_CUTS[k])}fr`).join(" ") }}>
+          {MC_BANDS.map((n, k) => (
+            <button key={n} type="button" role="radio" aria-checked={k === sel} className={k === sel ? "on" : ""} title={`${n}, ${MC_RANGES[k]}`} onClick={() => setSel(k)}>
+              <span>{n}</span>
+              <b ref={(el) => { txts.current[k] = el; }} title="Lo que está quitando ahora, en dB">–</b>
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="gp-presets">
-        {MC_PRESETS.map((p) => (
-          <button key={p.name} type="button" className="btn btn-sm" title={p.hint} onClick={() => commit({ ...structuredClone(p.v), enabled: true })}>
-            {p.name}
-          </button>
-        ))}
+      <div className="mc-ctl">
+        <fieldset>
+          <legend>
+            {MC_BANDS[sel]} <small>{MC_RANGES[sel]}</small>
+          </legend>
+          <Knob text="Umbral" help="Desde qué nivel empieza a frenar esta zona. Más bajo, actúa más." min={-60} max={0} step={1} value={b.thresholdDb} reset={-24} show={(v) => `${v < 0 ? "−" : ""}${Math.abs(v)} dB`}
+            onPreview={(v) => preview(withBand(sel, { thresholdDb: v }))} onCommit={(v) => commit(withBand(sel, { thresholdDb: v }))} />
+          <Knob text="Ratio" help="Cuánto frena lo que pasa del umbral. 1:1 no hace nada." min={1} max={10} step={0.1} log value={b.ratio} reset={2} show={(v) => `${v.toFixed(1).replace(".", ",")}:1`}
+            onPreview={(v) => preview(withBand(sel, { ratio: v }))} onCommit={(v) => commit(withBand(sel, { ratio: v }))} />
+          <Knob text="Ganancia" help="Sube o baja la zona entera, suene fuerte o flojo." min={-12} max={12} step={0.5} zero={0} value={b.gainDb} reset={0} show={dbText}
+            onPreview={(v) => preview(withBand(sel, { gainDb: v }))} onCommit={(v) => commit(withBand(sel, { gainDb: v }))} />
+        </fieldset>
+        <fieldset>
+          <legend>Todas las bandas</legend>
+          <Knob text="Ataque" help="Lo que tarda en frenar. Corto: más control; largo: respeta los golpes." min={1} max={200} step={1} log value={m.attackMs} reset={20} show={(v) => `${Math.round(v)} ms`}
+            onPreview={(v) => preview({ ...m, attackMs: v })} onCommit={(v) => commit({ ...m, attackMs: v })} />
+          <Knob text="Relajación" help="Lo que tarda en soltar. Con música, 200–400 ms suena natural." min={30} max={1500} step={10} log value={m.releaseMs} reset={250} show={(v) => `${Math.round(v)} ms`}
+            onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
+        </fieldset>
       </div>
-      <Slider text="Ataque" min={1} max={200} step={1} value={m.attackMs} show={(v) => `${Math.round(v)} ms`}
-        help="Lo que tarda en frenar. Corto: más control; largo: respeta los golpes."
-        onPreview={(v) => preview({ ...m, attackMs: v })} onCommit={(v) => commit({ ...m, attackMs: v })} />
-      <Slider text="Relajación" min={30} max={1500} step={10} value={m.releaseMs} show={(v) => `${Math.round(v)} ms`}
-        help="Lo que tarda en soltar. Con música, 200–400 ms suena natural."
-        onPreview={(v) => preview({ ...m, releaseMs: v })} onCommit={(v) => commit({ ...m, releaseMs: v })} />
       {!isNative && <p className="hint">Este efecto necesita el motor de audio nativo.</p>}
     </div>
   );

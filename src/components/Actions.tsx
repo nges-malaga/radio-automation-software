@@ -1,3 +1,5 @@
+import { IconBolt, IconBulb, IconClock, IconDown, IconMic, IconUp, IconWave, IconX } from "../icons";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { trackUrl } from "../api";
 import { ACTION_COLORS, buttonImage, copyAction, newAction, newStep, stepKinds, STEP_NAMES, stepText, type PadAction } from "../actions";
@@ -111,12 +113,13 @@ function CartPick({ label, onPick }: { label: string; onPick: (h: Hit) => void }
 }
 
 function Secs({ value, max, onChange, label }: { value: number; max: number; onChange: (v: number) => void; label: string }) {
-  const [txt, setTxt] = useState(String(value));
-  useEffect(() => setTxt(String(value)), [value]);
+  const shown = String(value).replace(".", ",");
+  const [txt, setTxt] = useState(shown);
+  useEffect(() => setTxt(shown), [shown]);
   const save = () => {
     const v = Number(txt.replace(",", "."));
     if (Number.isFinite(v)) onChange(Math.min(max, Math.max(0, Math.round(v * 10) / 10)));
-    else setTxt(String(value));
+    else setTxt(shown);
   };
   return (
     <label className="acx-secs">
@@ -196,6 +199,14 @@ function StepFields({ st, settings, set, talk = false }: { st: ActionStep; setti
       );
     }
     case "light":
+      if (talk)
+        return (
+          <select aria-label="Luz ON AIR" value={st.on ? "1" : "0"} onChange={(e) => set({ ...st, on: e.target.value === "1" })}>
+            <option value="1">Encender la luz ON AIR</option>
+            <option value="0">Apagar la luz ON AIR</option>
+          </select>
+        );
+      return <OnOff on={st.on} onChange={(on) => set({ ...st, on })} />;
     case "live":
     case "autodj":
       return <OnOff on={st.on} onChange={(on) => set({ ...st, on })} />;
@@ -223,26 +234,35 @@ const swap = <T,>(xs: T[], i: number, j: number): T[] => {
   return out;
 };
 
-/** Las órdenes de una secuencia, con sus campos. `talk`: la secuencia de HABLAR (la escena ya se sabe cuál es). */
+/** Las órdenes de una secuencia, con sus campos. `talk`: la de HABLAR, en filas finas (la escena ya se sabe cuál es). */
 export function StepList({ steps, settings, onChange, talk = false }: { steps: ActionStep[]; settings: Settings; onChange: (s: ActionStep[]) => void; talk?: boolean }) {
+  const look = (st: ActionStep): [string, ReactNode] =>
+    st.kind === "scene" ? (st.part === "mics" ? ["mics", <IconMic />] : ["music", <IconWave />])
+    : st.kind === "light" ? ["light", <IconBulb />]
+    : st.kind === "wait" ? ["wait", <IconClock />]
+    : ["other", <IconBolt size={16} />];
   return (
-    <ol className="acx-steps">
+    <ol className={talk ? "seq-steps" : "acx-steps"}>
       {steps.map((st, i) => (
         <li key={i}>
-          <span className="acx-num">{i + 1}</span>
-          <span className="acx-kind">{talk && st.kind === "scene" ? "Consola" : STEP_NAMES[st.kind]}</span>
+          {talk ? (
+            <span className={`seq-ico ${look(st)[0]}`}>{look(st)[1]}</span>
+          ) : (
+            <span className="acx-num">{i + 1}</span>
+          )}
+          {!talk ? <span className="acx-kind">{STEP_NAMES[st.kind]}</span> : st.kind === "wait" ? <span>Esperar</span> : st.kind !== "scene" && st.kind !== "light" && <span>{STEP_NAMES[st.kind]}</span>}
           <span className="acx-fields">
             <StepFields key={st.kind === "cart" ? st.trackId : st.kind} st={st} settings={settings} talk={talk} set={(x) => onChange(steps.map((y, k) => (k === i ? x : y)))} />
           </span>
           <span className="acx-minis">
-            <button type="button" className="acx-mini" aria-label={`Subir la orden ${i + 1}`} disabled={i === 0} onClick={() => onChange(swap(steps, i, i - 1))}>
-              ↑
+            <button type="button" className="acx-mini" aria-label={`Subir la orden ${i + 1}`} title="Antes" disabled={i === 0} onClick={() => onChange(swap(steps, i, i - 1))}>
+              {talk ? <IconUp size={14} /> : "↑"}
             </button>
-            <button type="button" className="acx-mini" aria-label={`Bajar la orden ${i + 1}`} disabled={i === steps.length - 1} onClick={() => onChange(swap(steps, i, i + 1))}>
-              ↓
+            <button type="button" className="acx-mini" aria-label={`Bajar la orden ${i + 1}`} title="Después" disabled={i === steps.length - 1} onClick={() => onChange(swap(steps, i, i + 1))}>
+              {talk ? <IconDown size={14} /> : "↓"}
             </button>
-            <button type="button" className="acx-mini" aria-label={`Quitar la orden ${i + 1}`} onClick={() => onChange(steps.filter((_, k) => k !== i))}>
-              ✕
+            <button type="button" className="acx-mini" aria-label={`Quitar la orden ${i + 1}`} title="Quitar" onClick={() => onChange(steps.filter((_, k) => k !== i))}>
+              {talk ? <IconX size={14} /> : "✕"}
             </button>
           </span>
         </li>
@@ -257,7 +277,7 @@ export function StepAdd({ kinds, onAdd, talk = false }: { kinds: ActionStep["kin
       <option value="">+ Añadir orden…</option>
       {kinds.map((k) => (
         <option key={k} value={k}>
-          {talk && k === "scene" ? "Consola (micros o música)" : STEP_NAMES[k]}
+          {talk && k === "scene" ? "Micros o música" : STEP_NAMES[k]}
         </option>
       ))}
     </select>
