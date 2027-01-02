@@ -1,0 +1,32 @@
+[
+ {
+  "shape": "Split Studio",
+  "theme": "rim",
+  "axes": "dark/grotesk-sans/cool",
+  "hero": "stage",
+  "nav": "masthead",
+  "footer": "colophon block",
+  "imagery": "screenshots 6, photographs library 2",
+  "photos": [
+   "Neumann_U87_Condenser_Microphone",
+   "Behringer_X32_Digital_Mixer"
+  ],
+  "entry": "try",
+  "fingerprint": "split-studio/stage/masthead/colophon",
+  "sections": [
+   "Split",
+   "Showcase switcher",
+   "Split",
+   "Split",
+   "Showcase",
+   "Table",
+   "Split",
+   "Showcase"
+  ],
+  "signature": "HABLAR pressed on the page moves the real console",
+  "waived": [],
+  "prompt": "pagina web para OmniCaster",
+  "date": "2027-01-02",
+  "mode": "build"
+ }
+]
