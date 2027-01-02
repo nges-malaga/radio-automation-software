@@ -1,0 +1,13 @@
+{
+  "name": "omnicaster",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "check": "cf deploy ./public --dry-run",
+    "deploy": "cf deploy ./public"
+  },
+  "devDependencies": {
+    "cf": "^1.4.0"
+  }
+}
