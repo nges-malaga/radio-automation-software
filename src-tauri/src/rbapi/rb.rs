@@ -143,7 +143,7 @@ pub fn language_name(code: &str) -> String {
 
 // ------------------------------------------------------------ etiquetas extra
 
-/// Campos que MiRadio no guarda en la ficha y salen de las etiquetas del archivo.
+/// Campos que OmniCaster no guarda en la ficha y salen de las etiquetas del archivo.
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     pub comment: String,

@@ -1,11 +1,11 @@
-# API compatible con RadioBOSS (MiRadio → ngradio.es)
+# API compatible con RadioBOSS (OmniCaster → ngradio.es)
 
-MiRadio incluye un servidor HTTP que responde como la API de RadioBOSS, de modo
+OmniCaster incluye un servidor HTTP que responde como la API de RadioBOSS, de modo
 que el worker `core.ngradio.es` solo tiene que cambiar `API_BASE`.
 
 ## Puesta en marcha
 
-1. MiRadio → Ajustes → **API**: activar, puerto (por defecto 9000), usuario y clave
+1. OmniCaster → Ajustes → **API**: activar, puerto (por defecto 9000), usuario y clave
    (mínimo 6 caracteres) y, si se quiere, un token Bearer.
 2. Publicar el puerto con Cloudflare Tunnel, por ejemplo:
    `cloudflared tunnel --url http://127.0.0.1:9000` (prueba rápida) o un túnel con
@@ -14,7 +14,7 @@ que el worker `core.ngradio.es` solo tiene que cambiar `API_BASE`.
 3. En el worker: `API_BASE` = la dirección del túnel. Usuario y clave nuevos como
    secretos del worker (no son los del panel).
 4. Aviso de cambios: en la misma pestaña, URL `https://core.ngradio.es/update` y el
-   `AUTH_TOKEN` del worker. MiRadio llama una vez por cambio de canción, sin reintentos.
+   `AUTH_TOKEN` del worker. OmniCaster llama una vez por cambio de canción, sin reintentos.
 
 ## Peticiones
 
@@ -35,14 +35,14 @@ Diferencias con RadioBOSS:
 - `getencoder` nunca envía las claves (`Password=""`).
 - Las carátulas se envían con su tipo real (`image/jpeg`…), no como `text/html`.
 - No hay `Overlay` en `playbackinfo`, ni comandos de control (`cmd=…`), ni `generalinfo`/`getlog`.
-- `RATING`, `Added` y `F1`…`F5` van vacíos o a 0 (MiRadio no los guarda).
+- `RATING`, `Added` y `F1`…`F5` van vacíos o a 0 (OmniCaster no los guarda).
 
 ## Identidad de las canciones (FILENAME)
 
 `FILENAME` es la **ruta completa del archivo**, en forma Unicode NFC y con los espacios
 unificados (misma entrada, mismo resultado). ARTIST y TITLE se normalizan igual, sin
 tocar mayúsculas ni tildes. **Renombrar o mover el archivo cambia la identidad**
-(también "Relinkar archivo" en MiRadio).
+(también "Relinkar archivo" en OmniCaster).
 
 ## Fuentes de datos
 
@@ -50,7 +50,7 @@ tocar mayúsculas ni tildes. **Renombrar o mover el archivo cambia la identidad*
   se extrapola, así que `playbackinfo` no toca disco ni red (respuestas de pocos ms).
 - Oyentes: `status-json.xsl` de Icecast, sondeado cada 5 s (800 ms de límite); si falla
   se mantiene el último valor. Vacío = el servidor de la primera emisión Icecast.
-- Historial (`getlastplayed`) y biblioteca: los ficheros de MiRadio.
+- Historial (`getlastplayed`) y biblioteca: los ficheros de OmniCaster.
 
 ## Verificación
 

@@ -1,7 +1,7 @@
 # Formato de referencia de RadioBOSS 7.2
 
 Capturado el 22-10-2026 de la instalación real (`rb-direct.ngradio.es`) usando solo
-acciones de lectura. Es lo que MiRadio reproduce. Sin claves ni letras completas.
+acciones de lectura. Es lo que OmniCaster reproduce. Sin claves ni letras completas.
 
 ## Reglas generales
 

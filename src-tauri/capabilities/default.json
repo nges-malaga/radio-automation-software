@@ -1,7 +1,7 @@
 {
   "$schema": "gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos base de MiRadio: eventos de ventana, dialogos, drag-drop y actualizaciones",
+  "description": "Permisos base de OmniCaster: eventos de ventana, dialogos, drag-drop y actualizaciones",
   "windows": ["main", "settings", "mixer", "library", "videoout", "videomon", "videonp", "chat", "ai", "livecheck"],
   "permissions": [
     "core:default",

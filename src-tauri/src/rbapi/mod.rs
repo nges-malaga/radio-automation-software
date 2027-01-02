@@ -814,7 +814,7 @@ impl Core {
             .or_else(|| xml::parse_attrs(data, "TagInfo"))
             .ok_or_else(|| ApiError::bad("E011: Invalid data"))?;
         let written = tags::write(&p, &attrs).map_err(ApiError::internal)?;
-        // La ficha de la biblioteca manda en MiRadio: se actualiza igual.
+        // La ficha de la biblioteca manda en OmniCaster: se actualiza igual.
         let mut patch = crate::library::TrackPatch::default();
         for (k, v) in &written {
             match k.as_str() {

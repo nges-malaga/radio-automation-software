@@ -1,4 +1,4 @@
-# MiRadio
+# OmniCaster
 
 Estudio de automatización de radio ligero, pensado para operadores que se
 inician. Referencias: RadioDJ (funciona casi solo) y RadioBOSS (robustez,
@@ -152,7 +152,7 @@ pero los archivos de audio **nunca se borran**.
 
 ## Carátulas y detalles
 
-La lista de emisión muestra la carátula de cada canción. MiRadio extrae la
+La lista de emisión muestra la carátula de cada canción. OmniCaster extrae la
 imagen incrustada en el archivo (MP3, M4A, FLAC, OGG…) o, si no hay, busca
 `cover.jpg`, `folder.jpg`, `front.jpg`, `album.jpg` o una imagen con el
 mismo nombre que el audio en su carpeta. Como la imagen pertenece al álbum,
@@ -213,7 +213,7 @@ mezcla. Las salidas NDI llevan ese mismo audio de programa en PCM y el vídeo
 sin comprimir. La salida a pantalla/HDMI usa la salida SDL de FFmpeg y la
 salida SDI requiere una build de FFmpeg con DeckLink y el SDK instalado.
 
-MiRadio busca **FFmpeg** en este orden:
+OmniCaster busca **FFmpeg** en este orden:
 
 1. La variable de entorno `MIRADIO_FFMPEG`.
 2. `ffmpeg.exe` junto a `MiRadio.exe` o en `bin\ffmpeg.exe`.
@@ -224,7 +224,7 @@ El instalador copia `ffmpeg.exe` si lo incluyes en la misma carpeta que
 muestra el error de que no se encontró.
 
 Para **NDI** hace falta un FFmpeg compilado con NDI (`libndi` o
-`libndi_newtek`) y el NDI Runtime instalado. MiRadio lo busca en
+`libndi_newtek`) y el NDI Runtime instalado. OmniCaster lo busca en
 `MIRADIO_NDI_FFMPEG`, como `ffmpeg-ndi.exe` junto a `MiRadio.exe` o en
 `bin\ffmpeg-ndi.exe`, y en la ruta indicada en **Ajustes > Vídeo > NDI**. El
 botón **Buscar fuentes** lista las fuentes NDI de la red y las entradas de
@@ -250,7 +250,7 @@ El binario no se guarda en el repositorio. Para generarlo:
    FFmpeg `n5.1`, aplica los parches, compila con `libx264` y OpenSSL
    (necesario para RTMPS) y deja `ffmpeg-ndi.exe` y
    `Processing.NDI.Lib.x64.dll` en `src-tauri\bin\`.
-4. `npm run tauri build` incluye esa carpeta en el instalador; MiRadio lo
+4. `npm run tauri build` incluye esa carpeta en el instalador; OmniCaster lo
    detecta como `bin\ffmpeg-ndi.exe`.
 
 En Linux/macOS instala OpenSSL (`libssl-dev` en Debian/Ubuntu) para RTMPS. Si
@@ -442,7 +442,7 @@ npm run tauri dev
 ```
 
 La primera vez demora unos minutos Rust compilando. Depues abre la ventana de
-MiRadio y ya podes soltar canciones.
+OmniCaster y ya podes soltar canciones.
 
 ### 4. Hacer el instalador
 
@@ -561,7 +561,7 @@ En **Ajustes > General > Actualizaciones de la app**:
    tienes instalada.
 2. Si hay una versión más nueva, aparece **Instalar X.Y.Z**: descarga la
    actualización mostrando el progreso, comprueba su firma con la clave
-   pública incluida en la app, ejecuta el instalador y reinicia MiRadio.
+   pública incluida en la app, ejecuta el instalador y reinicia OmniCaster.
 3. **Abrir la página de descargas** abre las releases en el navegador, por
    si prefieres instalar a mano.
 
@@ -595,7 +595,7 @@ En la raiz del proyecto esta `MiRadio-Instalador-Windows.zip`:
    crea los accesos directos y la registra en «Aplicaciones instaladas».
    No pide permisos de administrador. Si la app está abierta, la cierra
    antes de actualizar.
-3. Abre MiRadio y suelta canciones.
+3. Abre OmniCaster y suelta canciones.
 4. Para emisión, coloca `ffmpeg.exe` junto a `instalar.cmd` antes de
    instalar. El instalador lo copia al lado de `MiRadio.exe`; también
    puedes instalarlo en `PATH` o usar `MIRADIO_FFMPEG`.
