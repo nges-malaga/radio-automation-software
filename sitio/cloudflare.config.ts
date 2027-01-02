@@ -5,5 +5,7 @@ export default defineConfig({
   worker: {
     name: "omnicaster",
     compatibilityDate: "2026-12-17",
+    workersDev: true,
+    previewUrls: false,
   },
 });
