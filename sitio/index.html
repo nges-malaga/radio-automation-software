@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniCaster, la radio en directo y en automático</title>
+<meta name="description" content="OmniCaster reúne automatización de radio, mesa de sonido y vídeo en un solo programa de estudio.">
+<link rel="icon" href="img/favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=switzer@400,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="sitio.css">
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header class="masthead">
+  <div class="container masthead__in">
+    <nav class="masthead__links" aria-label="Secciones">
+      <a href="#hablar">Consola</a>
+      <a href="#autodj">AutoDJ</a>
+    </nav>
+    <a class="brand" href="#contenido" aria-label="OmniCaster, inicio"><img src="img/logo.webp" width="128" height="128" alt=""><span>OmniCaster</span></a>
+    <nav class="masthead__links masthead__links--end" aria-label="Más secciones">
+      <a href="#semana">Eventos</a>
+      <a href="#salidas">Salidas</a>
+    </nav>
+  </div>
+</header>
+
+<main id="contenido">
+  <section class="hero">
+    <div class="container hero__grid">
+      <div class="hero__text">
+        <h1>La radio, en directo y en automático</h1>
+        <p class="lead">Música, mesa de sonido y vídeo en un solo programa de estudio.</p>
+        <p class="actions"><a class="btn btn--primary" href="#hablar">Abrir los micros</a><a class="btn" href="#salidas">Ver las salidas</a></p>
+      </div>
+      <figure class="shot hero__shot" data-slot="hero" data-kind="product" data-alt="La pantalla de directo con el tema al aire, el siguiente y la lista">
+        <img src="img/al-aire.webp" width="1488" height="1200" alt="Pantalla de directo de OmniCaster: vúmetro, tema al aire, siguiente tema y lista de emisión con horas" fetchpriority="high">
+      </figure>
+    </div>
+  </section>
+
+  <section class="band talk" id="hablar">
+    <div class="container">
+      <div class="head head--split">
+        <h2>Un botón abre los micros</h2>
+        <p class="lead">Pulsa HABLAR: se abren los micros y la música se aparta.</p>
+      </div>
+      <fieldset class="seg">
+        <legend class="visually-hidden">Estado de la consola</legend>
+        <input type="radio" name="micros" id="m-off" checked><label for="m-off">Suena la música</label>
+        <input type="radio" name="micros" id="m-on"><label for="m-on">Hablar</label>
+      </fieldset>
+      <figure class="shot talk__shot" data-slot="consola" data-kind="product" data-alt="La consola con los micros cerrados y abiertos">
+        <img class="is-off" src="img/micros-cerrados.webp" width="1868" height="660" alt="Consola con los micros silenciados y la música a −2 dB" loading="lazy">
+        <img class="is-on" src="img/micros-abiertos.webp" width="1868" height="660" alt="Consola con Locutor e Invitado 1 abiertos y la música a −20 dB" loading="lazy">
+      </figure>
+      <dl class="readout">
+        <div><dt>Fader de música</dt><dd class="measure"><span class="v-off">−2&nbsp;dB</span><span class="v-on">−20&nbsp;dB</span></dd></div>
+        <div><dt>Locutor e Invitado 1</dt><dd><span class="v-off">Cerrados</span><span class="v-on">Al aire</span></dd></div>
+        <div><dt>Fundido del ejemplo</dt><dd class="measure">400&nbsp;ms</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="sec" id="autodj">
+    <div class="container split split--57">
+      <figure class="photo photo--tall" data-slot="foto-estudio" data-alt="Tu micrófono o tu locutorio vacío">
+        <img src="fotos/microfono.webp" srcset="fotos/microfono-1100.webp 1100w, fotos/microfono.webp 1920w" sizes="(min-width: 60rem) 72vw, 150vw" width="1920" height="1280" alt="Micrófono de condensador en un estudio vacío" style="object-position: 50% 50%" loading="lazy">
+      </figure>
+      <div>
+        <h2>Suena aunque no haya nadie</h2>
+        <p class="lead">El AutoDJ rellena la lista con tus bloques y respeta la rotación.</p>
+        <dl class="rules">
+          <div><dt>La misma canción</dt><dd class="measure">480&nbsp;min</dd></div>
+          <div><dt>El mismo título</dt><dd class="measure">240&nbsp;min</dd></div>
+          <div><dt>El mismo artista</dt><dd class="measure">120&nbsp;min</dd></div>
+        </dl>
+        <p class="note">Espera mínima de serie antes de repetir. Se ajusta en cada emisora.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--l" id="marcas">
+    <div class="container split split--75">
+      <div>
+        <h2>Cada cruce entra en su punto</h2>
+        <p class="lead">Marca sobre la onda dónde empieza la voz y dónde entra el siguiente tema.</p>
+        <p class="body">Los cortes y la ganancia se guardan aparte. El archivo de audio no se toca.</p>
+      </div>
+      <figure class="shot marks__shot" data-slot="marcadores" data-kind="product" data-alt="El editor de marcadores con la onda de una canción">
+        <img src="img/marcadores.webp" width="1824" height="1406" alt="Editor de marcadores: forma de onda con Cue In, Intro, Outro, Segue, Fade out y Cue Out" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <section class="band band--deep" id="semana">
+    <div class="container">
+      <div class="head">
+        <h2>La semana queda programada</h2>
+        <p class="lead">Franjas de música, señales horarias, cuñas y jingles, a su hora.</p>
+      </div>
+      <figure class="shot week__shot" data-slot="eventos" data-kind="product" data-alt="La lista de eventos de programación">
+        <img src="img/eventos.webp" width="2028" height="748" alt="Eventos de programación: Mañanas, Indie de tarde, Señal horaria y Noche electrónica, con días y horas" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="salidas">
+    <div class="container">
+      <div class="head head--split">
+        <h2>De la mesa a cualquier salida</h2>
+        <p class="lead">El mismo programa, en audio y en vídeo.</p>
+      </div>
+      <table class="outs">
+        <thead><tr><th scope="col">Destino</th><th scope="col">Por dónde</th><th scope="col">Qué lleva</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Radio por internet</th><td>Icecast, SRT</td><td>Audio en FLAC, AAC o MP3</td></tr>
+          <tr><th scope="row">Vídeo por internet</th><td>RTMP, WHIP</td><td>Vídeo y audio de programa</td></tr>
+          <tr><th scope="row">Red del estudio</th><td>NDI</td><td>Vídeo sin comprimir y audio</td></tr>
+          <tr><th scope="row">Pantalla y tarjeta</th><td>HDMI, SDI</td><td>Señal de programa</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="sec" id="equipos">
+    <div class="container split split--66">
+      <div>
+        <h2>En el estudio, o lejos de él</h2>
+        <dl class="places">
+          <div><dt>Windows</dt><dd>El programa completo, en el equipo de emisión.</dd></div>
+          <div><dt>Linux</dt><dd>Modo quiosco: el equipo arranca directo en OmniCaster.</dd></div>
+          <div><dt>Servidor de relevo</dt><dd>Sigue emitiendo hasta que el estudio toma la antena.</dd></div>
+          <div><dt>iPad y móvil</dt><dd>Directo, lista y consola en la mano.</dd></div>
+        </dl>
+      </div>
+      <figure class="photo" data-slot="foto-mesa" data-alt="Tu control, con la mesa y las manos del técnico">
+        <img src="fotos/mesa.webp" srcset="fotos/mesa-1100.webp 1100w, fotos/mesa.webp 1920w" sizes="(min-width: 60rem) 72vw, 150vw" width="1920" height="1280" alt="Manos sobre una mesa digital iluminada en una cabina a oscuras" style="object-position: 40% 60%" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec sec--last" id="estado">
+    <div class="container">
+      <div class="head head--split">
+        <h2>Proyecto cerrado, a la vista</h2>
+        <p class="lead">De momento no se vende ni se descarga. Aquí se enseña cómo es.</p>
+      </div>
+      <figure class="shot full__shot" data-slot="pantalla" data-kind="product" data-alt="La pantalla principal completa">
+        <img src="img/directo.webp" width="3200" height="1800" alt="Pantalla principal de OmniCaster con biblioteca, vúmetro, lista de emisión, acciones y prompter" loading="lazy">
+      </figure>
+    </div>
+  </section>
+</main>
+
+<footer class="colophon">
+  <div class="container">
+    <p class="colophon__text">OmniCaster es un estudio de radio y vídeo en un programa. Las pantallas son de la aplicación real, con una emisora, canciones y artistas inventados para la demostración.</p>
+    <p class="credits" data-credits>Fotografías: <a href="https://commons.wikimedia.org/wiki/File:Neumann_U87_Condenser_Microphone_-_Studio_A,_In_Your_Ear_Studios.jpg">Will Fisher</a> (<a href="https://creativecommons.org/licenses/by-sa/2.0/deed.es">CC BY-SA 2.0</a>, recortada y con color ajustado) y <a href="https://commons.wikimedia.org/wiki/File:Behringer_X32_Digital_Mixer_in_operation_-_angled_(2017-07-21_17.23.52_@pxhere_174508).jpg">autor desconocido</a> (CC0), en Wikimedia Commons.</p>
+  </div>
+</footer>
+<script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
+</body>
+</html>
